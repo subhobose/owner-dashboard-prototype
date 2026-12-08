@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Owner dashboard · Bari (working name) prototype</title>
+  <meta name="robots" content="noindex">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f5c5a'/><path d='M7 16 16 8l9 8v9H7z' fill='%23fff'/><circle cx='16' cy='18.5' r='3.2' fill='%23f0a31a'/></svg>">
+</head>
+<body>
+  <div class="demo-bar"><strong>Demo dashboard.</strong> Sample owner and flat. Bookings are not real and nothing is charged.</div>
+
+  <div class="mobile-head">
+    <a class="brand" href="./">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f5c5a"/><path d="M7 16 16 8l9 8v9H7z" fill="#fff"/><circle cx="16" cy="18.5" r="3.2" fill="#f0a31a"/></svg>
+      Bari
+    </a>
+    <div class="avatar" id="m-avatar">AS</div>
+  </div>
+
+  <div class="app">
+    <aside class="side">
+      <a class="brand" href="./">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f5c5a"/><path d="M7 16 16 8l9 8v9H7z" fill="#fff"/><circle cx="16" cy="18.5" r="3.2" fill="#f0a31a"/></svg>
+        Bari <small>working name</small>
+      </a>
+      <nav id="side-nav">
+        <a href="#home" data-view="home">🏠 My flat</a>
+        <a href="#services" data-view="services">🧰 Services</a>
+        <a href="#inspections" data-view="inspections">🎥 Inspections</a>
+        <a href="./">↩ Back to site</a>
+      </nav>
+      <div class="owner"><div class="avatar" id="s-avatar">AS</div><div><b id="s-name">Owner</b><div class="muted small" id="s-loc"></div></div></div>
+    </aside>
+
+    <main class="main" id="view" tabindex="-1"></main>
+  </div>
+
+  <nav class="mobile-tabs" id="tab-nav">
+    <a href="#home" data-view="home"><span>🏠</span>My flat</a>
+    <a href="#services" data-view="services"><span>🧰</span>Services</a>
+    <a href="#inspections" data-view="inspections"><span>🎥</span>Inspections</a>
+  </nav>
+
+  <!-- Service detail / report sheet -->
+  <div class="sheet-bg" id="sheet-bg" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

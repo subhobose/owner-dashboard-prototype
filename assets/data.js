@@ -1,0 +1,162 @@
+// Sample data for the prototype. Nothing here is real.
+// Preview videos: Mixkit (mixkit.co), free under the Mixkit Stock Video Free License.
+const MIXKIT = (id) => `https://assets.mixkit.co/videos/${id}/${id}-360.mp4`;
+
+window.SERVICES = [
+  {
+    id: "inspection",
+    name: "Flat inspection video",
+    emoji: "🎥",
+    status: "available",
+    price: 1999,
+    duration: "Video in 48 hours",
+    short: "A local inspector walks through every room on video and sends you a short written summary.",
+    video: MIXKIT(4029),
+    caption: "Preview: a slow room-by-room walkthrough, like the one you'll receive.",
+    description:
+      "You can't drop by your flat, so we go for you. A trained inspector visits at a time that suits you, records a steady walkthrough of every room, balcony and the building's common areas, and checks the things that quietly go wrong in a locked Kolkata flat.",
+    includes: [
+      "10–15 minute walkthrough video of every room, in good light",
+      "Close-ups of walls and ceilings for damp or seepage",
+      "Taps, flush and drains run and checked for leaks",
+      "Switches, MCB and electricity meter photographed (with reading)",
+      "Doors, locks, windows and grilles checked",
+      "One-page summary: what's fine, what needs watching, what needs fixing",
+    ],
+    notIncluded: "Repairs, cleaning or paying bills. We'll flag what needs doing and you decide.",
+  },
+  {
+    id: "tenant",
+    name: "Find a tenant",
+    emoji: "🔑",
+    status: "soon",
+    video: MIXKIT(13126),
+    caption: "Preview: handing over keys to a checked tenant.",
+    short: "Listing, viewings, background checks and the rent agreement, handled locally.",
+    description:
+      "We photograph and list the flat, show it to interested people, check their documents and references, and help you sign a registered rent agreement, all while you're abroad.",
+    includes: ["Photos and listing", "Viewings on your behalf", "Tenant document and reference checks", "Rent agreement and police verification help"],
+  },
+  {
+    id: "rent",
+    name: "Rent collection",
+    emoji: "💸",
+    status: "soon",
+    video: MIXKIT(5717),
+    caption: "Preview: agreement signed, rent on schedule.",
+    short: "Monthly rent tracked and chased, with a simple statement for you.",
+    description:
+      "We remind your tenant before rent is due, follow up when it's late, and send you a monthly statement you can keep for tax time.",
+    includes: ["Due-date reminders to the tenant", "Follow-ups on late rent", "Monthly statement", "Yearly summary for tax filing"],
+  },
+  {
+    id: "repairs",
+    name: "Repairs and plumbing",
+    emoji: "🔧",
+    status: "soon",
+    video: MIXKIT(47071),
+    caption: "Preview: fixing the drip before it becomes a stain.",
+    short: "Leaks, seepage, electrical and carpentry, done by vetted local workers.",
+    description:
+      "When an inspection flags a problem, we get quotes from vetted plumbers, electricians and carpenters, send them to you for approval, supervise the work and video the result.",
+    includes: ["Quotes sent for your approval first", "Work supervised on site", "Before and after video"],
+  },
+  {
+    id: "cleaning",
+    name: "Deep cleaning",
+    emoji: "🧽",
+    status: "soon",
+    video: MIXKIT(21380),
+    caption: "Preview: a top-to-bottom clean of a closed flat.",
+    short: "A full clean before a visit, a new tenant or after months of dust.",
+    description:
+      "Kitchen, bathrooms, fans, windows and floors cleaned properly, with a short video of the finished flat sent to you.",
+    includes: ["Kitchen and bathroom deep clean", "Fans, windows and grilles", "Finished-flat video"],
+  },
+  {
+    id: "handyman",
+    name: "Odd jobs and fittings",
+    emoji: "🪚",
+    status: "soon",
+    video: MIXKIT(44858),
+    caption: "Preview: small fixes and fittings, done right.",
+    short: "Curtain rods, shelves, locks and small carpentry.",
+    description:
+      "The small jobs that pile up when nobody lives there: new locks, fixing a door that sticks, putting up shelves or curtain rods.",
+    includes: ["Lock changes", "Door and window fixes", "Shelves and fittings"],
+  },
+  {
+    id: "handover",
+    name: "Move-in / move-out check",
+    emoji: "📦",
+    status: "soon",
+    video: MIXKIT(37049),
+    caption: "Preview: a recorded handover when tenants change.",
+    short: "A recorded condition check whenever a tenant moves in or out.",
+    description:
+      "A dated video and checklist of the flat's condition at handover, so deposit conversations are simple and fair.",
+    includes: ["Dated condition video", "Meter readings", "Keys and fittings checklist"],
+  },
+];
+
+window.OWNER = {
+  name: "Ananya Sen",
+  initials: "AS",
+  location: "Lives in New Jersey, USA",
+  flat: {
+    label: "Flat 4B, Sample Residency",
+    area: "Salt Lake, Kolkata (sample address)",
+    type: "2 BHK · 1,050 sq ft · 3rd floor",
+    occupancy: "Locked, unoccupied",
+    keyHolder: "Building caretaker",
+  },
+  health: [
+    { item: "Walls and ceilings", state: "watch", note: "Damp patch, bedroom 2" },
+    { item: "Plumbing", state: "ok", note: "No leaks" },
+    { item: "Electrical", state: "ok", note: "Meter 18,402 kWh" },
+    { item: "Doors and locks", state: "ok", note: "Secure" },
+    { item: "Windows and balcony", state: "bad", note: "Cracked pane, kitchen" },
+  ],
+  inspections: [
+    {
+      id: "INS-2026-09",
+      date: "14 Sep 2026",
+      inspector: "R. Das",
+      status: "Delivered",
+      video: MIXKIT(4029),
+      headline: "Mostly fine. One damp patch to watch, one cracked pane to fix.",
+      findings: [
+        { s: "watch", t: "Bedroom 2: damp patch on the north wall, about 30 cm, larger than in June." },
+        { s: "bad", t: "Kitchen: lower window pane cracked; no water getting in yet." },
+        { s: "ok", t: "All taps and the flush run clean, no leaks under sinks." },
+        { s: "ok", t: "Main door and grille locks fine. Meter reading 18,402 kWh." },
+      ],
+    },
+    {
+      id: "INS-2026-06",
+      date: "02 Jun 2026",
+      inspector: "R. Das",
+      status: "Delivered",
+      video: MIXKIT(3112),
+      headline: "All good after the monsoon started. Small damp spot noted.",
+      findings: [
+        { s: "watch", t: "Bedroom 2: small damp spot near the ceiling corner." },
+        { s: "ok", t: "Plumbing, electrics and locks all fine." },
+      ],
+    },
+    {
+      id: "INS-2026-02",
+      date: "21 Feb 2026",
+      inspector: "S. Mondal",
+      status: "Delivered",
+      video: MIXKIT(4488),
+      headline: "Flat in good shape. Dust build-up, no damage.",
+      findings: [
+        { s: "ok", t: "No damp, leaks or electrical faults found." },
+        { s: "watch", t: "Heavy dust; a clean is worth doing before any visit." },
+      ],
+    },
+  ],
+};
+
+window.inr = (n) => "₹" + n.toLocaleString("en-IN");

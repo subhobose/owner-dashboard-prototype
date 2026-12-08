@@ -1,0 +1,368 @@
+// Owner dashboard prototype: hash routing, service catalogue with video previews,
+// demo booking form. No data leaves the browser; demo bookings live in localStorage.
+(function () {
+  const S = window.SERVICES, O = window.OWNER, inr = window.inr;
+  const view = document.getElementById("view");
+  const sheetBg = document.getElementById("sheet-bg");
+  const sheet = document.getElementById("sheet");
+  const toastEl = document.getElementById("toast");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const svc = (id) => S.find((s) => s.id === id);
+  const BOOK_KEY = "bari-demo-bookings";
+  const bookings = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || []; } catch (e) { return []; } };
+  const saveBooking = (b) => localStorage.setItem(BOOK_KEY, JSON.stringify([b, ...bookings()]));
+
+  document.getElementById("s-name").textContent = O.name;
+  document.getElementById("s-loc").textContent = O.location;
+  document.getElementById("s-avatar").textContent = O.initials;
+  document.getElementById("m-avatar").textContent = O.initials;
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => toastEl.classList.remove("show"), 2600);
+  }
+
+  function setActive(name) {
+    document.querySelectorAll("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
+  }
+
+  // ---------- Card video previews: play when visible / hovered ----------
+  let io;
+  function wireCardVideos(root) {
+    if (io) io.disconnect();
+    const vids = root.querySelectorAll("video[data-preview]");
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    vids.forEach((v) => {
+      v.addEventListener("error", () => v.remove(), { once: true });
+      const card = v.closest(".svc, .insp-row");
+      if (card && !reduce) {
+        card.addEventListener("mouseenter", () => v.play().catch(() => {}));
+        card.addEventListener("mouseleave", () => v.pause());
+      }
+    });
+    // On touch screens there is no hover, so play while on screen.
+    if (!reduce && window.matchMedia("(hover: none)").matches && "IntersectionObserver" in window) {
+      io = new IntersectionObserver((entries) => entries.forEach((e) => (e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause())), { threshold: 0.6 });
+      vids.forEach((v) => io.observe(v));
+    }
+  }
+
+  // ---------- Views ----------
+  function healthList() {
+    return O.health.map((h) => `<li><span><span class="dot ${h.state}"></span>${esc(h.item)}</span><span style="opacity:.85">${esc(h.note)}</span></li>`).join("");
+  }
+
+  function upcomingBlock() {
+    const b = bookings()[0];
+    if (!b) {
+      return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+        <div><b>No inspection booked.</b><div class="muted small">Last one was ${esc(O.inspections[0].date)}. Most owners check every 3 months, more often in the monsoon.</div></div>
+        <a class="btn btn-primary" href="#service/inspection">Book an inspection</a></div>`;
+    }
+    return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
+      <div><span class="tag teal">Upcoming · demo booking</span>
+      <div style="margin-top:6px"><b>${esc(b.dateLabel)}, ${esc(b.slot)}</b></div>
+      <div class="muted small">Key with: ${esc(b.access)} · Ref ${esc(b.ref)}</div></div>
+      <button class="btn btn-ghost" data-act="cancel">Cancel demo booking</button></div>`;
+  }
+
+  function renderHome() {
+    setActive("home");
+    const f = O.flat, last = O.inspections[0];
+    view.innerHTML = `
+      <div class="top-row">
+        <div><h1>Good to see you, ${esc(O.name.split(" ")[0])}</h1><p class="muted" style="margin:0">Here's how your flat looked at the last visit.</p></div>
+        <a class="btn btn-accent" href="#services">Browse services</a>
+      </div>
+
+      <div class="card flat-card">
+        <div class="info">
+          <span class="tag grey">Your flat</span>
+          <h2 style="font-size:1.5rem;margin:10px 0 2px">${esc(f.label)}</h2>
+          <div class="muted">${esc(f.area)}</div>
+          <div class="kv">
+            <div><b>Type</b>${esc(f.type)}</div>
+            <div><b>Occupancy</b>${esc(f.occupancy)}</div>
+            <div><b>Key with</b>${esc(f.keyHolder)}</div>
+            <div><b>Last checked</b>${esc(last.date)}</div>
+          </div>
+        </div>
+        <div class="status">
+          <div class="small" style="opacity:.8">Condition at last visit</div>
+          <div class="big">2 things need attention</div>
+          <ul class="health">${healthList()}</ul>
+        </div>
+      </div>
+
+      <div class="section-title"><h2>Next inspection</h2></div>
+      ${upcomingBlock()}
+
+      <div class="section-title"><h2>Latest video</h2><a href="#inspections">All inspections →</a></div>
+      ${inspRow(last)}
+
+      <div class="section-title"><h2>Services for your flat</h2><a href="#services">See all →</a></div>
+      <div class="cat-grid">${S.slice(0, 4).map(card).join("")}</div>
+    `;
+    wireCardVideos(view);
+  }
+
+  function card(s) {
+    const soon = s.status === "soon";
+    return `<button class="svc ${soon ? "soon" : ""}" data-open="${s.id}" aria-label="${esc(s.name)}: see details">
+      <div class="media">
+        <span class="emoji" aria-hidden="true">${s.emoji}</span>
+        <video data-preview muted loop playsinline preload="metadata" src="${s.video}#t=0.5"></video>
+        ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available</span>'}
+      </div>
+      <div class="body">
+        <h3>${esc(s.name)}</h3>
+        <p>${esc(s.short)}</p>
+        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : inr(s.price)}</span><span style="color:var(--teal)">View →</span></div>
+      </div>
+    </button>`;
+  }
+
+  function renderServices() {
+    setActive("services");
+    const avail = S.filter((s) => s.status === "available"), soon = S.filter((s) => s.status === "soon");
+    view.innerHTML = `
+      <div class="top-row"><div><h1>Services</h1><p class="muted" style="margin:0">Tap a service to watch what it looks like and read what's included.</p></div></div>
+      <div class="section-title" style="margin-top:8px"><h2>Available now</h2></div>
+      <div class="cat-grid">${avail.map(card).join("")}</div>
+      <div class="section-title"><h2>Coming soon</h2><span class="muted small">Join a waitlist to hear first</span></div>
+      <div class="cat-grid">${soon.map(card).join("")}</div>
+    `;
+    wireCardVideos(view);
+  }
+
+  function inspRow(i) {
+    return `<button class="insp-row" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer" data-report="${i.id}">
+      <div class="thumb"><video data-preview muted loop playsinline preload="metadata" src="${i.video}#t=0.5"></video></div>
+      <div class="grow"><h4>${esc(i.date)} · ${esc(i.inspector)}</h4><div class="muted small">${esc(i.headline)}</div></div>
+      <span class="tag green">${esc(i.status)}</span>
+    </button>`;
+  }
+
+  function renderInspections() {
+    setActive("inspections");
+    const bs = bookings();
+    view.innerHTML = `
+      <div class="top-row"><div><h1>Inspections</h1><p class="muted" style="margin:0">Every visit, with its video and summary.</p></div>
+      <a class="btn btn-primary" href="#service/inspection">Book a new one</a></div>
+      ${bs.map((b) => `<div class="insp-row"><div class="grow"><h4>${esc(b.dateLabel)} · ${esc(b.slot)}</h4><div class="muted small">Demo booking ${esc(b.ref)} · key with ${esc(b.access)}</div></div><span class="tag teal">Scheduled</span></div>`).join("")}
+      ${O.inspections.map(inspRow).join("")}
+    `;
+    wireCardVideos(view);
+  }
+
+  // ---------- Sheets ----------
+  function openSheet(html) {
+    sheet.innerHTML = html;
+    sheetBg.classList.add("open");
+    document.body.style.overflow = "hidden";
+    const v = sheet.querySelector("video");
+    if (v) {
+      v.addEventListener("error", () => { const c = v.parentElement.querySelector(".caption"); if (c) c.textContent = "Preview video couldn't load. Try again later."; }, { once: true });
+      v.play().catch(() => {});
+    }
+    const closeBtn = sheet.querySelector(".close");
+    if (closeBtn) closeBtn.focus();
+  }
+  function closeSheet() {
+    sheetBg.classList.remove("open");
+    sheet.querySelectorAll("video").forEach((v) => v.pause());
+    sheet.innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
+  function serviceSheet(id) {
+    const s = svc(id);
+    if (!s) return;
+    const soon = s.status === "soon";
+    openSheet(`
+      <button class="close" data-act="close" aria-label="Close">✕</button>
+      <div class="vid">
+        <span class="live">▶ Preview</span>
+        <video autoplay muted loop playsinline preload="auto" src="${s.video}"></video>
+        <div class="caption">${esc(s.caption)}</div>
+      </div>
+      <div class="txt">
+        ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available in Kolkata</span>'}
+        <h2 id="sheet-title" style="margin-top:10px">${esc(s.name)}</h2>
+        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>`}
+        <p>${esc(s.description)}</p>
+        <h4>What's included</h4>
+        <ul class="check-list">${s.includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        ${s.notIncluded ? `<h4>Not included</h4><p class="muted small">${esc(s.notIncluded)}</p>` : ""}
+        <div class="cta">
+          ${soon
+            ? `<button class="btn btn-primary btn-block" data-act="waitlist" data-id="${s.id}">Join the waitlist (demo)</button>`
+            : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${inr(s.price)}</a>`}
+        </div>
+      </div>`);
+  }
+
+  function reportSheet(id) {
+    const i = O.inspections.find((x) => x.id === id);
+    if (!i) return;
+    const icon = { ok: "✅", watch: "🟡", bad: "🔴" };
+    sheet.classList.add("report");
+    openSheet(`
+      <button class="close" data-act="close" aria-label="Close">✕</button>
+      <div class="vid">
+        <span class="live">Inspection video · ${esc(i.date)}</span>
+        <video controls muted loop playsinline preload="auto" src="${i.video}"></video>
+        <div class="caption">Sample footage standing in for the real walkthrough.</div>
+      </div>
+      <div class="txt">
+        <span class="tag green">${esc(i.status)}</span>
+        <h2 id="sheet-title" style="margin-top:10px;font-size:1.5rem">Inspection summary</h2>
+        <p class="muted small">${esc(i.date)} · Inspector ${esc(i.inspector)} · ${esc(i.id)}</p>
+        <p><b>${esc(i.headline)}</b></p>
+        ${i.findings.map((f) => `<div class="finding"><span>${icon[f.s]}</span><span>${esc(f.t)}</span></div>`).join("")}
+        <div class="cta">
+          <a class="btn btn-primary btn-block" href="#service/inspection">Book the next check</a>
+        </div>
+      </div>`);
+  }
+
+  // ---------- Booking ----------
+  function minDate() { const d = new Date(); d.setDate(d.getDate() + 2); return d.toISOString().slice(0, 10); }
+
+  function renderBook(id) {
+    const s = svc(id);
+    if (!s || s.status !== "available") { location.hash = "#services"; return; }
+    setActive("services");
+    const focus = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
+    view.innerHTML = `
+      <a href="#service/${s.id}" class="small">← Back to ${esc(s.name)}</a>
+      <div class="top-row" style="margin-top:10px"><div><h1>Book: ${esc(s.name)}</h1><p class="muted" style="margin:0">Takes about a minute. Times are Kolkata time (IST).</p></div></div>
+      <form class="book-layout" id="book-form" novalidate>
+        <div>
+          <div class="card form-sec">
+            <h3>1. Which flat</h3>
+            <label class="fld">Flat<select name="flat"><option>${esc(O.flat.label)}, ${esc(O.flat.area)}</option></select></label>
+          </div>
+          <div class="card form-sec">
+            <h3>2. When</h3>
+            <div class="row-2">
+              <label class="fld">Visit date<input type="date" name="date" min="${minDate()}" value="${minDate()}" required></label>
+              <label class="fld">Time slot (IST)<select name="slot">
+                <option>9 am – 12 pm</option><option>12 – 3 pm</option><option>3 – 6 pm</option></select></label>
+            </div>
+          </div>
+          <div class="card form-sec">
+            <h3>3. Getting in</h3>
+            <div class="chips" role="radiogroup" aria-label="Who holds the key">
+              ${["Building caretaker", "Neighbour", "Relative or friend", "Society office"].map((k, n) => `<label class="chip"><input type="radio" name="access" value="${k}" ${n === 0 ? "checked" : ""}><span>${k}</span></label>`).join("")}
+            </div>
+            <div class="row-2" style="margin-top:14px">
+              <label class="fld">Their name<input name="contact" placeholder="e.g. Bikash da" required></label>
+              <label class="fld">Their phone<input name="phone" type="tel" placeholder="+91 …" required></label>
+            </div>
+          </div>
+          <div class="card form-sec">
+            <h3>4. Anything to look at closely?</h3>
+            <div class="chips">${focus.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
+            <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label>
+          </div>
+          <div class="card form-sec">
+            <h3>5. Your summary</h3>
+            <div class="row-2">
+              <label class="fld">Language<select name="lang"><option>English</option><option>Bengali</option><option>Hindi</option></select></label>
+              <label class="fld">Send it to<select name="send"><option>Dashboard and WhatsApp</option><option>Dashboard and email</option><option>Dashboard only</option></select></label>
+            </div>
+          </div>
+        </div>
+        <div class="card summary">
+          <h3 style="font-family:var(--font);font-weight:700">Order summary</h3>
+          <div class="line"><span>${esc(s.name)}</span><span>${inr(s.price)}</span></div>
+          <div class="line"><span>Taxes</span><span class="muted">included</span></div>
+          <div class="line total"><span>Total</span><span>${inr(s.price)}</span></div>
+          <div class="demo-note"><b>This is a demo.</b> Pressing the button below only saves a sample booking in this browser. No payment is taken and no one is sent to the flat.</div>
+          <button class="btn btn-primary btn-block" type="submit">Confirm demo booking</button>
+          <p class="muted small" style="margin:10px 0 0">In the real service, payment would happen here.</p>
+        </div>
+      </form>`;
+    const form = document.getElementById("book-form");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const missing = ["date", "contact", "phone"].filter((k) => !String(fd.get(k) || "").trim());
+      if (missing.length) {
+        toast("Please fill in the date and the key holder's name and phone.");
+        form.querySelector(`[name="${missing[0]}"]`).focus();
+        return;
+      }
+      const d = new Date(fd.get("date") + "T00:00:00");
+      const b = {
+        ref: "DEMO-" + Math.random().toString(36).slice(2, 7).toUpperCase(),
+        service: s.id,
+        dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }),
+        slot: fd.get("slot"),
+        access: fd.get("access") + " (" + fd.get("contact") + ")",
+        focus: fd.getAll("focus"),
+        lang: fd.get("lang"),
+        send: fd.get("send"),
+      };
+      saveBooking(b);
+      location.hash = "#confirm/" + b.ref;
+    });
+  }
+
+  function renderConfirm(ref) {
+    const b = bookings().find((x) => x.ref === ref);
+    if (!b) { location.hash = "#home"; return; }
+    setActive("home");
+    view.innerHTML = `
+      <div class="confirm">
+        <div class="tick">✓</div>
+        <h1 style="font-size:1.9rem">Demo booking saved</h1>
+        <p class="muted">${esc(b.dateLabel)}, ${esc(b.slot)} IST · Ref ${esc(b.ref)}</p>
+        <div class="demo-note">Nothing was charged and no visit is scheduled. This screen shows what an owner would see after paying.</div>
+        <ul class="timeline">
+          <li><b>Today</b><div class="muted small">We confirm the time with ${esc(b.access)}.</div></li>
+          <li><b>Day before</b><div class="muted small">You get the inspector's name and photo.</div></li>
+          <li><b>Visit day</b><div class="muted small">Walkthrough recorded${b.focus.length ? ", with extra care on: " + esc(b.focus.join(", ").toLowerCase()) : ""}.</div></li>
+          <li><b>Within 48 hours</b><div class="muted small">Video and ${esc(b.lang)} summary in your ${esc(b.send.toLowerCase())}.</div></li>
+        </ul>
+        <a class="btn btn-primary" href="#home">Back to my flat</a>
+      </div>`;
+  }
+
+  // ---------- Router ----------
+  function route() {
+    const [name, arg] = location.hash.replace(/^#/, "").split("/");
+    sheet.classList.remove("report");
+    if (sheetBg.classList.contains("open")) closeSheet();
+    switch (name) {
+      case "services": renderServices(); break;
+      case "service": renderServices(); serviceSheet(arg); break;
+      case "inspections": renderInspections(); break;
+      case "inspection": renderInspections(); reportSheet(arg); break;
+      case "book": renderBook(arg); break;
+      case "confirm": renderConfirm(arg); break;
+      default: renderHome();
+    }
+    if (!sheetBg.classList.contains("open")) window.scrollTo(0, 0);
+  }
+
+  // ---------- Events ----------
+  document.addEventListener("click", (e) => {
+    const open = e.target.closest("[data-open]");
+    if (open) { location.hash = "#service/" + open.dataset.open; return; }
+    const rep = e.target.closest("[data-report]");
+    if (rep) { location.hash = "#inspection/" + rep.dataset.report; return; }
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    if (act.dataset.act === "close") location.hash = sheet.classList.contains("report") ? "#inspections" : "#services";
+    if (act.dataset.act === "waitlist") { toast("Demo: you'd be told when “" + svc(act.dataset.id).name + "” launches."); }
+    if (act.dataset.act === "cancel") { localStorage.removeItem(BOOK_KEY); toast("Demo booking removed."); renderHome(); }
+  });
+  sheetBg.addEventListener("click", (e) => { if (e.target === sheetBg) sheet.querySelector(".close").click(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheetBg.classList.contains("open")) sheet.querySelector(".close").click(); });
+  window.addEventListener("hashchange", route);
+  route();
+})();
