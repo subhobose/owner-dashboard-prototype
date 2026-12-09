@@ -73,13 +73,13 @@
     const f = O.flat, last = O.inspections[0];
     view.innerHTML = `
       <div class="top-row">
-        <div><h1>Good to see you, ${esc(O.name.split(" ")[0])}</h1><p class="muted" style="margin:0">Here's how your flat looked at the last visit.</p></div>
+        <div><h1>Good to see you, ${esc(O.name.split(" ")[0])}</h1><p class="muted" style="margin:0">Here's how your place looked at the last visit.</p></div>
         <a class="btn btn-accent" href="#services">Browse services</a>
       </div>
 
       <div class="card flat-card">
         <div class="info">
-          <span class="tag grey">Your flat</span>
+          <span class="tag grey">Your place</span>
           <h2 style="font-size:1.5rem;margin:10px 0 2px">${esc(f.label)}</h2>
           <div class="muted">${esc(f.area)}</div>
           <div class="kv">
@@ -102,7 +102,7 @@
       <div class="section-title"><h2>Latest video</h2><a href="#inspections">All inspections →</a></div>
       ${inspRow(last)}
 
-      <div class="section-title"><h2>Services for your flat</h2><a href="#services">See all →</a></div>
+      <div class="section-title"><h2>Services for your place</h2><a href="#services">See all →</a></div>
       <div class="cat-grid">${S.slice(0, 4).map(card).join("")}</div>
     `;
     wireCardVideos(view);
@@ -245,8 +245,8 @@
       <form class="book-layout" id="book-form" novalidate>
         <div>
           <div class="card form-sec">
-            <h3>1. Which flat</h3>
-            <label class="fld">Flat<select name="flat"><option>${esc(O.flat.label)}, ${esc(O.flat.area)}</option></select></label>
+            <h3>1. Which place</h3>
+            <label class="fld">Place<select name="flat"><option>${esc(O.flat.label)}, ${esc(O.flat.area)}</option></select></label>
           </div>
           <div class="card form-sec">
             <h3>2. When</h3>
@@ -284,7 +284,7 @@
           <div class="line"><span>${esc(s.name)}</span><span>${inr(s.price)}</span></div>
           <div class="line"><span>Taxes</span><span class="muted">included</span></div>
           <div class="line total"><span>Total</span><span>${inr(s.price)}</span></div>
-          <div class="demo-note"><b>This is a demo.</b> Pressing the button below only saves a sample booking in this browser. No payment is taken and no one is sent to the flat.</div>
+          <div class="demo-note"><b>This is a demo.</b> Pressing the button below only saves a sample booking in this browser. No payment is taken and no one is sent to your place.</div>
           <button class="btn btn-primary btn-block" type="submit">Confirm demo booking</button>
           <p class="muted small" style="margin:10px 0 0">In the real service, payment would happen here.</p>
         </div>
@@ -331,7 +331,7 @@
           <li><b>Visit day</b><div class="muted small">Walkthrough recorded${b.focus.length ? ", with extra care on: " + esc(b.focus.join(", ").toLowerCase()) : ""}.</div></li>
           <li><b>Within 48 hours</b><div class="muted small">Video and ${esc(b.lang)} summary in your ${esc(b.send.charAt(0).toLowerCase() + b.send.slice(1))}.</div></li>
         </ul>
-        <a class="btn btn-primary" href="#home">Back to my flat</a>
+        <a class="btn btn-primary" href="#home">Back to my place</a>
       </div>`;
   }
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bari (working name) · Your Kolkata flat, seen from anywhere</title>
-<meta name="description" content="Prototype: video inspections of Kolkata flats for owners who live away.">
+<title>mamaBARI · Your place in Kolkata, seen from anywhere</title>
+<meta name="description" content="Prototype: video inspections of Kolkata homes for owners who live away.">
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230a0a0b'/><path d='M7 16 16 8l9 8v9H7z' fill='%23ffc20e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +20,7 @@
 </script>
 <style>
   /* VOICE: cinematic, calm, sure of itself. IDEA: the trip from your phone abroad to the room in Kolkata.
-     PICTURE: one pinned journey, distance to your flat counting down. COLOUR: near-black, Kolkata taxi yellow, white.
+     PICTURE: one pinned journey, distance to your place counting down. COLOUR: near-black, Kolkata taxi yellow, white.
      TYPE: Anton uppercase display, Inter body. LAYOUT: full-height sections, statement / visual / list rhythm. */
   html { scroll-behavior: smooth; scroll-padding-top: 72px; }
   body { background: #0a0a0b; color: #fff; -webkit-font-smoothing: antialiased; overflow-x: clip; }
@@ -102,8 +102,7 @@
   <nav class="max-w-[1240px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4" aria-label="Main">
     <a href="#top" class="flex items-center gap-2">
       <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#ffc20e"/><path d="M7 16 16 8l9 8v9H7z" fill="#0a0a0b"/></svg>
-      <span class="display text-2xl tracking-tight">Bari</span>
-      <span class="hidden sm:inline text-[10px] uppercase tracking-[.18em] text-muted border border-dashed border-white/30 rounded px-1.5 py-0.5">working name</span>
+      <span class="display normal-case text-2xl tracking-tight">mamaBARI</span>
     </a>
     <div class="hidden md:flex items-center gap-7 text-sm text-zinc-300">
       <a class="hover:text-taxi" href="#journey">How it works</a>
@@ -123,12 +122,12 @@
   <img id="hero-img" class="media scale-110" src="https://images.unsplash.com/photo-1536421469767-80559bb6f5e1?auto=format&fit=crop&w=1800&q=70" alt="A Kolkata bridge lit up at night over the river" fetchpriority="high">
   <div class="absolute inset-0 shade"></div>
   <div class="relative w-full max-w-[1240px] mx-auto px-4 sm:px-6 pb-12 sm:pb-16 pt-16">
-    <p class="label mb-5"><b>01 / 07</b> &nbsp;·&nbsp; For flat owners who live away from Kolkata</p>
+    <p class="label mb-5"><b>01 / 07</b> &nbsp;·&nbsp; For owners who live away from Kolkata</p>
     <h1 id="hero-h" class="display" style="font-size:clamp(3.2rem, min(11vw, 13svh), 8.2rem)">
-      <span class="block hero-line">Your flat in Kolkata.</span>
+      <span class="block hero-line">Your place in Kolkata.</span>
       <span class="block hero-line text-taxi">Seen from anywhere.</span>
     </h1>
-    <p class="mt-6 max-w-xl text-lg text-zinc-300 hero-line">A local inspector opens your flat, records every room on video and sends you a plain summary of what needs attention. You watch it on your phone, wherever you live.</p>
+    <p class="mt-6 max-w-xl text-lg text-zinc-300 hero-line">A local inspector opens your place, records every room on video and sends you a plain summary of what needs attention. You watch it on your phone, wherever you live.</p>
     <div class="mt-8 flex flex-wrap items-center gap-3 hero-line">
       <a href="dashboard.html#service/inspection" class="btn btn-taxi">Book an inspection · ₹1,999</a>
       <a href="dashboard.html#inspection/INS-2026-09" class="btn btn-line">See a sample report</a>
@@ -200,7 +199,7 @@
     <div class="hud">
       <div class="flex items-end justify-between gap-6 mb-4">
         <div>
-          <p class="label">Distance to your flat</p>
+          <p class="label">Distance to your place</p>
           <p class="display text-4xl sm:text-6xl tabular-nums"><span id="km">12,874</span><span class="text-taxi text-2xl sm:text-3xl"> km</span></p>
         </div>
         <p class="label text-right">Step <b id="stepno">01</b> / 04</p>
@@ -231,7 +230,7 @@
       </div>
       <div class="reveal border-t-2 border-taxi pt-6">
         <p class="display text-7xl sm:text-8xl tabular-nums"><span class="text-taxi text-4xl align-top">₹</span><span class="count" data-to="1999">1,999</span></p>
-        <p class="mt-3 text-zinc-300 max-w-xs">One price per visit, any flat size. No contract.</p>
+        <p class="mt-3 text-zinc-300 max-w-xs">One price per visit, any size of home. No contract.</p>
       </div>
     </div>
   </div>
@@ -243,7 +242,7 @@
     <div class="flex flex-wrap items-end justify-between gap-6 mb-10">
       <div>
         <p class="label"><b>04 / 07</b> &nbsp;·&nbsp; Services</p>
-        <h2 id="svc-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">One flat. Six ways to care for it.</h2>
+        <h2 id="svc-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">One place. Six ways to care for it.</h2>
       </div>
       <p class="text-zinc-400 max-w-sm">Inspections are live first. The rest open one by one, all bookable from the same owner dashboard.</p>
     </div>
@@ -256,7 +255,7 @@
   <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-24 grid lg:grid-cols-[1fr_1.1fr] gap-14">
     <div class="lg:sticky lg:top-28 self-start">
       <p class="label"><b>05 / 07</b> &nbsp;·&nbsp; Why owners can relax</p>
-      <h2 id="trust-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">Eyes on your flat at every step.</h2>
+      <h2 id="trust-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">Eyes on your place at every step.</h2>
       <a href="dashboard.html#service/inspection" class="btn btn-taxi mt-8">Book an inspection</a>
     </div>
     <div class="divide-y divide-white/10 border-y border-white/10">
@@ -312,7 +311,7 @@
       </figure>
       <figure class="reveal bg-ink2 border border-white/10 rounded-3xl p-7">
         <span class="text-[10px] uppercase tracking-[.18em] text-taxi border border-taxi/40 rounded-full px-2 py-1">Example quote</span>
-        <blockquote class="mt-5 text-xl leading-snug">“My parents' flat sits empty most of the year. Now I actually know how it is.”</blockquote>
+        <blockquote class="mt-5 text-xl leading-snug">“My parents' place sits empty most of the year. Now I actually know how it is.”</blockquote>
         <figcaption class="mt-5 text-sm text-muted">The owner we're building for · lives in Dubai</figcaption>
       </figure>
     </div>
@@ -338,7 +337,7 @@
 
   <div class="max-w-[1240px] mx-auto px-4 sm:px-6 pb-24">
     <div class="rounded-[32px] bg-taxi text-ink p-8 sm:p-14 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
-      <h2 class="display text-5xl sm:text-7xl lg:text-8xl">See your flat this week.</h2>
+      <h2 class="display text-5xl sm:text-7xl lg:text-8xl">See your place this week.</h2>
       <div class="flex flex-wrap gap-3">
         <a href="dashboard.html#service/inspection" class="btn bg-ink text-white hover:bg-white hover:text-ink">Book · ₹1,999</a>
         <a href="dashboard.html" class="btn border-2 border-ink hover:bg-ink hover:text-white">Open owner dashboard</a>
@@ -350,7 +349,7 @@
 
 <footer class="border-t border-white/10 text-sm text-muted">
   <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-2">
-    <p>“Bari” is a placeholder name. Quotes, stats and the dashboard's owner and flat are examples for this prototype. <a class="underline hover:text-taxi" href="classic.html">Earlier landing page</a></p>
+    <p>“mamaBARI” is a placeholder name. Quotes, stats and the dashboard's owner and home are examples for this prototype. <a class="underline hover:text-taxi" href="classic.html">Earlier landing page</a></p>
     <p>Photos: Ravi Singh and Akash Dey on <a class="underline hover:text-taxi" href="https://unsplash.com/" rel="noopener">Unsplash</a>. Videos: <a class="underline hover:text-taxi" href="https://mixkit.co/" rel="noopener">Mixkit</a>, free licence, standing in for real inspection footage.</p>
   </div>
 </footer>
@@ -365,7 +364,7 @@
     { n: '02', name: 'Find a tenant', line: 'Listing, viewings, checks and the rent agreement, handled locally.', more: 'Police verification help included.', v: 13126 },
     { n: '03', name: 'Rent collection', line: 'Reminders, follow-ups and a monthly statement for tax time.', more: 'Late rent chased politely and on record.', v: 5717 },
     { n: '04', name: 'Repairs', line: 'Plumbing, electrical and carpentry by vetted local workers.', more: 'Quotes first. Nothing starts without your yes.', v: 47071 },
-    { n: '05', name: 'Deep cleaning', line: 'A proper clean before a visit, a tenant, or after months of dust.', more: 'Finished-flat video sent to you.', v: 21380 },
+    { n: '05', name: 'Deep cleaning', line: 'A proper clean before a visit, a tenant, or after months of dust.', more: 'A video of the finished place sent to you.', v: 21380 },
     { n: '06', name: 'Handover check', line: 'A dated condition video whenever a tenant moves in or out.', more: 'Makes deposit conversations simple and fair.', v: 37049 },
   ];
   const wrap = document.getElementById('panels');

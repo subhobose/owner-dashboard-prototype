@@ -5,7 +5,7 @@ const MIXKIT = (id) => `https://assets.mixkit.co/videos/${id}/${id}-360.mp4`;
 window.SERVICES = [
   {
     id: "inspection",
-    name: "Flat inspection video",
+    name: "Inspection video",
     emoji: "🎥",
     status: "available",
     price: 1999,
@@ -14,7 +14,7 @@ window.SERVICES = [
     video: MIXKIT(4029),
     caption: "Preview: a slow room-by-room walkthrough, like the one you'll receive.",
     description:
-      "You can't drop by your flat, so we go for you. A trained inspector visits at a time that suits you, records a steady walkthrough of every room, balcony and the building's common areas, and checks the things that quietly go wrong in a locked Kolkata flat.",
+      "You can't drop by your place, so we go for you. A trained inspector visits at a time that suits you, records a steady walkthrough of every room, balcony and the building's common areas, and checks the things that quietly go wrong in a locked Kolkata home.",
     includes: [
       "10–15 minute walkthrough video of every room, in good light",
       "Close-ups of walls and ceilings for damp or seepage",
@@ -34,7 +34,7 @@ window.SERVICES = [
     caption: "Preview: handing over keys to a checked tenant.",
     short: "Listing, viewings, background checks and the rent agreement, handled locally.",
     description:
-      "We photograph and list the flat, show it to interested people, check their documents and references, and help you sign a registered rent agreement, all while you're abroad.",
+      "We photograph and list your place, show it to interested people, check their documents and references, and help you sign a registered rent agreement, all while you're abroad.",
     includes: ["Photos and listing", "Viewings on your behalf", "Tenant document and reference checks", "Rent agreement and police verification help"],
   },
   {
@@ -67,11 +67,11 @@ window.SERVICES = [
     emoji: "🧽",
     status: "soon",
     video: MIXKIT(21380),
-    caption: "Preview: a top-to-bottom clean of a closed flat.",
+    caption: "Preview: a top-to-bottom clean of a closed-up home.",
     short: "A full clean before a visit, a new tenant or after months of dust.",
     description:
-      "Kitchen, bathrooms, fans, windows and floors cleaned properly, with a short video of the finished flat sent to you.",
-    includes: ["Kitchen and bathroom deep clean", "Fans, windows and grilles", "Finished-flat video"],
+      "Kitchen, bathrooms, fans, windows and floors cleaned properly, with a short video of the finished place sent to you.",
+    includes: ["Kitchen and bathroom deep clean", "Fans, windows and grilles", "Video of the finished place"],
   },
   {
     id: "handyman",
@@ -94,7 +94,7 @@ window.SERVICES = [
     caption: "Preview: a recorded handover when tenants change.",
     short: "A recorded condition check whenever a tenant moves in or out.",
     description:
-      "A dated video and checklist of the flat's condition at handover, so deposit conversations are simple and fair.",
+      "A dated video and checklist of your place's condition at handover, so deposit conversations are simple and fair.",
     includes: ["Dated condition video", "Meter readings", "Keys and fittings checklist"],
   },
 ];
