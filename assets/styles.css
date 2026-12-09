@@ -62,6 +62,7 @@ p { margin: 0 0 1em; }
 .nav { display: flex; align-items: center; gap: 22px; }
 .nav a { color: var(--ink-2); text-decoration: none; font-weight: 500; font-size: .95rem; }
 .nav a:hover { color: var(--teal); }
+.nav a.btn-primary, .nav a.btn-primary:hover { color: #fff; }
 @media (max-width: 760px) { .nav .hide-sm { display: none; } }
 
 /* Hero */
@@ -111,11 +112,11 @@ footer.site-foot { padding: 40px 0 60px; color: var(--ink-3); font-size: .85rem;
 
 /* ===== Dashboard ===== */
 .app { display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 32px); }
-.side { background: #fff; border-right: 1px solid var(--line); padding: 20px 14px; position: sticky; top: 0; height: 100vh; }
+.side { background: #fff; border-right: 1px solid var(--line); padding: 20px 14px; position: sticky; top: 0; height: calc(100vh - 32px); display: flex; flex-direction: column; }
 .side .brand { margin: 4px 8px 28px; }
 .side nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: var(--ink-2); font-weight: 500; margin-bottom: 4px; }
 .side nav a.active, .side nav a:hover { background: var(--teal-soft); color: var(--teal); }
-.side .owner { position: absolute; bottom: 20px; left: 14px; right: 14px; display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: var(--bg); font-size: .85rem; }
+.side .owner { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: var(--bg); font-size: .85rem; }
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--marigold); color: var(--ink); display: grid; place-items: center; font-weight: 700; flex: none; }
 .main { padding: 28px clamp(16px, 4vw, 44px) 100px; max-width: 1100px; }
 .top-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
@@ -181,6 +182,7 @@ footer.site-foot { padding: 40px 0 60px; color: var(--ink-3); font-size: .85rem;
 .sheet .vid .caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 18px 14px; color: #fff; font-size: .82rem; background: linear-gradient(transparent, rgba(0,0,0,.65)); z-index: 2; }
 .sheet .vid .live { position: absolute; left: 14px; top: 14px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; font-size: .72rem; padding: 4px 10px; border-radius: 999px; }
 .sheet .txt { padding: 28px 28px 24px; }
+.sheet .close.in-vid { display: none; }
 .sheet .close { position: absolute; right: 12px; top: 12px; z-index: 3; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); font-size: 1.2rem; box-shadow: var(--shadow); }
 .sheet .price-line { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 16px; }
 .sheet .price-line b { font-family: var(--display); font-size: 1.9rem; color: var(--teal); }
@@ -191,6 +193,8 @@ footer.site-foot { padding: 40px 0 60px; color: var(--ink-3); font-size: .85rem;
   .sheet { grid-template-columns: 1fr; border-radius: 22px 22px 0 0; max-height: 92vh; }
   .sheet .vid { min-height: 0; aspect-ratio: 16/10; position: sticky; top: 0; z-index: 2; }
   .sheet .txt { padding: 20px 20px 18px; }
+  .sheet .close.out { display: none; }
+  .sheet .close.in-vid { display: grid; place-items: center; }
 }
 
 /* Booking form */

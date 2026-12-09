@@ -167,8 +167,9 @@
       v.addEventListener("error", () => { const c = v.parentElement.querySelector(".caption"); if (c) c.textContent = "Preview video couldn't load. Try again later."; }, { once: true });
       v.play().catch(() => {});
     }
-    const closeBtn = sheet.querySelector(".close");
-    if (closeBtn) closeBtn.focus();
+    sheet.scrollTop = 0;
+    const closeBtn = [...sheet.querySelectorAll(".close")].find((b) => b.offsetParent !== null);
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
   }
   function closeSheet() {
     sheetBg.classList.remove("open");
@@ -182,8 +183,9 @@
     if (!s) return;
     const soon = s.status === "soon";
     openSheet(`
-      <button class="close" data-act="close" aria-label="Close">✕</button>
+      <button class="close out" data-act="close" aria-label="Close">✕</button>
       <div class="vid">
+        <button class="close in-vid" data-act="close" aria-label="Close">✕</button>
         <span class="live">▶ Preview</span>
         <video autoplay muted loop playsinline preload="auto" src="${s.video}"></video>
         <div class="caption">${esc(s.caption)}</div>
@@ -210,8 +212,9 @@
     const icon = { ok: "✅", watch: "🟡", bad: "🔴" };
     sheet.classList.add("report");
     openSheet(`
-      <button class="close" data-act="close" aria-label="Close">✕</button>
+      <button class="close out" data-act="close" aria-label="Close">✕</button>
       <div class="vid">
+        <button class="close in-vid" data-act="close" aria-label="Close">✕</button>
         <span class="live">Inspection video · ${esc(i.date)}</span>
         <video controls muted loop playsinline preload="auto" src="${i.video}"></video>
         <div class="caption">Sample footage standing in for the real walkthrough.</div>
@@ -302,7 +305,7 @@
         service: s.id,
         dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }),
         slot: fd.get("slot"),
-        access: fd.get("access") + " (" + fd.get("contact") + ")",
+        access: fd.get("contact") + " (" + fd.get("access").toLowerCase() + ")",
         focus: fd.getAll("focus"),
         lang: fd.get("lang"),
         send: fd.get("send"),
@@ -326,7 +329,7 @@
           <li><b>Today</b><div class="muted small">We confirm the time with ${esc(b.access)}.</div></li>
           <li><b>Day before</b><div class="muted small">You get the inspector's name and photo.</div></li>
           <li><b>Visit day</b><div class="muted small">Walkthrough recorded${b.focus.length ? ", with extra care on: " + esc(b.focus.join(", ").toLowerCase()) : ""}.</div></li>
-          <li><b>Within 48 hours</b><div class="muted small">Video and ${esc(b.lang)} summary in your ${esc(b.send.toLowerCase())}.</div></li>
+          <li><b>Within 48 hours</b><div class="muted small">Video and ${esc(b.lang)} summary in your ${esc(b.send.charAt(0).toLowerCase() + b.send.slice(1))}.</div></li>
         </ul>
         <a class="btn btn-primary" href="#home">Back to my flat</a>
       </div>`;
