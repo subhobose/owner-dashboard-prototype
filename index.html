@@ -29,7 +29,7 @@
   .label b { color: #ffc20e; font-weight: 700; }
   .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .shade { background: linear-gradient(180deg, rgba(10,10,11,.55) 0%, rgba(10,10,11,.25) 40%, rgba(10,10,11,.92) 100%); }
-  .shade-side { background: linear-gradient(90deg, rgba(10,10,11,.94) 0%, rgba(10,10,11,.6) 45%, rgba(10,10,11,.15) 100%); }
+  .shade-side { background: linear-gradient(90deg, rgba(10,10,11,.95) 0%, rgba(10,10,11,.7) 45%, rgba(10,10,11,.25) 100%); }
   .btn { display: inline-flex; align-items: center; gap: .5rem; padding: .85rem 1.3rem; border-radius: 999px; font-weight: 700; font-size: .95rem; transition: transform .2s, background .2s, color .2s; white-space: nowrap; }
   .btn:active { transform: scale(.97); }
   .btn-taxi { background: #ffc20e; color: #0a0a0b; } .btn-taxi:hover { background: #fff; }
@@ -51,7 +51,7 @@
   .phone .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 46%; background: #111113; border-radius: 18px 18px 0 0; padding: 14px; font-size: 11px; }
   .chip { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #222; color: #d4d4d8; }
   /* Static fallback: reduced motion or no JS */
-  #journey.static { height: auto; }
+  #journey.static { height: auto; padding-bottom: 3rem; }
   #journey.static .layer { opacity: 1; }
   #journey.static .layer:not(:first-child) { display: none; }
   #journey.static .stage { position: relative; }
@@ -67,13 +67,13 @@
   .panel .grad { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,11,.2), rgba(10,10,11,.95)); }
   .panel .vname { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%) rotate(180deg); writing-mode: vertical-rl; white-space: nowrap; transition: opacity .3s; }
   .panel.open .vname { opacity: 0; }
-  .panel .body { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px; opacity: 0; transform: translateY(16px); transition: opacity .4s .15s, transform .4s .15s; }
-  .panel.open .body { opacity: 1; transform: none; }
+  .panel .body { position: absolute; left: 0; bottom: 0; width: max(100%, 440px); padding: 28px; opacity: 0; transform: translateY(16px); transition: opacity .15s, transform .15s; }
+  .panel.open .body { opacity: 1; transform: none; transition: opacity .4s .25s, transform .4s .25s; }
   @media (max-width: 899px) {
     .panels { flex-direction: column; height: auto; min-height: 0; }
     .panel { flex: none !important; }
     .panel .vname { display: none; }
-    .panel .body { position: relative; opacity: 1; transform: none; padding: 20px; }
+    .panel .body { position: relative; width: auto; opacity: 1; transform: none; padding: 20px; }
     .panel .more { display: none; }
     .panel.open .more { display: block; }
     .panel.open { min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -121,9 +121,9 @@
 <section class="relative min-h-[calc(100svh-100px)] flex items-end overflow-hidden" aria-labelledby="hero-h">
   <img id="hero-img" class="media scale-110" src="https://images.unsplash.com/photo-1536421469767-80559bb6f5e1?auto=format&fit=crop&w=1800&q=70" alt="A Kolkata bridge lit up at night over the river" fetchpriority="high">
   <div class="absolute inset-0 shade"></div>
-  <div class="relative w-full max-w-[1240px] mx-auto px-4 sm:px-6 pb-14 sm:pb-20 pt-32">
+  <div class="relative w-full max-w-[1240px] mx-auto px-4 sm:px-6 pb-12 sm:pb-16 pt-16">
     <p class="label mb-5"><b>01 / 07</b> &nbsp;·&nbsp; For flat owners who live away from Kolkata</p>
-    <h1 id="hero-h" class="display text-[15vw] sm:text-[11vw] lg:text-[9.2rem]">
+    <h1 id="hero-h" class="display" style="font-size:clamp(3.2rem, min(11vw, 13svh), 8.2rem)">
       <span class="block hero-line">Your flat in Kolkata.</span>
       <span class="block hero-line text-taxi">Seen from anywhere.</span>
     </h1>
@@ -132,7 +132,7 @@
       <a href="dashboard.html#service/inspection" class="btn btn-taxi">Book an inspection · ₹1,999</a>
       <a href="dashboard.html#inspection/INS-2026-09" class="btn btn-line">See a sample report</a>
     </div>
-    <a href="#journey" class="mt-14 inline-flex items-center gap-3 label hover:text-white">
+    <a href="#journey" class="mt-10 inline-flex items-center gap-3 label hover:text-white">
       <span class="relative w-6 h-10 border-2 border-white/40 rounded-full"><span id="wheel" class="absolute left-1/2 top-2 w-1 h-2 -ml-0.5 rounded bg-taxi"></span></span>
       Scroll to begin
     </a>
@@ -140,7 +140,7 @@
 </section>
 
 <!-- 02 THE OUTCOME (pinned, scroll-linked journey) -->
-<section id="journey" class="relative h-[100svh] overflow-hidden bg-ink" aria-labelledby="journey-h">
+<section id="journey" class="relative h-[calc(100svh-64px)] overflow-hidden bg-ink" aria-labelledby="journey-h">
   <!-- background layers, one per step -->
   <div class="absolute inset-0">
     <div class="layer on absolute inset-0"><video class="media" muted loop playsinline preload="metadata" src="https://assets.mixkit.co/videos/4087/4087-360.mp4"></video></div>
@@ -159,6 +159,7 @@
     </div>
   </div>
   <div class="absolute inset-0 shade-side pointer-events-none"></div>
+  <div class="absolute inset-x-0 bottom-0 h-1/2 pointer-events-none" style="background:linear-gradient(transparent, rgba(10,10,11,.9))"></div>
 
   <div class="stage relative h-full max-w-[1240px] mx-auto px-4 sm:px-6 flex flex-col justify-between py-10 sm:py-14">
     <div>
@@ -390,6 +391,8 @@
     p.addEventListener('focus', () => { if (hoverable.matches) openPanel(p); });
   });
 
+  new IntersectionObserver((es, io) => { if (es[0].isIntersecting) { openPanel(wrap.querySelector('.panel.open') || panels[0]); io.disconnect(); } }, { rootMargin: '200px' }).observe(wrap);
+
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const journey = document.getElementById('journey');
   if (!window.gsap || !window.ScrollTrigger || reduce) {
@@ -421,7 +424,9 @@
         gsap.to(l, { opacity: on ? 1 : 0, duration: .6, overwrite: true });
         if (v) { if (on) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause(); }
       });
-      steps.forEach((s, j) => gsap.to(s, { opacity: j === i ? 1 : 0, y: j === i ? 0 : (j < i ? -30 : 30), duration: .5, overwrite: true }));
+      steps.forEach((s, j) => j === i
+        ? gsap.to(s, { opacity: 1, y: 0, duration: .45, delay: .18, ease: 'power2.out', overwrite: true })
+        : gsap.to(s, { opacity: 0, y: j < i ? -24 : 24, duration: .18, overwrite: true }));
       nodes.forEach((n, j) => n.classList.toggle('hit', j <= i));
       stepno.textContent = String(i + 1).padStart(2, '0');
     }
@@ -431,7 +436,7 @@
     const mm = gsap.matchMedia();
     mm.add({ small: '(max-width: 767px)', big: '(min-width: 768px)' }, (ctx) => {
       ScrollTrigger.create({
-        trigger: journey, start: 'top top', pin: true, anticipatePin: 1,
+        trigger: journey, start: () => 'top ' + document.querySelector('header').offsetHeight, pin: true, anticipatePin: 1,
         end: () => '+=' + Math.round(innerHeight * (ctx.conditions.small ? 2.2 : 3)),
         scrub: .5,
         onEnter: () => layers[current].querySelector('video')?.play().catch(() => {}),
@@ -442,8 +447,8 @@
           const p = self.progress;
           document.getElementById('dot').style.left = (p * 100) + '%';
           document.getElementById('fill').style.width = (p * 100) + '%';
-          km.textContent = Math.round(DIST * (1 - Math.min(1, p / .7))).toLocaleString('en-IN');
-          show(Math.min(3, Math.floor(p * 4 + .0001)));
+          km.textContent = Math.round(DIST * (1 - Math.min(1, p / .84))).toLocaleString('en-IN');
+          show(Math.round(p * 3));
         }
       });
     });
