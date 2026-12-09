@@ -1,0 +1,121 @@
+// Creates a booking for the signed-in owner and a Razorpay order for it.
+// The price always comes from the services table, never from the browser.
+// Body: { service_id, property_id, visit_date, time_slot, key_holder_kind, key_contact_name,
+//         key_contact_phone, focus[], notes, summary_language }  or  { retry_ref } to pay an unpaid booking.
+import { cors, db, json, razorpay, requestUser , serve } from "../_shared/common.ts";
+
+const SLOTS = ["9 am – 12 pm", "12 – 3 pm", "3 – 6 pm"];
+const LANGS = ["English", "Bengali", "Hindi"];
+const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office"];
+const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+function newRef() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return "MB-" + [...bytes].map((b) => abc[b % abc.length]).join("");
+}
+
+// Earliest bookable day: two days from today in Kolkata.
+function earliestDate() {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  ist.setUTCDate(ist.getUTCDate() + 2);
+  return ist.toISOString().slice(0, 10);
+}
+
+async function makeOrder(amount: number, ref: string, bookingId: string) {
+  const res = await fetch(`${razorpay.base}/v1/orders`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Basic " + btoa(`${razorpay.keyId}:${razorpay.keySecret}`),
+    },
+    body: JSON.stringify({ amount, currency: "INR", receipt: ref, notes: { booking_id: bookingId, ref } }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.id) throw new Error(body?.error?.description ?? `Razorpay said ${res.status}`);
+  return body.id as string;
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Use POST" }, 405);
+
+  const user = await requestUser(req);
+  if (!user) return json({ error: "Please sign in again." }, 401);
+  if (!razorpay.keyId || !razorpay.keySecret) return json({ error: "Payments aren't set up yet." }, 503);
+
+  let b: Record<string, unknown>;
+  try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+
+  const profile = await db.one("profiles", "full_name,email,phone", { id: user.id });
+  const checkout = (booking: { ref: string; amount_paise: number; razorpay_order_id: string }) => json({
+    key_id: razorpay.keyId,
+    order_id: booking.razorpay_order_id,
+    amount: booking.amount_paise,
+    currency: "INR",
+    ref: booking.ref,
+    prefill: { name: profile?.full_name ?? "", email: profile?.email ?? user.email ?? "", contact: profile?.phone ?? "" },
+  });
+
+  // Paying for a booking that was started but not paid.
+  if (b.retry_ref) {
+    const bk = await db.one("bookings", "id,ref,amount_paise,status,razorpay_order_id", { ref: str(b.retry_ref, 20), owner_id: user.id });
+    if (!bk) return json({ error: "Booking not found." }, 404);
+    if (bk.status !== "awaiting_payment") return json({ error: "This booking is already paid." }, 409);
+    if (!bk.razorpay_order_id) {
+      try { bk.razorpay_order_id = await makeOrder(bk.amount_paise, bk.ref, bk.id); }
+      catch (e) { return json({ error: "Couldn't start the payment: " + (e as Error).message }, 502); }
+      await db.update("bookings", { id: bk.id }, { razorpay_order_id: bk.razorpay_order_id });
+    }
+    return checkout(bk);
+  }
+
+  // A new booking.
+  const serviceId = str(b.service_id, 40);
+  const service = serviceId ? await db.one("services", "id,price_paise,bookable", { id: serviceId }) : null;
+  if (!service?.bookable || !service.price_paise) return json({ error: "That service can't be booked yet." }, 400);
+
+  const propertyId = str(b.property_id, 40);
+  const place = /^[0-9a-f-]{36}$/.test(propertyId) ? await db.one("properties", "id", { id: propertyId, owner_id: user.id }) : null;
+  if (!place) return json({ error: "Pick one of your places." }, 400);
+
+  const visitDate = str(b.visit_date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate) || visitDate < earliestDate()) {
+    return json({ error: "Pick a visit date at least two days from today." }, 400);
+  }
+  const slot = str(b.time_slot, 30);
+  if (!SLOTS.includes(slot)) return json({ error: "Pick a time slot." }, 400);
+  const contactName = str(b.key_contact_name, 80), contactPhone = str(b.key_contact_phone, 20);
+  if (!contactName || !/^[+0-9 ()-]{7,20}$/.test(contactPhone)) {
+    return json({ error: "Add the key holder's name and phone number." }, 400);
+  }
+  const focus = Array.isArray(b.focus) ? (b.focus as unknown[]).filter((f): f is string => typeof f === "string" && FOCUS.includes(f)) : [];
+  const kind = KEY_KINDS.includes(str(b.key_holder_kind, 40)) ? str(b.key_holder_kind, 40) : null;
+  const lang = LANGS.includes(str(b.summary_language, 20)) ? str(b.summary_language, 20) : "English";
+
+  let ref = newRef();
+  for (let i = 0; i < 3; i++) {
+    if (!(await db.one("bookings", "id", { ref }))) break;
+    ref = newRef();
+  }
+
+  let booking;
+  try {
+    booking = await db.insert("bookings", {
+      ref, owner_id: user.id, property_id: place.id, service_id: service.id,
+      visit_date: visitDate, time_slot: slot, key_holder_kind: kind,
+      key_contact_name: contactName, key_contact_phone: contactPhone,
+      focus, notes: str(b.notes, 1000) || null, summary_language: lang,
+      amount_paise: service.price_paise,
+    });
+  } catch (e) { console.error(e); return json({ error: "Couldn't save the booking." }, 500); }
+
+  let orderId: string;
+  try { orderId = await makeOrder(booking.amount_paise, booking.ref, booking.id); }
+  catch (e) { return json({ error: "Couldn't start the payment: " + (e as Error).message, ref: booking.ref }, 502); }
+  await db.update("bookings", { id: booking.id }, { razorpay_order_id: orderId });
+
+  return checkout({ ...booking, razorpay_order_id: orderId });
+});

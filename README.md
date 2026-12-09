@@ -1,11 +1,23 @@
-# Owner dashboard prototype
+# mamaBARI
 
-A clickable prototype for a Kolkata flat-inspection service for owners who live away.
+A Kolkata inspection service for owners whose place sits empty while they live away.
 
 - `index.html`: landing page
-- `dashboard.html`: demo owner dashboard (my flat, past inspections, services catalogue with video previews, demo booking form)
+- `dashboard.html`: owner dashboard
+- `assets/config.js`: switches the dashboard between **demo** and **real** mode
+- `assets/app.js`: demo dashboard (sample data, nothing leaves your browser)
+- `assets/live.js`: real dashboard (sign-in, saved places, bookings, Razorpay payment, admin page for reports)
+- `supabase/`: database schema with row-level security, and three server functions for payments
+- `SETUP.md`: what to sign up for and where each key goes
 
-**Everything here is a prototype.** "mamaBARI" is a placeholder name. The owner, flat, address and inspections are sample data. The booking form saves a demo booking in your own browser only; no payment is taken and nothing is sent anywhere.
+## Modes
+
+`assets/config.js` ships with `mode: "demo"`, so the public site shows sample data and takes no
+payment. Fill in a Supabase project URL and publishable key and set `mode: "test"` to use real
+sign-in with Razorpay test payments, then `"live"` once Razorpay is activated. See `SETUP.md`.
+
+No secret keys live in this repository. Razorpay's key secret and webhook secret go into the
+Supabase dashboard as function secrets.
 
 ## Credits
 
