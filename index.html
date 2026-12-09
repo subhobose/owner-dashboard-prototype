@@ -156,7 +156,7 @@
 </div>
 
 <!-- Header -->
-<header id="hdr" class="sticky top-0 z-50 bg-ink/85 backdrop-blur border-b border-white/10">
+<header id="hdr" class="sticky top-0 z-50 bg-ink/95 backdrop-blur border-b border-white/10">
   <div class="max-w-[1500px] mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-3">
     <a href="#top" class="flex items-center gap-2.5" aria-label="Bari, back to top">
       <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#ffc20e"/><path d="M7 16 16 8l9 8v9H7z" fill="#0b0b0c"/></svg>
@@ -508,7 +508,7 @@
   if (root.classList.contains('loading')) {
     const el = $('#ldn'), t0 = performance.now(), dur = 1300;
     const step = (t) => {
-      const k = Math.min(1, (t - t0) / dur);
+      const k = Math.max(0, Math.min(1, (t - t0) / dur));
       el.textContent = String(Math.round(k * 100)).padStart(3, '0');
       if (k < 1) requestAnimationFrame(step);
       else { $('#loader').classList.add('out'); setTimeout(() => root.classList.remove('loading'), 700); try { sessionStorage.setItem('bari-intro', '1'); } catch (e) {} }
@@ -556,7 +556,7 @@
   // Counters (work with or without GSAP)
   const countUp = (c) => {
     const to = +c.dataset.to, t0 = performance.now(), d = 1400;
-    const f = (t) => { const k = Math.min(1, (t - t0) / d); c.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); };
+    const f = (t) => { const k = Math.max(0, Math.min(1, (t - t0) / d)); c.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); };
     requestAnimationFrame(f);
   };
   if (!reduce) {
@@ -669,7 +669,7 @@
   const clamp = (v) => Math.max(0, Math.min(1, v));
   ScrollTrigger.create({
     trigger: '#build', start: () => 'top top+=' + hdrH(), end: () => '+=' + (innerWidth < 768 ? 3 : 4) * innerHeight,
-    pin: true, scrub: .7, animation: T, anticipatePin: 1, invalidateOnRefresh: true,
+    pin: true, scrub: .7, animation: T, anticipatePin: 1,
     onUpdate: (s) => {
       const t = T.time();
       show(Math.min(3, Math.floor(s.progress * 4 * .999)));
