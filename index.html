@@ -28,7 +28,7 @@
   .label { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; font-weight: 600; color: #a1a1aa; font-variant-caps: all-small-caps; font-size: 13px; }
   .label b { color: #ffc20e; font-weight: 700; }
   .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .shade { background: linear-gradient(180deg, rgba(10,10,11,.55) 0%, rgba(10,10,11,.25) 40%, rgba(10,10,11,.92) 100%); }
+  .shade { background: linear-gradient(180deg, rgba(10,10,11,.6) 0%, rgba(10,10,11,.45) 40%, rgba(10,10,11,.94) 100%); }
   .shade-side { background: linear-gradient(90deg, rgba(10,10,11,.95) 0%, rgba(10,10,11,.7) 45%, rgba(10,10,11,.25) 100%); }
   .btn { display: inline-flex; align-items: center; gap: .5rem; padding: .85rem 1.3rem; border-radius: 999px; font-weight: 700; font-size: .95rem; transition: transform .2s, background .2s, color .2s; white-space: nowrap; }
   .btn:active { transform: scale(.97); }
@@ -73,7 +73,8 @@
     .panels { flex-direction: column; height: auto; min-height: 0; }
     .panel { flex: none !important; }
     .panel .vname { display: none; }
-    .panel .body { position: relative; width: auto; opacity: 1; transform: none; padding: 20px; }
+    .panel .body { position: relative; width: auto; opacity: 1; transform: none; padding: 58px 20px 20px; }
+    .panel > .display.absolute { top: 20px; left: 20px; }
     .panel .more { display: none; }
     .panel.open .more { display: block; }
     .panel.open { min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -146,8 +147,9 @@
     <div class="layer on absolute inset-0"><video class="media" muted loop playsinline preload="metadata" src="https://assets.mixkit.co/videos/4087/4087-360.mp4"></video></div>
     <div class="layer absolute inset-0"><video class="media" muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/12878/12878-360.mp4"></video></div>
     <div class="layer absolute inset-0"><video class="media" muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/4029/4029-360.mp4"></video></div>
-    <div class="layer absolute inset-0 bg-ink2 flex items-center justify-end pr-[6vw] max-md:justify-center max-md:pr-0 max-md:items-start max-md:pt-[16vh]">
-      <div class="phone" aria-hidden="true">
+    <div class="layer absolute inset-0 bg-ink2 flex items-center justify-end pr-[6vw]">
+      <video class="media md:hidden" muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/3112/3112-360.mp4"></video>
+      <div class="phone max-md:hidden" aria-hidden="true">
         <video muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/3112/3112-360.mp4"></video>
         <div class="sheet">
           <div class="font-bold text-white text-[13px] mb-1">Flat 4B · inspection done</div>
@@ -187,6 +189,11 @@
         <p class="display text-taxi text-2xl">04 — Watch</p>
         <h3 class="display text-4xl sm:text-6xl mt-2">On your phone in 48 hours.</h3>
         <p class="mt-4 text-zinc-300 text-lg max-w-md">The video and a one-page summary of what's fine, what to watch and what to fix.</p>
+        <ul class="md:hidden mt-4 space-y-1.5 text-sm text-zinc-200">
+          <li><span class="inline-block w-2 h-2 rounded-full bg-taxi mr-2"></span>Damp patch, bedroom 2</li>
+          <li><span class="inline-block w-2 h-2 rounded-full bg-red-400 mr-2"></span>Cracked pane, kitchen</li>
+          <li><span class="inline-block w-2 h-2 rounded-full bg-green-400 mr-2"></span>Plumbing, locks, meter fine</li>
+        </ul>
       </article>
     </div>
 
@@ -416,13 +423,14 @@
     const km = document.getElementById('km'), stepno = document.getElementById('stepno');
     const DIST = 12874;
     let current = 0;
+    const playLayer = (i) => layers[i].querySelectorAll('video').forEach((v) => { if (v.offsetParent) { v.preload = 'auto'; v.play().catch(() => {}); } });
     function show(i) {
       if (i === current) return;
       current = i;
       layers.forEach((l, j) => {
-        const on = j === i; const v = l.querySelector('video');
+        const on = j === i;
         gsap.to(l, { opacity: on ? 1 : 0, duration: .6, overwrite: true });
-        if (v) { if (on) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause(); }
+        if (on) playLayer(j); else l.querySelectorAll('video').forEach((v) => v.pause());
       });
       steps.forEach((s, j) => j === i
         ? gsap.to(s, { opacity: 1, y: 0, duration: .45, delay: .18, ease: 'power2.out', overwrite: true })
@@ -439,9 +447,9 @@
         trigger: journey, start: () => 'top ' + document.querySelector('header').offsetHeight, pin: true, anticipatePin: 1,
         end: () => '+=' + Math.round(innerHeight * (ctx.conditions.small ? 2.2 : 3)),
         scrub: .5,
-        onEnter: () => layers[current].querySelector('video')?.play().catch(() => {}),
+        onEnter: () => playLayer(current),
         onLeave: () => journey.querySelectorAll('video').forEach((v) => v.pause()),
-        onEnterBack: () => layers[current].querySelector('video')?.play().catch(() => {}),
+        onEnterBack: () => playLayer(current),
         onLeaveBack: () => journey.querySelectorAll('video').forEach((v) => v.pause()),
         onUpdate: (self) => {
           const p = self.progress;
