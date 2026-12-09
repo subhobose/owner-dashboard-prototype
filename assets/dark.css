@@ -129,7 +129,8 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 }
 
 /* The 8 steps of an inspection, shown before payment */
-.flow { margin: 0 0 18px; padding: 0; }
+.flow { margin: 0 0 18px; padding: 0; min-width: 0; contain: inline-size; }
+.main { min-width: 0; }
 .flow > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; }
 .flow > summary::-webkit-details-marker { display: none; }
 .flow-toggle::after { content: "Hide"; color: var(--teal); font-size: .85rem; font-weight: 600; }
