@@ -1,11 +1,11 @@
-/* Dashboard theme: matches the landing page (near-black, taxi yellow, Chakra Petch + JetBrains Mono + Inter).
+/* Dashboard theme: matches the dark landing page (near-black, taxi yellow, Anton + Inter).
    Loaded after styles.css on dashboard.html only. No scroll effects here, just light transitions. */
 :root {
   color-scheme: dark;
   --ink: #ffffff;
   --ink-2: #c4c4cc;
   --ink-3: #8b8b94;
-  --bg: #0b0b0c;
+  --bg: #0a0a0b;
   --card: #141416;
   --line: #26262a;
   --teal: #ffc20e;
@@ -17,12 +17,11 @@
   --green: #6fd39a;
   --green-soft: rgba(111, 211, 154, .12);
   --shadow: none;
-  --display: "Chakra Petch", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --display: "Anton", Impact, sans-serif;
   --on-accent: #0a0a0b;
 }
 body { background: var(--bg); color: var(--ink); }
-h1, h2 { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: -.01em; line-height: .95; }
+h1, h2 { font-family: var(--display); font-weight: 400; text-transform: uppercase; letter-spacing: 0; line-height: 1; }
 h3, h4 { font-family: var(--font); font-weight: 700; letter-spacing: -.01em; }
 .top-row h1 { font-size: clamp(2rem, 4.4vw, 3.2rem); }
 .section-title h2 { font-size: 1.6rem; }
@@ -30,22 +29,22 @@ h3, h4 { font-family: var(--font); font-weight: 700; letter-spacing: -.01em; }
 .section-title a:hover { color: var(--teal); }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 
-.demo-bar { background: var(--bg); color: #a1a1aa; border-bottom: 1px solid rgba(255,255,255,.1); font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; font-weight: 400; }
-.demo-bar strong { color: var(--teal); font-weight: 500; }
+.demo-bar { background: var(--teal); color: var(--on-accent); font-weight: 600; }
+.demo-bar strong { color: inherit; }
 
-.brand { font-family: var(--display); font-weight: 700; text-transform: uppercase; font-size: 1.5rem; color: var(--ink); }
-.brand small { font-family: var(--mono); font-size: .6rem; letter-spacing: .1em; color: var(--ink-3); border-color: #444; text-transform: uppercase; }
+.brand { font-family: var(--display); font-weight: 400; text-transform: uppercase; font-size: 1.5rem; color: var(--ink); }
+.brand small { font-family: var(--font); color: var(--ink-3); border-color: #444; text-transform: uppercase; }
 
 /* Buttons: pill shapes as on the landing page */
-.btn { border-radius: 999px; font-family: var(--mono); font-weight: 500; font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; }
-.btn-primary { background: #fff; color: var(--on-accent); }
-.btn-primary:hover { background: var(--teal); color: var(--on-accent); }
-.btn-accent { background: transparent; color: var(--ink); border: 1px solid rgba(255, 255, 255, .5); }
+.btn { border-radius: 999px; font-weight: 700; }
+.btn-primary { background: var(--teal); color: var(--on-accent); }
+.btn-primary:hover { background: #fff; color: var(--on-accent); }
+.btn-accent { background: transparent; color: var(--ink); border: 1.5px solid rgba(255, 255, 255, .45); }
 .btn-accent:hover { background: transparent; border-color: var(--teal); color: var(--teal); }
 .btn-ghost { color: var(--teal); border-color: rgba(255, 194, 14, .6); }
 .btn-ghost:hover { background: var(--teal-soft); }
 
-.tag { background: var(--teal-soft); color: var(--teal); font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; font-weight: 500; }
+.tag { background: var(--teal-soft); color: var(--teal); }
 .tag.teal { background: var(--teal-soft); color: var(--teal); }
 .tag.green { background: var(--green-soft); color: var(--green); }
 .tag.grey { background: #222226; color: #b4b4bc; }
@@ -70,7 +69,7 @@ h3, h4 { font-family: var(--font); font-weight: 700; letter-spacing: -.01em; }
 
 /* My flat */
 .flat-card .status { background: #1b1b1e; color: #fff; border-left: 4px solid var(--teal); }
-.flat-card .status .big { color: var(--teal); text-transform: uppercase; font-weight: 700; }
+.flat-card .status .big { color: var(--teal); text-transform: uppercase; font-weight: 400; }
 .health li { border-bottom-color: rgba(255, 255, 255, .1); }
 .dot.watch { background: var(--teal); }
 
@@ -90,7 +89,7 @@ button.insp-row:hover { border-color: rgba(255, 194, 14, .5); }
 .sheet .vid { background: #000; }
 .sheet .close { background: rgba(20, 20, 22, .85); color: #fff; border: 1px solid #3a3a3f; box-shadow: none; }
 .sheet .close:hover { border-color: var(--teal); color: var(--teal); }
-.sheet .price-line b { color: var(--teal); font-weight: 700; font-size: 2.2rem; }
+.sheet .price-line b { color: var(--teal); font-weight: 400; font-size: 2.2rem; }
 .sheet .cta { background: #111113; border-top-color: var(--line); }
 .finding { border-bottom-color: var(--line); }
 
@@ -104,5 +103,3 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 .demo-note { background: var(--teal-soft); border-color: rgba(255, 194, 14, .35); color: #ffe08a; }
 .timeline li::after { background: var(--line); }
 .toast { background: #fff; color: var(--on-accent); font-weight: 600; }
-.section-title a, .side nav a { font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; }
-.mobile-tabs a { font-family: var(--mono); text-transform: uppercase; letter-spacing: .06em; }
