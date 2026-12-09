@@ -47,6 +47,27 @@
   async function fnError(error) {
     try { const b = await error.context.json(); return b.error || error.message; } catch (e) { return error.message || "Something went wrong."; }
   }
+  const rs = (paise) => inr(Math.round(paise / 100));
+  const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+  function lakh(rupees) {
+    if (rupees >= 1e7) return "₹" + (rupees / 1e7).toFixed(rupees >= 1e8 ? 0 : 2).replace(/\.?0+$/, "") + " crore";
+    return "₹" + Math.round(rupees / 1e5) + " lakh";
+  }
+  const OCCUPANCY = { empty: "Empty", rented: "Rented out", family: "Family lives there" };
+  function placeDesc(pl) {
+    const bits = [`${pl.bedrooms} BHK ${pl.kind === "house" ? "house" : "flat"}`, `${Number(pl.carpet_sqft).toLocaleString("en-IN")} sq ft`];
+    if (pl.kind === "house" && pl.floors) bits.push(pl.floors + (pl.floors === 1 ? " floor" : " floors"));
+    if (pl.kind !== "house" && pl.floor_no != null) bits.push(pl.floor_no === 0 ? "ground floor" : ord(pl.floor_no) + " floor");
+    if (pl.has_terrace) bits.push("terrace");
+    if (pl.has_garden) bits.push("garden");
+    return bits.join(" · ");
+  }
+  const roomsDesc = (pl) => `${pl.rooms} rooms: ${pl.bedrooms} bed, ${pl.living_rooms} living, ${pl.kitchens} kitchen, ${pl.bathrooms} bath`;
+  async function quote(placeId) {
+    const { data, error } = await sb.rpc("quote_inspection", { p_property: placeId });
+    if (error) throw error;
+    return data;
+  }
   function loading(msg) { view.innerHTML = `<div class="card" style="text-align:center;padding:40px"><p class="muted" style="margin:0">${esc(msg || "Loading…")}</p></div>`; }
 
   // Mode bar: test keys say so; live keys hide the bar.
@@ -131,6 +152,7 @@
       wirePlaceForm();
       return;
     }
+    const quotes = await Promise.all(cache.places.map((pl) => quote(pl.id).catch(() => null)));
     const upcoming = cache.bookings.find((b) => ["awaiting_payment", "paid", "scheduled", "visited"].includes(b.status));
     const lastDone = cache.bookings.find((b) => reportFor(b.id));
     const lastReport = lastDone && reportFor(lastDone.id);
@@ -139,7 +161,7 @@
         <div><h1>Good to see you${first ? ", " + esc(first) : ""}</h1><p class="muted" style="margin:0">${lastReport ? "Here's how your place looked at the last visit." : "Your place and bookings, in one spot."}</p></div>
         <a class="btn btn-accent" href="#services">Browse services</a>
       </div>
-      ${cache.places.map((pl) => placeCard(pl, pl.id === (lastDone && lastDone.property_id) ? lastReport : null, lastDone)).join("")}
+      ${cache.places.map((pl, n) => placeCard(pl, pl.id === (lastDone && lastDone.property_id) ? lastReport : null, lastDone, quotes[n])).join("")}
       <p style="margin:10px 0 0"><a class="small" href="#place/new">+ Add another place</a></p>
 
       <div class="section-title"><h2>Next inspection</h2></div>
@@ -154,18 +176,20 @@
     wireCardVideos(view);
   }
 
-  function placeCard(pl, report, booking) {
+  function placeCard(pl, report, booking, q) {
     const findings = report && Array.isArray(report.findings) ? report.findings : [];
     const needs = findings.filter((f) => f.s !== "ok").length;
     return `<div class="card flat-card" style="margin-bottom:14px">
       <div class="info">
         <span class="tag grey">Your place</span>
         <h2 style="font-size:1.5rem;margin:10px 0 2px">${esc(pl.label)}</h2>
-        <div class="muted">${esc([pl.locality, "Kolkata"].filter(Boolean).join(", "))}</div>
+        <div class="muted">${esc([pl.locality, "Kolkata " + pl.pincode].filter(Boolean).join(", "))}</div>
         <div class="kv">
-          ${pl.details ? `<div><b>Type</b>${esc(pl.details)}</div>` : ""}
+          <div><b>Type</b>${esc(placeDesc(pl))}</div>
+          <div><b>Who's there</b>${esc(OCCUPANCY[pl.occupancy] || "")}</div>
           ${pl.key_holder ? `<div><b>Key with</b>${esc(pl.key_holder)}</div>` : ""}
           <div><b>Last checked</b>${booking && report ? esc(fmtDate(booking.visit_date)) : "Not yet"}</div>
+          ${q ? `<div><b>Next inspection</b>${rs(q.amount_paise)}${q.intro ? " (introductory)" : ""}</div>` : ""}
         </div>
         <a class="small" href="#place/${pl.id}">Edit details</a>
       </div>
@@ -189,16 +213,43 @@
 
   // ---------- Places ----------
   function placeForm(pl) {
-    pl = pl || {};
+    pl = pl || { kind: "flat", bedrooms: 2, living_rooms: 1, kitchens: 1, bathrooms: 2, occupancy: "empty" };
+    const num = (name, label, v, min, max, ph) => `<label class="fld">${label}<input type="number" inputmode="numeric" name="${name}" min="${min}" max="${max}" value="${v ?? ""}" ${ph ? `placeholder="${ph}"` : ""}></label>`;
+    const sel = (name, label, v, opts) => `<label class="fld">${label}<select name="${name}">${opts.map(([val, t]) => `<option value="${val}" ${String(val) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
+    const range = (a, b, f) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, f ? f(a + i) : a + i]);
     return `<form class="card form-sec" id="place-form" novalidate style="max-width:640px">
       <h3>${pl.id ? "Edit your place" : "Your place"}</h3>
       <label class="fld">Name it<input name="label" maxlength="120" value="${esc(pl.label)}" placeholder="e.g. Flat 2C, Green Park Apartments" required></label>
+      <div class="chips" role="radiogroup" aria-label="Type of place" style="margin-bottom:14px">
+        <label class="chip"><input type="radio" name="kind" value="flat" ${pl.kind !== "house" ? "checked" : ""}><span>Flat</span></label>
+        <label class="chip"><input type="radio" name="kind" value="house" ${pl.kind === "house" ? "checked" : ""}><span>Independent house</span></label>
+      </div>
+      <div class="row-2">
+        ${sel("bedrooms", "BHK", pl.bedrooms, range(1, 8, (n) => n + " BHK"))}
+        ${sel("bathrooms", "Bathrooms", pl.bathrooms, range(1, 8))}
+      </div>
+      <div class="row-2">
+        ${sel("living_rooms", "Living and dining rooms", pl.living_rooms, range(0, 4))}
+        ${sel("kitchens", "Kitchens", pl.kitchens, range(1, 3))}
+      </div>
+      <div class="row-2">
+        ${num("carpet_sqft", "Carpet area (sq ft)", pl.carpet_sqft, 100, 20000, "e.g. 900")}
+        <span data-for="flat">${num("floor_no", "Which floor (0 = ground)", pl.floor_no, 0, 100, "e.g. 3")}</span>
+        <span data-for="house">${num("floors", "How many floors", pl.floors, 1, 10, "e.g. 2")}</span>
+      </div>
+      <div class="chips" style="margin-bottom:14px">
+        <label class="chip"><input type="checkbox" name="has_terrace" ${pl.has_terrace ? "checked" : ""}><span>Terrace</span></label>
+        <label class="chip"><input type="checkbox" name="has_garden" ${pl.has_garden ? "checked" : ""}><span>Garden</span></label>
+      </div>
+      <p class="muted small" id="rooms-count" style="margin:-4px 0 14px"></p>
       <div class="row-2">
         <label class="fld">Area<input name="locality" maxlength="120" value="${esc(pl.locality)}" placeholder="e.g. Salt Lake"></label>
-        <label class="fld">Type and floor<input name="details" maxlength="200" value="${esc(pl.details)}" placeholder="e.g. 2 BHK · 3rd floor"></label>
+        <label class="fld">Pin code<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(pl.pincode)}" placeholder="e.g. 700091" required></label>
       </div>
+      ${sel("occupancy", "Who's living there", pl.occupancy, Object.entries(OCCUPANCY))}
       <label class="fld">Full address<textarea name="address" rows="2" maxlength="400" placeholder="Only our inspector sees this">${esc(pl.address)}</textarea></label>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
+      <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our inspector checks them on the first visit.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
         <button class="btn btn-primary" type="submit">${pl.id ? "Save changes" : "Save my place"}</button>
         ${pl.id ? `<a class="btn btn-accent" href="#home">Cancel</a>` : ""}
@@ -206,13 +257,36 @@
     </form>`;
   }
   function wirePlaceForm(id) {
-    document.getElementById("place-form").addEventListener("submit", async (e) => {
+    const form = document.getElementById("place-form");
+    const sync = () => {
+      const fd = new FormData(form), house = fd.get("kind") === "house";
+      form.querySelector('[data-for="flat"]').hidden = house;
+      form.querySelector('[data-for="house"]').hidden = !house;
+      const n = ["bedrooms", "living_rooms", "kitchens", "bathrooms"].reduce((t, k) => t + Number(fd.get(k) || 0), 0);
+      document.getElementById("rooms-count").textContent = `That's ${n} rooms for pricing: bedrooms, living rooms, kitchens and bathrooms.`;
+    };
+    form.addEventListener("change", sync);
+    sync();
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      const row = {};
-      ["label", "locality", "details", "address", "key_holder"].forEach((k) => (row[k] = String(fd.get(k) || "").trim() || null));
-      if (!row.label) { toast("Give your place a name, like its flat number and building."); return; }
-      const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+      const fd = new FormData(form);
+      const txt = (k) => String(fd.get(k) || "").trim() || null;
+      const int = (k) => (String(fd.get(k) ?? "").trim() === "" ? null : Number(fd.get(k)));
+      const house = fd.get("kind") === "house";
+      const row = {
+        label: txt("label"), kind: house ? "house" : "flat", locality: txt("locality"), address: txt("address"),
+        key_holder: txt("key_holder"), pincode: txt("pincode"), occupancy: fd.get("occupancy"),
+        bedrooms: int("bedrooms"), living_rooms: int("living_rooms"), kitchens: int("kitchens"), bathrooms: int("bathrooms"),
+        carpet_sqft: int("carpet_sqft"), floor_no: house ? null : int("floor_no"), floors: house ? int("floors") : null,
+        has_terrace: fd.get("has_terrace") === "on", has_garden: fd.get("has_garden") === "on",
+      };
+      const bad = !row.label ? ["label", "Give your place a name, like its flat number and building."]
+        : !(row.carpet_sqft >= 100 && row.carpet_sqft <= 20000) ? ["carpet_sqft", "Add the carpet area in sq ft (between 100 and 20,000)."]
+        : !/^[1-9][0-9]{5}$/.test(row.pincode || "") ? ["pincode", "Add the 6-digit pin code."]
+        : !house && row.floor_no != null && !(row.floor_no >= 0 && row.floor_no <= 100) ? ["floor_no", "Check the floor number."]
+        : house && row.floors != null && !(row.floors >= 1 && row.floors <= 10) ? ["floors", "Check the number of floors."] : null;
+      if (bad) { toast(bad[1]); form.querySelector(`[name="${bad[0]}"]`).focus(); return; }
+      const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
       const res = id ? await sb.from("properties").update(row).eq("id", id) : await sb.from("properties").insert(row);
       btn.disabled = false;
       if (res.error) { toast("Couldn't save: " + res.error.message); return; }
@@ -301,7 +375,7 @@
       <div class="txt">
         ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available in Kolkata</span>'}
         <h2 id="sheet-title" style="margin-top:10px">${esc(s.name)}</h2>
-        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>`}
+        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
         <p>${esc(s.description)}</p>
         <h4>What's included</h4>
         <ul class="check-list">${s.includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
@@ -313,6 +387,42 @@
   }
 
   // ---------- Booking and payment ----------
+  // How a size-and-value price is worked out, line by line.
+  function breakdown(q) {
+    const area = q.rate_source === "pincode" ? `${esc(q.rate_locality || q.pincode)} rate` : "Kolkata average";
+    return `
+      <div class="line"><span>Base</span><span>${rs(q.base_paise)}</span></div>
+      <div class="line"><span>${q.rooms} rooms × ${rs(q.per_room_paise)}</span><span>${rs(q.rooms * q.per_room_paise)}</span></div>
+      <div class="line"><span>${Number(q.sqft).toLocaleString("en-IN")} sq ft × ₹${(q.per_sqft_paise / 100).toFixed(2).replace(/\.00$/, "")}</span><span>${rs(q.sqft * q.per_sqft_paise)}</span></div>
+      <div class="line"><span>Value step ×${Number(q.multiplier).toFixed(1)}<br><span class="muted small">Worth about ${lakh(q.valuation_rupees)}: ${Number(q.sqft).toLocaleString("en-IN")} sq ft × ${inr(q.rate_per_sqft)} per sq ft (${area})</span></span><span></span></div>`;
+  }
+  function priceBox(s, q) {
+    const n = q.visit_no;
+    const head = `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
+      <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>`;
+    let body;
+    if (q.intro) {
+      const left = q.intro_left_after;
+      body = `
+        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first ${q.intro_visits}</span></span><span>${rs(q.amount_paise)}</span></div>
+        <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
+        <p class="small" style="margin:10px 0 0">${left ? `After this you have <b>${left} more</b> at ${rs(q.intro_price_paise)}.` : "This is your last introductory inspection."}
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
+        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
+          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+    } else {
+      body = `${breakdown(q)}
+        <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
+        <p class="muted small" style="margin:10px 0 0">${q.intro_visits === 1 ? "Your introductory inspection" : `Your ${q.intro_visits} introductory inspections`} at ${rs(q.intro_price_paise)} ${q.intro_visits === 1 ? "is" : "are"} used up.</p>`;
+    }
+    return `${head}${body}
+      <div class="line"><span>Taxes</span><span class="muted">included</span></div>
+      <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>
+      <p class="muted small" style="margin:10px 0 0">${q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our inspector checks your rooms and area on the visit, and those set the later price."
+        : "If our inspector counts different rooms or area from what you entered, the price is worked out again after the visit: you pay the difference, or we refund it."}</p>
+      <p class="muted small" style="margin:8px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>`;
+  }
+
   async function renderBook(id) {
     const s = svc(id);
     if (!s || s.status !== "available") { location.hash = "#services"; return; }
@@ -332,6 +442,7 @@
         <div>
           <div class="card form-sec"><h3>1. Which place</h3>
             <label class="fld">Place<select name="property_id">${cache.places.map((p) => `<option value="${p.id}">${esc(p.label)}${p.locality ? ", " + esc(p.locality) : ""}</option>`).join("")}</select></label>
+            <p class="muted small" id="place-desc" style="margin:-4px 0 8px"></p>
             <a class="small" href="#place/new" data-after="#book/${s.id}">+ Add another place</a></div>
           <div class="card form-sec"><h3>2. When</h3>
             <div class="row-2">
@@ -351,16 +462,24 @@
           <div class="card form-sec"><h3>5. Your summary</h3>
             <label class="fld">Language<select name="summary_language"><option>English</option><option>Bengali</option><option>Hindi</option></select></label></div>
         </div>
-        <div class="card summary">
-          <h3 style="font-family:var(--font);font-weight:700">Order summary</h3>
-          <div class="line"><span>${esc(s.name)}</span><span>${inr(s.price)}</span></div>
-          <div class="line"><span>Taxes</span><span class="muted">included</span></div>
-          <div class="line total"><span>Total</span><span>${inr(s.price)}</span></div>
-          <button class="btn btn-primary btn-block" type="submit">Pay ${inr(s.price)}</button>
-          <p class="muted small" style="margin:10px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>
+        <div class="card summary" id="price-box" aria-live="polite">
+          <p class="muted small" style="margin:0">Working out your price…</p>
         </div>
       </form>`;
     const form = document.getElementById("book-form");
+    const box = document.getElementById("price-box");
+    let current = null;
+    const showPrice = async () => {
+      const sel = form.querySelector("[name=property_id]"), id = sel.value, pl = cache.places.find((p) => p.id === id);
+      document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
+      current = null;
+      box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
+      try { current = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
+      if (sel.value !== id) return;
+      box.innerHTML = priceBox(s, current);
+    };
+    form.querySelector("[name=property_id]").addEventListener("change", showPrice);
+    showPrice();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
@@ -375,9 +494,10 @@
         form.querySelector(`[name="${body.key_contact_name ? "key_contact_phone" : "key_contact_name"}"]`).focus();
         return;
       }
-      const btn = form.querySelector("button[type=submit]");
+      if (!current) { toast("Wait a moment for the price to load."); return; }
+      const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true; btn.textContent = "Starting payment…";
-      await pay(body, () => { btn.disabled = false; btn.textContent = "Pay " + inr(s.price); });
+      await pay(body, () => { btn.disabled = false; btn.textContent = label; });
     });
   }
 
@@ -392,6 +512,7 @@
       return;
     }
     await load(true);
+    if (data.repriced) toast("The price changed to " + rs(data.amount) + ", since you've had other inspections since you started this booking.");
     if (!window.Razorpay) { toast("The payment window didn't load. Check your connection and try again."); location.hash = "#booking/" + data.ref; return; }
     const rz = new window.Razorpay({
       key: data.key_id,
@@ -484,7 +605,10 @@
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
         </div>`
       : b.status !== "cancelled" && b.status !== "awaiting_payment" ? `<ul class="timeline card" style="padding:20px 20px 20px 44px">${steps.map(([t, done, sub]) => `<li class="${done ? "done" : ""}"><b>${done ? "✓ " : ""}${esc(t)}</b>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</li>`).join("")}</ul>` : ""}
+      ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
+        <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
+        <div><b>Price</b>${rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
         <div><b>Key with</b>${esc(b.key_contact_name || "—")}${b.key_holder_kind ? " (" + esc(b.key_holder_kind.toLowerCase()) + ")" : ""}</div>
         <div><b>Their phone</b>${esc(b.key_contact_phone || "—")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}</div>
@@ -524,21 +648,22 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("bookings")
-      .select("ref, status, visit_date, time_slot, service_id, created_at, profiles(full_name, email), properties(label, locality)")
+      .select("ref, status, visit_date, time_slot, service_id, created_at, amount_paise, visit_no, adjustment_paise, profiles(full_name, email), properties(label, locality)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const groups = [
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
-    view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div></div>
+    view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
+      <a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
         return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
           ${rows.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit">
             <div class="grow"><h4>${esc(fmtDate(b.visit_date))} · ${esc(b.time_slot)} · ${esc(b.ref)}</h4>
-            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")}</div></div>
+            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")} · ${rs(b.amount_paise)}${b.visit_no ? " · visit " + b.visit_no : ""}${b.adjustment_paise ? (b.adjustment_paise > 0 ? " · top-up " : " · refund ") + rs(Math.abs(b.adjustment_paise)) : ""}</div></div>
             ${tag(b.status)}</a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No bookings yet.</p></div>`}`;
   }
@@ -548,7 +673,7 @@
     setActive("admin");
     loading();
     const { data: b, error } = await sb.from("bookings")
-      .select("*, profiles(full_name, email, phone, lives_in), properties(label, locality, address, details, key_holder)")
+      .select("*, profiles(full_name, email, phone, lives_in), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
     const { data: rep } = await sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle();
@@ -560,11 +685,12 @@
         <p class="muted" style="margin:0">${esc(fmtDate(b.visit_date))}, ${esc(b.time_slot)} IST · ${inr(b.amount_paise / 100)}${b.razorpay_payment_id ? " · " + esc(b.razorpay_payment_id) : ""}</p></div>${tag(b.status)}</div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
-        <div><b>Place</b>${esc(pl.label || "")}${pl.details ? "<br>" + esc(pl.details) : ""}<br>${esc(pl.address || pl.locality || "")}</div>
+        <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode ? " " + esc(pl.pincode) : ""}</div>
         <div><b>Key</b>${esc(b.key_contact_name || "—")} (${esc((b.key_holder_kind || "").toLowerCase())})<br>${esc(b.key_contact_phone || "")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}${b.notes ? "<br>“" + esc(b.notes) + "”" : ""}<br>Summary in ${esc(b.summary_language || "English")}</div>
       </div></div>
 
+      ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
         <div class="row-2">
@@ -606,6 +732,19 @@
       const { error: err } = await sb.from("bookings").update(patch).eq("id", b.id);
       if (err) { toast("Couldn't save: " + err.message); return; }
       toast("Visit saved."); renderAdminBooking(ref);
+    });
+
+    document.getElementById("onsite-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target), n = (k) => Number(fd.get(k));
+      const args = { p_booking: b.id, p_bedrooms: n("bedrooms"), p_living: n("living_rooms"), p_kitchens: n("kitchens"),
+        p_bathrooms: n("bathrooms"), p_sqft: n("sqft"), p_update_place: fd.get("update_place") === "on" };
+      if (!(args.p_sqft >= 100 && args.p_sqft <= 20000)) { toast("Add the area in sq ft (100 to 20,000)."); return; }
+      const { data: res, error: err } = await sb.rpc("apply_onsite_count", args);
+      if (err) { toast("Couldn't save: " + err.message); return; }
+      toast(res.adjustment_paise > 0 ? "Saved. The owner owes " + rs(res.adjustment_paise) + " more."
+        : res.adjustment_paise < 0 ? "Saved. Refund " + rs(-res.adjustment_paise) + " to the owner." : "Saved. No change to the price.");
+      renderAdminBooking(ref);
     });
 
     const form = document.getElementById("report-form");
@@ -652,6 +791,109 @@
       }
     });
   }
+  // Price, inspector pay, and the inspector's on-site count with any top-up or refund.
+  function pricingCard(b, pl) {
+    const q = b.price_detail || {}, o = b.onsite_detail || {};
+    const v = (k) => (o[k] != null ? o[k] : pl[k]);
+    const opt = (a, z, cur) => Array.from({ length: z - a + 1 }, (_, i) => `<option ${a + i === Number(cur) ? "selected" : ""}>${a + i}</option>`).join("");
+    return `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Price</h3>
+      <div class="kv" style="margin-top:0">
+        <div><b>Owner paid</b>${rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${q.intro ? ", introductory" : ""}</span>` : ""}</div>
+        <div><b>Inspector's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
+        ${q.rooms != null ? `<div><b>Worked out from</b>${esc(q.rooms)} rooms, ${esc(Number(q.sqft).toLocaleString("en-IN"))} sq ft, ${inr(q.rate_per_sqft)}/sq ft (${q.rate_source === "pincode" ? esc(q.rate_locality || q.pincode) : "citywide"}), ×${Number(q.multiplier).toFixed(1)}</div>` : ""}
+        ${b.adjusted_amount_paise != null ? `<div><b>After the on-site count</b>${rs(b.adjusted_amount_paise)}<br><span class="small">${b.adjustment_paise > 0 ? "Owner owes " + rs(b.adjustment_paise) : b.adjustment_paise < 0 ? "Refund " + rs(-b.adjustment_paise) : "No difference"}</span></div>` : ""}
+      </div>
+      <form id="onsite-form" class="form-sec" style="margin-top:14px" novalidate>
+        <h4 style="margin:0 0 8px">What the inspector counted on site</h4>
+        <div class="row-2">
+          <label class="fld">Bedrooms<select name="bedrooms">${opt(0, 10, v("bedrooms"))}</select></label>
+          <label class="fld">Bathrooms<select name="bathrooms">${opt(0, 10, v("bathrooms"))}</select></label>
+        </div>
+        <div class="row-2">
+          <label class="fld">Living and dining rooms<select name="living_rooms">${opt(0, 6, v("living_rooms"))}</select></label>
+          <label class="fld">Kitchens<select name="kitchens">${opt(0, 4, v("kitchens"))}</select></label>
+        </div>
+        <div class="row-2">
+          <label class="fld">Carpet area (sq ft)<input type="number" name="sqft" min="100" max="20000" value="${esc(o.sqft != null ? o.sqft : pl.carpet_sqft)}"></label>
+          <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="update_place" checked><span>Also correct the owner's place</span></label>
+        </div>
+        <button class="btn btn-accent" type="submit">Save count and work out the difference</button>
+        <p class="muted small" style="margin:8px 0 0">Introductory inspections stay at their flat price. Collect a top-up or send a refund from your Razorpay dashboard.</p>
+      </form></div>`;
+  }
+
+  async function renderAdminPricing() {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const [{ data: st, error: e1 }, { data: rates, error: e2 }] = await Promise.all([
+      sb.from("pricing_settings").select("*").eq("id", 1).single(),
+      sb.from("area_rates").select("*").order("pincode"),
+    ]);
+    if (e1 || e2) { view.innerHTML = `<div class="card">${esc((e1 || e2).message)}</div>`; return; }
+    const r = (p) => p / 100;
+    const f = (name, label, val, step) => `<label class="fld">${label}<input type="number" name="${name}" step="${step || 1}" min="0" value="${esc(val)}"></label>`;
+    view.innerHTML = `
+      <a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Prices and area rates</h1><p class="muted" style="margin:0">Changes apply to new bookings. Booked ones keep their price.</p></div></div>
+      <form class="card form-sec" id="settings-form" style="max-width:720px" novalidate>
+        <h3>Introductory price</h3>
+        <div class="row-2">${f("intro_visits", "Introductory inspections per owner", st.intro_visits)}${f("intro_price", "Introductory price (₹)", r(st.intro_price_paise))}</div>
+        <h3>After that: (base + per room + per sq ft) × value step</h3>
+        <div class="row-2">${f("base", "Base (₹)", r(st.base_paise))}${f("per_room", "Per room (₹)", r(st.per_room_paise))}</div>
+        <div class="row-2">${f("per_sqft", "Per sq ft (₹)", r(st.per_sqft_paise), "0.01")}${f("default_rate_per_sqft", "Citywide rate (₹ per sq ft)", st.default_rate_per_sqft)}</div>
+        <h3>Value steps</h3>
+        <div class="row-2">${f("band1_lakh", "Lower step: value under (₹ lakh)", st.band1_upto_rupees / 1e5, "0.1")}${f("band1_multiplier", "× multiplier", st.band1_multiplier, "0.05")}</div>
+        <div class="row-2">${f("band2_lakh", "Middle step: value up to (₹ lakh)", st.band2_upto_rupees / 1e5, "0.1")}${f("band2_multiplier", "× multiplier", st.band2_multiplier, "0.05")}</div>
+        <div class="row-2">${f("top_multiplier", "Above that: × multiplier", st.top_multiplier, "0.05")}${f("inspector_pct", "Inspector's share (%)", Math.round(st.inspector_share * 1000) / 10, "0.5")}</div>
+        <button class="btn btn-primary" type="submit">Save prices</button>
+      </form>
+      <div class="card form-sec" style="max-width:720px;margin-top:14px">
+        <h3>Going rate by pin code</h3>
+        <p class="muted small" style="margin-top:0">Rough rupees per sq ft. Pin codes not listed use the citywide rate.</p>
+        <div id="rates">${rates.map(rateRow).join("")}</div>
+        <form id="rate-add" class="f-row rate-row" style="margin-top:10px" novalidate>
+          <input name="pincode" inputmode="numeric" maxlength="6" placeholder="Pin code" aria-label="Pin code">
+          <input name="locality" maxlength="120" placeholder="Area" aria-label="Area">
+          <input name="rate" type="number" min="500" placeholder="₹ per sq ft" aria-label="Rupees per sq ft">
+          <button class="btn btn-accent" type="submit">Add</button>
+        </form>
+      </div>`;
+    document.getElementById("settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target), n = (k) => Number(fd.get(k));
+      const paise = (k) => Math.round(n(k) * 100);
+      const patch = {
+        intro_visits: n("intro_visits"), intro_price_paise: paise("intro_price"), base_paise: paise("base"),
+        per_room_paise: paise("per_room"), per_sqft_paise: paise("per_sqft"), default_rate_per_sqft: n("default_rate_per_sqft"),
+        band1_upto_rupees: Math.round(n("band1_lakh") * 1e5), band1_multiplier: n("band1_multiplier"),
+        band2_upto_rupees: Math.round(n("band2_lakh") * 1e5), band2_multiplier: n("band2_multiplier"),
+        top_multiplier: n("top_multiplier"), inspector_share: n("inspector_pct") / 100,
+      };
+      if (Object.values(patch).some((x) => !Number.isFinite(x) || x < 0) || patch.intro_price_paise <= 0) { toast("Check the numbers: none can be blank or negative."); return; }
+      if (patch.band2_upto_rupees < patch.band1_upto_rupees) { toast("The middle step has to end above the lower step."); return; }
+      const { error } = await sb.from("pricing_settings").update(patch).eq("id", 1);
+      toast(error ? "Couldn't save: " + error.message : "Prices saved. New bookings use them.");
+    });
+    document.getElementById("rate-add").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const row = { pincode: String(fd.get("pincode") || "").trim(), locality: String(fd.get("locality") || "").trim() || null, rate_per_sqft: Number(fd.get("rate")) };
+      if (!/^[1-9][0-9]{5}$/.test(row.pincode) || !(row.rate_per_sqft >= 500)) { toast("Add a 6-digit pin code and a rate of at least ₹500."); return; }
+      const { error } = await sb.from("area_rates").upsert(row);
+      if (error) { toast("Couldn't save: " + error.message); return; }
+      toast("Rate saved."); renderAdminPricing();
+    });
+  }
+  function rateRow(x) {
+    return `<div class="f-row rate-row" data-pin="${esc(x.pincode)}">
+      <input value="${esc(x.pincode)}" disabled aria-label="Pin code">
+      <input name="locality" maxlength="120" value="${esc(x.locality)}" aria-label="Area">
+      <input name="rate" type="number" min="500" value="${esc(x.rate_per_sqft)}" aria-label="Rupees per sq ft">
+      <button type="button" class="btn btn-accent" data-act="rate-save">Save</button>
+      <button type="button" class="btn btn-ghost" data-act="rate-del" aria-label="Remove">✕</button></div>`;
+  }
+
   function findingRow(f) {
     f = f || { s: "ok", t: "" };
     return `<div class="f-row">
@@ -676,7 +918,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "pricing" ? await renderAdminPricing() : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -704,6 +946,15 @@
     if (a === "signout") { await sb.auth.signOut(); location.hash = ""; location.reload(); }
     if (a === "reload") { cache = null; route(); }
     if (a === "pay") { act.disabled = true; await pay({ retry_ref: act.dataset.ref }, () => (act.disabled = false)); }
+    if (a === "rate-save" || a === "rate-del") {
+      const row = act.closest("[data-pin]"), pin = row.dataset.pin;
+      const res = a === "rate-del" ? await sb.from("area_rates").delete().eq("pincode", pin)
+        : await sb.from("area_rates").update({ locality: row.querySelector('[name="locality"]').value.trim() || null, rate_per_sqft: Number(row.querySelector('[name="rate"]').value) }).eq("pincode", pin);
+      if (res.error) { toast("Couldn't save: " + res.error.message); return; }
+      toast(a === "rate-del" ? "Removed. That pin code now uses the citywide rate." : "Rate saved.");
+      if (a === "rate-del") row.remove();
+      return;
+    }
     if (a === "add-finding") document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow());
     if (a === "del-finding") act.closest(".f-row").remove();
     if (a === "waitlist") {

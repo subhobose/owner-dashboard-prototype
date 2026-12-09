@@ -41,6 +41,8 @@ const db = {
   insert: async (table: string, row: Row) => (await rest("POST", table, row))[0],
   update: (table: string, filters: Record<string, string>, patch: Row) =>
     rest("PATCH", `${table}?${q(filters)}`, patch),
+  // Calls a database function, e.g. quote_place.
+  rpc: async (fn: string, args: Row) => (await rest("POST", `rpc/${fn}`, args)) as unknown as Row,
 };
 
 // Returns the signed-in user ({ id, email }) for this request, or null.
@@ -82,7 +84,7 @@ const serve = (fn: (req: Request) => Promise<Response>) =>
 
 // ---------- create-order ----------
 // Creates a booking for the signed-in owner and a Razorpay order for it.
-// The price always comes from the services table, never from the browser.
+// The price is worked out in the database (quote_place), never taken from the browser.
 // Body: { service_id, property_id, visit_date, time_slot, key_holder_kind, key_contact_name,
 //         key_contact_phone, focus[], notes, summary_language }  or  { retry_ref } to pay an unpaid booking.
 
@@ -132,32 +134,43 @@ serve(async (req) => {
   try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
 
   const profile = await db.one("profiles", "full_name,email,phone", { id: user.id });
-  const checkout = (booking: { ref: string; amount_paise: number; razorpay_order_id: string }) => json({
+  const checkout = (booking: { ref: string; amount_paise: number; razorpay_order_id: string; visit_no?: number; repriced?: boolean }) => json({
     key_id: razorpay.keyId,
     order_id: booking.razorpay_order_id,
     amount: booking.amount_paise,
     currency: "INR",
     ref: booking.ref,
+    visit_no: booking.visit_no ?? null,
+    repriced: booking.repriced ?? false,
     prefill: { name: profile?.full_name ?? "", email: profile?.email ?? user.email ?? "", contact: profile?.phone ?? "" },
   });
 
-  // Paying for a booking that was started but not paid.
+  // Paying for a booking that was started but not paid. The price is checked again, since the
+  // owner may have paid for other inspections since (which changes which visit this is).
   if (b.retry_ref) {
-    const bk = await db.one("bookings", "id,ref,amount_paise,status,razorpay_order_id", { ref: str(b.retry_ref, 20), owner_id: user.id });
+    const bk = await db.one("bookings", "id,ref,amount_paise,status,razorpay_order_id,property_id", { ref: str(b.retry_ref, 20), owner_id: user.id });
     if (!bk) return json({ error: "Booking not found." }, 404);
     if (bk.status !== "awaiting_payment") return json({ error: "This booking is already paid." }, 409);
+    const quote = await db.rpc("quote_place", { p_property: bk.property_id, p_exclude: bk.id });
+    const repriced = quote.amount_paise !== bk.amount_paise;
+    if (repriced) { bk.amount_paise = quote.amount_paise; bk.razorpay_order_id = null; }
+    await db.update("bookings", { id: bk.id }, {
+      amount_paise: quote.amount_paise, visit_no: quote.visit_no, inspector_paise: quote.inspector_paise,
+      price_detail: quote, ...(repriced ? { razorpay_order_id: null } : {}),
+    });
+    bk.visit_no = quote.visit_no;
     if (!bk.razorpay_order_id) {
       try { bk.razorpay_order_id = await makeOrder(bk.amount_paise, bk.ref, bk.id); }
       catch (e) { return json({ error: "Couldn't start the payment: " + (e as Error).message }, 502); }
       await db.update("bookings", { id: bk.id }, { razorpay_order_id: bk.razorpay_order_id });
     }
-    return checkout(bk);
+    return checkout({ ...bk, repriced });
   }
 
   // A new booking.
   const serviceId = str(b.service_id, 40);
-  const service = serviceId ? await db.one("services", "id,price_paise,bookable", { id: serviceId }) : null;
-  if (!service?.bookable || !service.price_paise) return json({ error: "That service can't be booked yet." }, 400);
+  const service = serviceId ? await db.one("services", "id,bookable", { id: serviceId }) : null;
+  if (!service?.bookable || service.id !== "inspection") return json({ error: "That service can't be booked yet." }, 400);
 
   const propertyId = str(b.property_id, 40);
   const place = /^[0-9a-f-]{36}$/.test(propertyId) ? await db.one("properties", "id", { id: propertyId, owner_id: user.id }) : null;
@@ -177,6 +190,8 @@ serve(async (req) => {
   const kind = KEY_KINDS.includes(str(b.key_holder_kind, 40)) ? str(b.key_holder_kind, 40) : null;
   const lang = LANGS.includes(str(b.summary_language, 20)) ? str(b.summary_language, 20) : "English";
 
+  const quote = await db.rpc("quote_place", { p_property: place.id });
+
   let ref = newRef();
   for (let i = 0; i < 3; i++) {
     if (!(await db.one("bookings", "id", { ref }))) break;
@@ -190,7 +205,8 @@ serve(async (req) => {
       visit_date: visitDate, time_slot: slot, key_holder_kind: kind,
       key_contact_name: contactName, key_contact_phone: contactPhone,
       focus, notes: str(b.notes, 1000) || null, summary_language: lang,
-      amount_paise: service.price_paise,
+      amount_paise: quote.amount_paise, visit_no: quote.visit_no,
+      inspector_paise: quote.inspector_paise, price_detail: quote,
     });
   } catch (e) { console.error(e); return json({ error: "Couldn't save the booking." }, 500); }
 

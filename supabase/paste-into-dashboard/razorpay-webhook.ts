@@ -41,6 +41,8 @@ const db = {
   insert: async (table: string, row: Row) => (await rest("POST", table, row))[0],
   update: (table: string, filters: Record<string, string>, patch: Row) =>
     rest("PATCH", `${table}?${q(filters)}`, patch),
+  // Calls a database function, e.g. quote_place.
+  rpc: async (fn: string, args: Row) => (await rest("POST", `rpc/${fn}`, args)) as unknown as Row,
 };
 
 // Returns the signed-in user ({ id, email }) for this request, or null.

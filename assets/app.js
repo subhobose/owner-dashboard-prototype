@@ -11,6 +11,28 @@
   const BOOK_KEY = "bari-demo-bookings";
   const bookings = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || []; } catch (e) { return []; } };
   const saveBooking = (b) => localStorage.setItem(BOOK_KEY, JSON.stringify([b, ...bookings()]));
+  // Sample pricing for the sample flat: first 5 inspections ₹1,499, then
+  // (₹500 + ₹200 a room + ₹0.50 a sq ft) × a value step. The real numbers come from the server.
+  function demoPrice(s) {
+    const done = (window.OWNER.inspections || []).length + bookings().length, n = done + 1;
+    const ord = (k) => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
+    const rooms = 6, sqft = 1050, rate = 17500, value = sqft * rate;
+    const sub = 500 + 200 * rooms + 0.5 * sqft, step = value < 5e6 ? 1 : value <= 1.5e7 ? 1.2 : 1.5;
+    const after = Math.round(sub * step), intro = n <= 5, price = intro ? s.price : after;
+    const lines = `
+      <div class="line"><span>Base</span><span>₹500</span></div>
+      <div class="line"><span>${rooms} rooms × ₹200</span><span>${inr(200 * rooms)}</span></div>
+      <div class="line"><span>${sqft.toLocaleString("en-IN")} sq ft × ₹0.50</span><span>${inr(sqft / 2)}</span></div>
+      <div class="line"><span>Value step ×${step.toFixed(1)}<br><span class="muted small">Worth about ₹${(value / 1e7).toFixed(2)} crore: ${sqft.toLocaleString("en-IN")} sq ft × ${inr(rate)} per sq ft (Salt Lake rate)</span></span><span></span></div>`;
+    return `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
+      <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>
+      ${intro ? `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first 5</span></span><span>${inr(price)}</span></div>
+        <div class="line total"><span>Total</span><span>${inr(price)}</span></div>
+        <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>
+        <details class="small" style="margin:8px 0 10px"><summary>How ${inr(after)} is worked out</summary>${lines}<div class="line total"><span>Each inspection</span><span>${inr(after)}</span></div></details>`
+      : `${lines}<div class="line total"><span>Total</span><span>${inr(price)}</span></div>
+        <p class="muted small" style="margin:10px 0">If the inspector counts different rooms or area, the price is worked out again after the visit.</p>`}`;
+  }
 
   document.getElementById("s-name").textContent = O.name;
   document.getElementById("s-loc").textContent = O.location;
@@ -193,7 +215,7 @@
       <div class="txt">
         ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available in Kolkata</span>'}
         <h2 id="sheet-title" style="margin-top:10px">${esc(s.name)}</h2>
-        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>`}
+        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
         <p>${esc(s.description)}</p>
         <h4>What's included</h4>
         <ul class="check-list">${s.includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
@@ -280,10 +302,8 @@
           </div>
         </div>
         <div class="card summary">
-          <h3 style="font-family:var(--font);font-weight:700">Order summary</h3>
-          <div class="line"><span>${esc(s.name)}</span><span>${inr(s.price)}</span></div>
+          ${demoPrice(s)}
           <div class="line"><span>Taxes</span><span class="muted">included</span></div>
-          <div class="line total"><span>Total</span><span>${inr(s.price)}</span></div>
           <div class="demo-note"><b>This is a demo.</b> Pressing the button below only saves a sample booking in this browser. No payment is taken and no one is sent to your place.</div>
           <button class="btn btn-primary btn-block" type="submit">Confirm demo booking</button>
           <p class="muted small" style="margin:10px 0 0">In the real service, payment would happen here.</p>

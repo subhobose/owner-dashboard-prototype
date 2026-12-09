@@ -118,3 +118,11 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 .report-text { margin-top: 14px; color: var(--ink-2); line-height: 1.6; }
 .timeline li.done b { color: var(--teal); }
 @media (max-width: 560px) { .f-row { grid-template-columns: 1fr auto; } .f-row input { grid-column: 1 / -1; grid-row: 2; } }
+[hidden] { display: none !important; }
+.f-row.rate-row { grid-template-columns: 90px 1fr 120px auto auto; }
+#rate-add.rate-row { grid-template-columns: 90px 1fr 120px auto; }
+.summary details summary { cursor: pointer; color: var(--teal); margin-bottom: 6px; }
+@media (max-width: 560px) {
+  .f-row.rate-row, #rate-add.rate-row { grid-template-columns: 1fr 1fr; }
+  .f-row.rate-row input { grid-column: auto; grid-row: auto; }
+}

@@ -36,20 +36,33 @@ language sql stable security definer set search_path = public as $$
   select coalesce((select is_admin from public.profiles where id = auth.uid()), false)
 $$;
 
--- ---------- Places an owner has in Kolkata ----------
+-- ---------- Places an owner has in Kolkata (an owner can have many) ----------
 create table public.properties (
-  id          uuid primary key default gen_random_uuid(),
-  owner_id    uuid not null default auth.uid() references public.profiles (id) on delete cascade,
-  label       text not null check (length(label) between 1 and 120),
-  locality    text check (length(locality) <= 120),
-  address     text check (length(address) <= 400),
-  details     text check (length(details) <= 200),   -- e.g. "2 BHK · 3rd floor"
-  key_holder  text check (length(key_holder) <= 120),
-  created_at  timestamptz not null default now()
+  id            uuid primary key default gen_random_uuid(),
+  owner_id      uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  label         text not null check (length(label) between 1 and 120),
+  kind          text not null default 'flat' check (kind in ('flat', 'house')),
+  bedrooms      smallint not null check (bedrooms between 0 and 20),       -- the B in BHK
+  living_rooms  smallint not null default 1 check (living_rooms between 0 and 10),
+  kitchens      smallint not null default 1 check (kitchens between 0 and 5),
+  bathrooms     smallint not null check (bathrooms between 0 and 20),
+  -- Rooms the price counts: bedrooms, living rooms, kitchens and bathrooms.
+  rooms         smallint generated always as (bedrooms + living_rooms + kitchens + bathrooms) stored,
+  carpet_sqft   integer not null check (carpet_sqft between 100 and 20000),
+  floor_no      smallint check (floor_no between 0 and 100),   -- a flat: which floor (0 = ground)
+  floors        smallint check (floors between 1 and 10),      -- a house: how many floors
+  has_terrace   boolean not null default false,
+  has_garden    boolean not null default false,
+  pincode       text not null check (pincode ~ '^[1-9][0-9]{5}$'),
+  occupancy     text not null default 'empty' check (occupancy in ('empty', 'rented', 'family')),
+  locality      text check (length(locality) <= 120),
+  address       text check (length(address) <= 400),
+  key_holder    text check (length(key_holder) <= 120),
+  created_at    timestamptz not null default now()
 );
 create index on public.properties (owner_id);
 
--- ---------- Services and prices (the server reads prices from here, never from the browser) ----------
+-- ---------- Services (inspection prices come from the pricing section below, worked out on the server) ----------
 create table public.services (
   id           text primary key,
   name         text not null,
@@ -57,7 +70,7 @@ create table public.services (
   bookable     boolean not null default false
 );
 insert into public.services (id, name, price_paise, bookable) values
-  ('inspection', 'Inspection video', 199900, true),
+  ('inspection', 'Inspection video', 149900, true),
   ('tenant',     'Find a tenant',    null,   false),
   ('rent',       'Rent collection',  null,   false),
   ('repairs',    'Repairs',          null,   false),
@@ -83,6 +96,12 @@ create table public.bookings (
   notes                text,
   summary_language     text,
   amount_paise         integer not null,
+  visit_no             integer,             -- this owner's nth inspection
+  inspector_paise      integer,             -- the inspector's share of amount_paise
+  price_detail         jsonb,               -- how the price was worked out, kept as it was at booking
+  onsite_detail        jsonb,               -- rooms and area the inspector counted on site
+  adjusted_amount_paise integer,            -- price with the on-site count
+  adjustment_paise     integer,             -- adjusted minus paid: above 0 is a top-up, below 0 a refund
   currency             text not null default 'INR',
   status               public.booking_status not null default 'awaiting_payment',
   razorpay_order_id    text unique,
@@ -189,3 +208,164 @@ create policy "owner reads own videos" on storage.objects for select using (
     select 1 from public.bookings b join public.reports r on r.booking_id = b.id
     where b.id::text = (storage.foldername(name))[1]
       and b.owner_id = auth.uid() and r.published_at is not null));
+
+-- ---------- Inspection pricing ----------
+-- Each owner's first few inspections (5 to start) cost a flat introductory price. After that:
+--   (base + per room + per sq ft) × a value step,
+-- where the place's rough value is its carpet area × the going rate per sq ft for its pin code
+-- (or the citywide rate). The inspector's pay is a fixed share of the price.
+-- All of it is worked out here, on the server, so the browser can't change a price.
+create table public.pricing_settings (
+  id                     smallint primary key default 1 check (id = 1),
+  intro_visits           smallint not null default 5 check (intro_visits between 0 and 100),
+  intro_price_paise      integer  not null default 149900 check (intro_price_paise > 0),
+  base_paise             integer  not null default 50000  check (base_paise >= 0),
+  per_room_paise         integer  not null default 20000  check (per_room_paise >= 0),
+  per_sqft_paise         integer  not null default 50     check (per_sqft_paise >= 0),
+  default_rate_per_sqft  integer  not null default 6950   check (default_rate_per_sqft > 0),  -- rupees, citywide
+  band1_upto_rupees      bigint   not null default 5000000,    -- value under ₹50 lakh
+  band1_multiplier       numeric(4,2) not null default 1.00,
+  band2_upto_rupees      bigint   not null default 15000000,   -- ₹50 lakh up to ₹1.5 crore
+  band2_multiplier       numeric(4,2) not null default 1.20,
+  top_multiplier         numeric(4,2) not null default 1.50,   -- above ₹1.5 crore
+  inspector_share        numeric(4,3) not null default 0.300 check (inspector_share between 0 and 1),
+  updated_at             timestamptz not null default now()
+);
+insert into public.pricing_settings (id) values (1);
+
+-- Going rate per sq ft by pin code. Pin codes not listed use the citywide rate above.
+-- Rough starting figures (squareyards.com, Sept 2026): correct them on the admin page.
+create table public.area_rates (
+  pincode        text primary key check (pincode ~ '^[1-9][0-9]{5}$'),
+  locality       text check (length(locality) <= 120),
+  rate_per_sqft  integer not null check (rate_per_sqft between 500 and 500000),
+  updated_at     timestamptz not null default now()
+);
+insert into public.area_rates (pincode, locality, rate_per_sqft) values
+  ('700064', 'Salt Lake', 17500),
+  ('700091', 'Salt Lake', 17500),
+  ('700019', 'Ballygunge', 17500);
+
+alter table public.pricing_settings enable row level security;
+alter table public.area_rates enable row level security;
+create policy "pricing read"  on public.pricing_settings for select using (true);
+create policy "pricing admin" on public.pricing_settings for update using (public.is_admin()) with check (public.is_admin());
+create policy "rates read"    on public.area_rates for select using (true);
+create policy "rates admin"   on public.area_rates for all using (public.is_admin()) with check (public.is_admin());
+create trigger pricing_touch before update on public.pricing_settings for each row execute function public.touch_updated_at();
+create trigger rates_touch   before update on public.area_rates      for each row execute function public.touch_updated_at();
+
+-- The price for a place of this size and value on an owner's nth inspection.
+create function public.price_core(p_rooms int, p_sqft int, p_rate int, p_visit_no int) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  s public.pricing_settings;
+  subtotal bigint; valuation bigint; mult numeric; formula bigint; amount bigint; intro boolean;
+begin
+  select * into s from public.pricing_settings where id = 1;
+  subtotal  := s.base_paise + s.per_room_paise::bigint * p_rooms + s.per_sqft_paise::bigint * p_sqft;
+  valuation := p_sqft::bigint * p_rate;
+  mult := case when valuation < s.band1_upto_rupees then s.band1_multiplier
+               when valuation <= s.band2_upto_rupees then s.band2_multiplier
+               else s.top_multiplier end;
+  formula := round(subtotal * mult / 100) * 100;            -- whole rupees
+  intro := p_visit_no <= s.intro_visits;
+  amount := case when intro then s.intro_price_paise else formula end;
+  return jsonb_build_object(
+    'visit_no', p_visit_no, 'intro', intro, 'intro_visits', s.intro_visits,
+    'intro_left_after', greatest(s.intro_visits - p_visit_no, 0),
+    'intro_price_paise', s.intro_price_paise,
+    'rooms', p_rooms, 'sqft', p_sqft, 'rate_per_sqft', p_rate, 'valuation_rupees', valuation,
+    'base_paise', s.base_paise, 'per_room_paise', s.per_room_paise, 'per_sqft_paise', s.per_sqft_paise,
+    'subtotal_paise', subtotal, 'multiplier', mult,
+    'formula_paise', formula,                                  -- the size-and-value price
+    'amount_paise', amount,                                    -- what this visit costs
+    'inspector_paise', round(amount * s.inspector_share / 100) * 100);
+end $$;
+
+-- Which inspection this would be for the owner: paid ones, plus unpaid ones started in the
+-- last 2 hours (so a few unpaid bookings opened at once can't all get the introductory price).
+create function public.next_visit_no(p_owner uuid, p_exclude uuid default null) returns int
+language sql stable security definer set search_path = public as $$
+  select 1 + count(*)::int from public.bookings b
+  where b.owner_id = p_owner and b.service_id = 'inspection'
+    and (p_exclude is null or b.id <> p_exclude)
+    and (b.status in ('paid', 'scheduled', 'visited', 'report_ready')
+         or (b.status = 'awaiting_payment' and b.created_at > now() - interval '2 hours'))
+$$;
+
+-- The quote for one place: what this inspection costs and how it was worked out.
+-- Only the server functions can call this directly; owners use quote_inspection below.
+create function public.quote_place(p_property uuid, p_exclude uuid default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare pl public.properties; r public.area_rates; rate int; v int; q jsonb; nxt jsonb;
+begin
+  select * into pl from public.properties where id = p_property;
+  if not found then raise exception 'Place not found' using errcode = 'P0002'; end if;
+  select * into r from public.area_rates where pincode = pl.pincode;
+  rate := coalesce(r.rate_per_sqft, (select default_rate_per_sqft from public.pricing_settings where id = 1));
+  v := public.next_visit_no(pl.owner_id, p_exclude);
+  q := public.price_core(pl.rooms, pl.carpet_sqft, rate, v);
+  -- What the first inspection after the introductory ones will cost for this place.
+  nxt := public.price_core(pl.rooms, pl.carpet_sqft, rate, greatest(v, (q ->> 'intro_visits')::int + 1));
+  return q || jsonb_build_object(
+    'property_id', pl.id, 'pincode', pl.pincode,
+    'rate_source', case when r.pincode is null then 'citywide' else 'pincode' end,
+    'rate_locality', r.locality,
+    'after_intro_paise', (nxt ->> 'amount_paise')::int);
+end $$;
+
+-- What an owner sees at booking for one of their own places (an admin can see any).
+create function public.quote_inspection(p_property uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists (select 1 from public.properties
+                 where id = p_property and (owner_id = auth.uid() or public.is_admin())) then
+    raise exception 'Place not found' using errcode = 'P0002';
+  end if;
+  return public.quote_place(p_property, null);
+end $$;
+
+-- Admin: record the rooms and area the inspector counted on site and work out any top-up or refund.
+-- Uses the rate per sq ft and the visit number saved with the booking.
+create function public.apply_onsite_count(p_booking uuid, p_bedrooms int, p_living int, p_kitchens int,
+                                          p_bathrooms int, p_sqft int, p_update_place boolean default true)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare b public.bookings; q jsonb; adjusted int;
+begin
+  if not public.is_admin() then raise exception 'Admins only' using errcode = '42501'; end if;
+  if least(p_bedrooms, p_living, p_kitchens, p_bathrooms) < 0 or p_sqft not between 100 and 20000 then
+    raise exception 'Check the room counts and area' using errcode = '22023';
+  end if;
+  select * into b from public.bookings where id = p_booking;
+  if not found then raise exception 'Booking not found' using errcode = 'P0002'; end if;
+  q := public.price_core(p_bedrooms + p_living + p_kitchens + p_bathrooms, p_sqft,
+                         coalesce((b.price_detail ->> 'rate_per_sqft')::int,
+                                  (select default_rate_per_sqft from public.pricing_settings where id = 1)),
+                         coalesce(b.visit_no, 1));
+  adjusted := (q ->> 'amount_paise')::int;
+  update public.bookings set
+    onsite_detail = jsonb_build_object('bedrooms', p_bedrooms, 'living_rooms', p_living, 'kitchens', p_kitchens,
+                                       'bathrooms', p_bathrooms, 'sqft', p_sqft, 'quote', q),
+    adjusted_amount_paise = adjusted,
+    adjustment_paise = adjusted - b.amount_paise,
+    inspector_paise = (q ->> 'inspector_paise')::int
+  where id = b.id;
+  if p_update_place then
+    update public.properties set bedrooms = p_bedrooms, living_rooms = p_living, kitchens = p_kitchens,
+      bathrooms = p_bathrooms, carpet_sqft = p_sqft where id = b.property_id;
+  end if;
+  return jsonb_build_object('adjusted_amount_paise', adjusted, 'adjustment_paise', adjusted - b.amount_paise,
+                            'inspector_paise', (q ->> 'inspector_paise')::int);
+end $$;
+
+revoke execute on function public.price_core(int, int, int, int) from public, anon, authenticated;
+revoke execute on function public.next_visit_no(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.quote_place(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.quote_inspection(uuid) from public, anon;
+revoke execute on function public.apply_onsite_count(uuid, int, int, int, int, int, boolean) from public, anon;
+grant  execute on function public.quote_inspection(uuid) to authenticated;
+grant  execute on function public.quote_place(uuid, uuid) to service_role;
+grant  execute on function public.apply_onsite_count(uuid, int, int, int, int, int, boolean) to authenticated;
+grant  execute on function public.price_core(int, int, int, int) to service_role;
+grant  execute on function public.next_visit_no(uuid, uuid) to service_role;

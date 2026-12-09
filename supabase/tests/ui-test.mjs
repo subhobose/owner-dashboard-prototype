@@ -1,5 +1,3 @@
-// Dashboard checks in jsdom against the local stack. Needs @supabase/supabase-js and jsdom installed,
-// the site served on 127.0.0.1:8000, and the same ANON/SERVICE env vars as backend-test.mjs.
 // Drives the live dashboard in jsdom against the local Supabase stack and mock Razorpay.
 import { JSDOM, ResourceLoader, VirtualConsole } from "jsdom";
 import fs from "node:fs";
@@ -68,14 +66,21 @@ ok(p.d.getElementById("s-name").textContent === "Ananya Sen", "sidebar shows the
 const f = p.d.getElementById("place-form");
 f.querySelector('[name=label]').value = "Flat 2C, Green Park";
 f.querySelector('[name=locality]').value = "Salt Lake";
-f.querySelector('[name=details]').value = "2 BHK · 3rd floor";
+f.querySelector('[name=carpet_sqft]').value = "1050";
+f.querySelector('[name=pincode]').value = "700091";
+f.querySelector('[name=floor_no]').value = "3";
 f.querySelector('[name=key_holder]').value = "Caretaker";
 f.requestSubmit();
 ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).includes("No inspection booked")), "place saved, home shows it with no booking");
+ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹1,499 (introductory)")), "place card shows its details and next price");
 
 // 3. Book and pay.
 p.w.location.hash = "#book/inspection";
 ok(await p.until(() => p.d.getElementById("book-form")), "booking form opens");
+ok(await p.until(() => text(p.d).includes("This is your 1st inspection")), "price box says which inspection this is");
+const pb = () => p.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
+ok(pb().includes("Introductory price, 1 of your first 5") && pb().includes("4 more") && pb().includes("From your 6th, this place costs ₹3,338"), "shows ₹1,499, 4 left, and ₹3,338 after: " + pb().slice(0, 300));
+ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes("Salt Lake rate"), "shows how ₹3,338 is worked out");
 const bf = p.d.getElementById("book-form");
 bf.querySelector('[name=key_contact_name]').value = "Bikash";
 bf.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
@@ -84,7 +89,7 @@ bf.querySelector('[name=notes]').value = "Bedroom 2 damp";
 bf.requestSubmit();
 ok(await p.until(() => p.w.__rz), "Razorpay checkout opens with an order");
 const o = p.w.__rz;
-ok(o.amount === 199900 && o.currency === "INR" && o.order_id.startsWith("order_") && o.prefill.email === email, "checkout gets ₹1,999, the order and the owner's email");
+ok(o.amount === 149900 && o.currency === "INR" && o.order_id.startsWith("order_") && o.prefill.email === email, "checkout gets ₹1,499, the order and the owner's email");
 const sig = crypto.createHmac("sha256", "local_mock_secret").update(o.order_id + "|pay_ui1").digest("hex");
 o.handler({ razorpay_order_id: o.order_id, razorpay_payment_id: "pay_ui1", razorpay_signature: sig });
 ok(await p.until(() => text(p.d).includes("Booked and paid")), "after paying, owner sees Booked and paid");
@@ -103,6 +108,33 @@ await p.until(() => p.w.__rz);
 p.w.__rz.modal.ondismiss();
 ok(await p.until(() => p.d.querySelector('[data-act="pay"]')), "closing checkout leaves the booking with a Pay button");
 
+// 4b. A second place, and the price once introductory visits are used up (intro set to 1 for this check).
+p.w.location.hash = "#place/new";
+await p.until(() => p.d.getElementById("place-form"));
+const f2 = p.d.getElementById("place-form");
+f2.querySelector('input[name=kind][value=house]').checked = true;
+f2.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+ok(f2.querySelector('[data-for="flat"]').hidden && !f2.querySelector('[data-for="house"]').hidden, "house asks how many floors instead of which floor");
+f2.querySelector('[name=label]').value = "Garia house";
+f2.querySelector('[name=bedrooms]').value = "1";
+f2.querySelector('[name=bathrooms]').value = "1";
+f2.querySelector('[name=carpet_sqft]').value = "550";
+f2.querySelector('[name=pincode]').value = "700084";
+f2.querySelector('[name=floors]').value = "2";
+f2.querySelector('[name=has_garden]').checked = true;
+f2.requestSubmit();
+ok(await p.until(() => text(p.d).includes("Garia house") && text(p.d).includes("1 BHK house · 550 sq ft · 2 floors · garden")), "second place saved and listed");
+await admin.from("pricing_settings").update({ intro_visits: 1 }).eq("id", 1);
+p.w.location.hash = "#book/inspection";
+await p.until(() => p.d.getElementById("book-form"));
+const sel = p.d.querySelector('#book-form [name=property_id]');
+sel.value = [...sel.options].find((x) => x.textContent.includes("Garia")).value;
+sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+// 4 rooms, 550 sq ft, citywide ₹6,950 → ₹38 lakh, ×1.0: 500 + 800 + 275 = ₹1,575
+ok(await p.until(() => pb().includes("₹1,575") && pb().includes("Kolkata average") && pb().includes("introductory inspection at ₹1,499 is used up")), "past the introductory visits, the breakdown is the price: " + pb().slice(0, 300));
+ok(pb().includes("Pay ₹1,575") && pb().includes("price is worked out again after the visit"), "pay button and on-site adjustment note");
+await admin.from("pricing_settings").update({ intro_visits: 5 }).eq("id", 1);
+
 // 5. Admin: promote, open admin page, publish a report with findings and a YouTube link.
 await admin.from("profiles").update({ is_admin: true }).eq("email", email);
 let a = await page("#admin", true);
@@ -111,6 +143,12 @@ ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
+ok(text(a.d).includes("Owner paid₹1,499") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, introductory"), "admin sees price, visit number and inspector pay");
+const of = a.d.getElementById("onsite-form");
+of.querySelector('[name=bathrooms]').value = "3";
+of.querySelector('[name=sqft]').value = "1100";
+of.requestSubmit();
+ok(await a.until(() => text(a.d).includes("After the on-site count") && text(a.d).includes("No difference")), "on-site count on an introductory visit: no difference");
 const sf = a.d.getElementById("sched-form");
 sf.querySelector('[name=status]').value = "visited";
 sf.querySelector('[name=inspector_name]').value = "R. Das";
@@ -143,6 +181,21 @@ await own.until(() => own.d.getElementById("acct-form"));
 own.d.querySelector('#acct-form [name=lives_in]').value = "New Jersey, USA";
 own.d.getElementById("acct-form").requestSubmit();
 ok(await own.until(() => own.d.getElementById("s-loc").textContent === "Lives in New Jersey, USA"), "account details save and show in the sidebar");
+
+// 6. Admin pricing page: edit a rate, add one.
+a.w.location.hash = "#admin/pricing";
+ok(await a.until(() => a.d.getElementById("settings-form") && a.d.querySelector('[data-pin="700091"]')), "admin opens prices and area rates");
+ok(a.d.querySelector('#settings-form [name=intro_price]').value === "1499" && a.d.querySelector('#settings-form [name=band1_lakh]').value === "50", "settings show ₹1,499 and the ₹50 lakh step");
+const rr = a.d.querySelector('[data-pin="700091"]');
+rr.querySelector('[name=rate]').value = "16000";
+rr.querySelector('[data-act="rate-save"]').click();
+await sleep(800);
+const ra = a.d.getElementById("rate-add");
+ra.querySelector('[name=pincode]').value = "700028"; ra.querySelector('[name=locality]').value = "Dum Dum"; ra.querySelector('[name=rate]').value = "7000";
+ra.requestSubmit();
+ok(await a.until(() => a.d.querySelector('[data-pin="700028"]')), "admin adds a pin code rate");
+const { data: rates } = await admin.from("area_rates").select("*").in("pincode", ["700091", "700028"]);
+ok(rates.find((x) => x.pincode === "700091").rate_per_sqft === 16000 && rates.length === 2, "rate edits are saved");
 
 for (const x of [p, a, own]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);

@@ -87,6 +87,22 @@ dashboard then shows a "Test mode" bar, and payments use Razorpay's test cards a
 - Generate live keys and replace `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` with them. Add a
   webhook in live mode too, and set `mode: "live"` in `assets/config.js`.
 
+## Prices
+Each owner's first 5 inspections cost ₹1,499. After that, an inspection costs
+(₹500 + ₹200 per room + ₹0.50 per sq ft) × a value step, where the value is the carpet area times
+the going rate per sq ft for the place's pin code: ×1.0 under ₹50 lakh, ×1.2 up to ₹1.5 crore,
+×1.5 above. Rooms are bedrooms, living rooms, kitchens and bathrooms. The inspector's share is
+30%. The database works the price out, so the browser can't change it.
+
+**Admin → Prices and area rates** lets you change every one of these numbers and keep the table of
+rates by pin code. Only three are filled in to start (Salt Lake 700064 and 700091, Ballygunge
+700019, at ₹17,500 per sq ft); every other pin code uses the citywide ₹6,950. Changes apply to
+new bookings only.
+
+On each booking's admin page, enter what the inspector counted on site. The page works out the
+corrected price and shows the top-up or refund. Introductory inspections keep their flat price.
+Collect a top-up or send a refund from the Razorpay dashboard.
+
 ## Inspection videos
 On the admin page you can upload a file of up to 50 MB (the free plan's limit), or paste a link.
 A 10–15 minute walkthrough is usually much bigger than 50 MB, so an **unlisted YouTube** link is
