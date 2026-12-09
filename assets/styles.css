@@ -229,7 +229,7 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 .toast.show { opacity: 1; }
 
 /* Watch modal for past inspections */
-.report { display: grid; grid-template-columns: 1.3fr 1fr; }
+@media (min-width: 761px) { .sheet.report { grid-template-columns: 1.3fr 1fr; } }
 .report .vid video { position: relative; }
 
 .finding { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
