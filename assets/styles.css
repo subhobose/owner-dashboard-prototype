@@ -190,8 +190,8 @@ footer.site-foot { padding: 40px 0 60px; color: var(--ink-3); font-size: .85rem;
 .sheet .cta { position: sticky; bottom: 0; background: #fff; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line); display: flex; gap: 10px; }
 @media (max-width: 760px) {
   .sheet-bg { padding: 0; align-items: flex-end; }
-  .sheet { grid-template-columns: 1fr; border-radius: 22px 22px 0 0; max-height: 92vh; }
-  .sheet .vid { min-height: 0; aspect-ratio: 16/10; position: sticky; top: 0; z-index: 2; }
+  .sheet { display: block; border-radius: 22px 22px 0 0; max-height: 92vh; }
+  .sheet .vid { min-height: 0; height: 56vw; max-height: 320px; position: sticky; top: 0; z-index: 2; }
   .sheet .txt { padding: 20px 20px 18px; }
   .sheet .close.out { display: none; }
   .sheet .close.in-vid { display: grid; place-items: center; }
@@ -231,7 +231,7 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 /* Watch modal for past inspections */
 .report { display: grid; grid-template-columns: 1.3fr 1fr; }
 .report .vid video { position: relative; }
-@media (max-width: 760px) { .report { grid-template-columns: 1fr; } }
+
 .finding { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
 
 @media (prefers-reduced-motion: reduce) {
