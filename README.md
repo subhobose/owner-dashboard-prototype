@@ -6,7 +6,8 @@ A Kolkata inspection service for owners whose place sits empty while they live a
 - `dashboard.html`: owner dashboard
 - `assets/config.js`: switches the dashboard between **demo** and **real** mode
 - `assets/app.js`: demo dashboard (sample data, nothing leaves your browser)
-- `assets/live.js`: real dashboard (sign-in, owners' places, priced bookings, Razorpay payment, admin page for reports, prices and area rates)
+- `assets/flow.js`: the 8 steps of a visit and visit times in the owner's time zone, used by both dashboards
+- `assets/live.js`: real dashboard (sign-in, owners' places, priced bookings with proof of ownership, Razorpay payment, visit codes, inspectors, live call links, admin page for reports, prices and area rates)
 - `supabase/`: database schema with row-level security and the pricing rules, three server functions for payments, and the checks in `supabase/tests/`
 - `SETUP.md`: what to sign up for and where each key goes
 

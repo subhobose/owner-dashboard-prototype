@@ -103,6 +103,29 @@ On each booking's admin page, enter what the inspector counted on site. The page
 corrected price and shows the top-up or refund. Introductory inspections keep their flat price.
 Collect a top-up or send a refund from the Razorpay dashboard.
 
+## Each visit, step by step
+Owners see the 8 steps on the booking page before they pay, and on the landing page. These parts
+of the dashboard back them up:
+
+- **Visit code.** Every booking gets a word and two digits, like `LOTUS 48`, made by the database.
+  The owner sees it once they've paid. Send it to whoever opens the door and to the inspector;
+  the inspector says it on camera before the door opens.
+- **Proof of ownership.** At booking the owner uploads a property tax receipt or a deed page, or
+  ticks that they'll add it before the visit (their booking page keeps asking until they do).
+  Files are private: only that owner and admins can open them. On the booking's admin page, open
+  the file and press **Mark checked**, or **Ask for a clearer one**. Owners can't mark their own.
+- **Spare key.** Owners can choose "mamaBARI holds my spare key"; then a contact at the place is
+  optional. Arranging the key itself is up to you.
+- **Inspectors.** Add them under **Admin → Inspectors** with a photo and the date their police
+  verification came through. Assign one on the booking's admin page; the owner sees the name,
+  photo and date. Photos are private: an owner only sees the inspector on their own booking.
+- **Time and live call.** The owner's time zone is taken from their browser when they first sign
+  in (they can change it under Account). Set an exact time in Kolkata time on the booking's admin
+  page if you have one, and paste a WhatsApp or Google Meet link: the owner sees the time in IST
+  and in their own time, and a **Join live** button.
+- **Free redo.** For 7 days after you publish a report, the owner can ask for a redo and say what
+  was missed. It shows on the admin list as "redo asked"; book the redo with them yourself.
+
 ## Inspection videos
 On the admin page you can upload a file of up to 50 MB (the free plan's limit), or paste a link.
 A 10–15 minute walkthrough is usually much bigger than 50 MB, so an **unlisted YouTube** link is

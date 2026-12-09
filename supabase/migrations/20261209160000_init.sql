@@ -11,6 +11,7 @@ create table public.profiles (
   full_name   text,
   phone       text,
   lives_in    text,
+  time_zone   text check (length(time_zone) <= 64),   -- e.g. America/New_York, from the browser; visit times show in it
   is_admin    boolean not null default false,
   created_at  timestamptz not null default now()
 );
@@ -58,6 +59,11 @@ create table public.properties (
   locality      text check (length(locality) <= 120),
   address       text check (length(address) <= 400),
   key_holder    text check (length(key_holder) <= 120),
+  -- Proof the owner owns it: a property tax receipt or a deed page, in the private ownership-docs bucket.
+  -- Owners attach it with attach_ownership_doc; only an admin can mark it checked (review_ownership).
+  ownership_doc_path   text,
+  ownership_status     text not null default 'none' check (ownership_status in ('none', 'uploaded', 'verified', 'rejected')),
+  ownership_checked_at timestamptz,
   created_at    timestamptz not null default now()
 );
 create index on public.properties (owner_id);
@@ -76,6 +82,17 @@ insert into public.services (id, name, price_paise, bookable) values
   ('repairs',    'Repairs',          null,   false),
   ('cleaning',   'Deep cleaning',    null,   false),
   ('handover',   'Handover check',   null,   false);
+
+-- ---------- Inspectors: police-verified, assigned to bookings by the admin ----------
+-- No phone numbers here: owners can read the inspector assigned to their own booking.
+create table public.inspectors (
+  id                  uuid primary key default gen_random_uuid(),
+  name                text not null check (length(name) between 1 and 80),
+  photo_path          text,          -- file in the private inspector-photos bucket
+  police_verified_on  date,          -- when their police verification came through
+  active              boolean not null default true,
+  created_at          timestamptz not null default now()
+);
 
 -- ---------- Bookings ----------
 create type public.booking_status as enum
@@ -107,7 +124,12 @@ create table public.bookings (
   razorpay_order_id    text unique,
   razorpay_payment_id  text,
   paid_at              timestamptz,
-  inspector_name       text,
+  inspector_id         uuid references public.inspectors (id) on delete set null,
+  visit_code           text,               -- read aloud by the inspector on camera at the door; set on insert
+  visit_at             timestamptz,        -- the exact visit time, once the admin confirms it
+  live_link            text check (live_link ~ '^https://[^\s<>"]+$' and length(live_link) <= 500),  -- video call to join live
+  redo_requested_at    timestamptz,        -- the owner asked for a free redo (within 7 days of the report)
+  redo_note            text check (length(redo_note) <= 500),
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now()
 );
@@ -145,13 +167,19 @@ alter table public.waitlist   enable row level security;
 create policy "own profile read"   on public.profiles for select using (id = auth.uid() or public.is_admin());
 create policy "own profile update" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
 revoke update on public.profiles from authenticated, anon;
-grant  update (full_name, phone, lives_in) on public.profiles to authenticated;
+grant  update (full_name, phone, lives_in, time_zone) on public.profiles to authenticated;
 
 -- Places: owners manage their own; admins read all.
 create policy "own places read"   on public.properties for select using (owner_id = auth.uid() or public.is_admin());
 create policy "own places insert" on public.properties for insert with check (owner_id = auth.uid());
 create policy "own places update" on public.properties for update using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy "own places delete" on public.properties for delete using (owner_id = auth.uid());
+-- Owners can't mark their own ownership proof as checked: those columns change only through the functions below.
+revoke insert, update on public.properties from authenticated, anon;
+grant  insert (owner_id, label, kind, bedrooms, living_rooms, kitchens, bathrooms, carpet_sqft, floor_no, floors,
+               has_terrace, has_garden, pincode, occupancy, locality, address, key_holder) on public.properties to authenticated;
+grant  update (label, kind, bedrooms, living_rooms, kitchens, bathrooms, carpet_sqft, floor_no, floors,
+               has_terrace, has_garden, pincode, occupancy, locality, address, key_holder) on public.properties to authenticated;
 
 -- Services: anyone can read the catalogue and prices.
 create policy "catalogue read" on public.services for select using (true);
@@ -161,7 +189,7 @@ create policy "catalogue read" on public.services for select using (true);
 create policy "own bookings read" on public.bookings for select using (owner_id = auth.uid() or public.is_admin());
 create policy "admin bookings update" on public.bookings for update using (public.is_admin()) with check (public.is_admin());
 revoke insert, update, delete on public.bookings from authenticated, anon;
-grant  update (status, inspector_name, visit_date, time_slot, updated_at) on public.bookings to authenticated;
+grant  update (status, inspector_id, visit_date, time_slot, visit_at, live_link, updated_at) on public.bookings to authenticated;
 
 -- Reports: owners read published reports on their own bookings; admins do everything.
 create policy "owner reads published report" on public.reports for select using (
@@ -369,3 +397,122 @@ grant  execute on function public.quote_place(uuid, uuid) to service_role;
 grant  execute on function public.apply_onsite_count(uuid, int, int, int, int, int, boolean) to authenticated;
 grant  execute on function public.price_core(int, int, int, int) to service_role;
 grant  execute on function public.next_visit_no(uuid, uuid) to service_role;
+
+-- ---------- Visit safeguards ----------
+-- Visit code: a word and two digits, e.g. "LOTUS 48". The admin sends it to the key holder and the
+-- inspector; the inspector reads it aloud on camera before the door opens, and the owner sees it on
+-- their dashboard, so the owner and the key holder both know it's our visit.
+create function public.new_visit_code() returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  words text[] := array['LOTUS','MANGO','RIVER','TIGER','LANTERN','PEACOCK','MONSOON','JASMINE','HARBOUR','COMET',
+    'MAPLE','CEDAR','ORCHID','FALCON','BANYAN','CORAL','SAFFRON','PEBBLE','THUNDER','MEADOW',
+    'ANCHOR','BISON','CANDLE','DOLPHIN','EMBER','FERRY','GINGER','HILLTOP','IVORY','JUNGLE',
+    'KITE','LAGOON','MARBLE','NUTMEG','OTTER','PEPPER','QUARTZ','ROCKET','SPARROW','TULIP',
+    'VELVET','WALNUT','YAK','ZEBRA','BAMBOO','CAMEL','DAISY','EAGLE','FROST','GARNET'];
+  code text;
+begin
+  for i in 1..30 loop
+    code := words[1 + floor(random() * array_length(words, 1))::int] || ' ' || (10 + floor(random() * 90)::int);
+    -- Not the same as another booking that's still open.
+    exit when not exists (select 1 from public.bookings where visit_code = code
+                          and status in ('awaiting_payment', 'paid', 'scheduled', 'visited'));
+  end loop;
+  return code;
+end $$;
+
+create function public.set_visit_code() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.visit_code := public.new_visit_code();   -- always made here, never taken from the request
+  return new;
+end $$;
+create trigger bookings_visit_code before insert on public.bookings
+  for each row execute function public.set_visit_code();
+revoke execute on function public.new_visit_code() from public, anon, authenticated;
+
+-- Inspectors: admins manage them; an owner reads only the inspector on one of their own bookings.
+alter table public.inspectors enable row level security;
+create policy "admin manages inspectors" on public.inspectors for all using (public.is_admin()) with check (public.is_admin());
+create policy "owner reads own inspector" on public.inspectors for select using (
+  exists (select 1 from public.bookings b where b.inspector_id = inspectors.id and b.owner_id = auth.uid()
+          and b.status in ('paid', 'scheduled', 'visited', 'report_ready')));
+
+-- Inspector photos: private. Admins upload; an owner can see the photo of the inspector on their booking.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('inspector-photos', 'inspector-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+create policy "admin manages inspector photos" on storage.objects for all
+  using (bucket_id = 'inspector-photos' and public.is_admin())
+  with check (bucket_id = 'inspector-photos' and public.is_admin());
+create policy "owner sees own inspector photo" on storage.objects for select using (
+  bucket_id = 'inspector-photos' and exists (
+    select 1 from public.bookings b join public.inspectors i on i.id = b.inspector_id
+    where i.photo_path = objects.name and b.owner_id = auth.uid()
+      and b.status in ('paid', 'scheduled', 'visited', 'report_ready')));
+
+-- Proof of ownership: private files under <owner id>/<place id>/<file>. An owner uploads and reads
+-- their own; admins read all. Nobody can change or delete a file from the browser.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('ownership-docs', 'ownership-docs', false, 10485760,
+        array['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'])
+on conflict (id) do nothing;
+create policy "owner uploads ownership proof" on storage.objects for insert with check (
+  bucket_id = 'ownership-docs'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and exists (select 1 from public.properties p
+              where p.id::text = (storage.foldername(name))[2] and p.owner_id = auth.uid()));
+create policy "owner reads ownership proof" on storage.objects for select using (
+  bucket_id = 'ownership-docs' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()));
+
+-- Owner: attach an uploaded file as the place's proof of ownership. It waits for an admin to check it.
+create function public.attach_ownership_doc(p_property uuid, p_path text) returns text
+language plpgsql security definer set search_path = public as $$
+declare pl public.properties;
+begin
+  select * into pl from public.properties where id = p_property and owner_id = auth.uid();
+  if not found then raise exception 'Place not found' using errcode = 'P0002'; end if;
+  if pl.ownership_status = 'verified' then raise exception 'Already checked' using errcode = '22023'; end if;
+  if p_path is null or p_path not like auth.uid()::text || '/' || p_property::text || '/%'
+     or not exists (select 1 from storage.objects where bucket_id = 'ownership-docs' and name = p_path) then
+    raise exception 'Upload the file first' using errcode = '22023';
+  end if;
+  update public.properties set ownership_doc_path = p_path, ownership_status = 'uploaded', ownership_checked_at = null
+  where id = p_property;
+  return 'uploaded';
+end $$;
+
+-- Admin: mark a place's proof of ownership as checked, or ask the owner for a clearer one.
+create function public.review_ownership(p_property uuid, p_ok boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare st text := case when p_ok then 'verified' else 'rejected' end;
+begin
+  if not public.is_admin() then raise exception 'Admins only' using errcode = '42501'; end if;
+  update public.properties set ownership_status = st, ownership_checked_at = now()
+  where id = p_property and ownership_doc_path is not null;
+  if not found then raise exception 'No proof uploaded for this place' using errcode = 'P0002'; end if;
+  return st;
+end $$;
+
+-- Owner: ask for a free redo when a room was missed, within 7 days of the report.
+create function public.request_redo(p_booking uuid, p_note text) returns timestamptz
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings; r public.reports; note text := nullif(trim(coalesce(p_note, '')), '');
+begin
+  select * into b from public.bookings where id = p_booking and owner_id = auth.uid();
+  if not found then raise exception 'Booking not found' using errcode = 'P0002'; end if;
+  select * into r from public.reports where booking_id = b.id;
+  if b.status <> 'report_ready' or r.published_at is null then raise exception 'The report isn''t ready yet' using errcode = '22023'; end if;
+  if r.published_at < now() - interval '7 days' then raise exception 'Redos can be asked for within 7 days of the report' using errcode = '22023'; end if;
+  if b.redo_requested_at is not null then raise exception 'You''ve already asked for a redo' using errcode = '22023'; end if;
+  if note is null then raise exception 'Say which room was missed' using errcode = '22023'; end if;
+  update public.bookings set redo_requested_at = now(), redo_note = left(note, 500) where id = b.id;
+  return now();
+end $$;
+
+revoke execute on function public.attach_ownership_doc(uuid, text) from public, anon;
+revoke execute on function public.review_ownership(uuid, boolean) from public, anon;
+revoke execute on function public.request_redo(uuid, text) from public, anon;
+grant  execute on function public.attach_ownership_doc(uuid, text) to authenticated;
+grant  execute on function public.review_ownership(uuid, boolean) to authenticated;
+grant  execute on function public.request_redo(uuid, text) to authenticated;

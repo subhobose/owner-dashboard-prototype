@@ -175,3 +175,84 @@ await admin.from("bookings").update({ status: "cancelled" }).eq("ref", co6.data.
 const before = await admin.from("bookings").select("amount_paise, visit_no").eq("ref", co7.data.ref).single();
 const rt = await a.functions.invoke("create-order", { body: { retry_ref: co7.data.ref } });
 ok(before.data.visit_no === 7 && rt.data?.visit_no === 6 && rt.data.repriced === false, "pay-again works out the visit number again (7th became 6th)");
+
+// ---------- Visit safeguards ----------
+const tz = await a.from("profiles").update({ time_zone: "America/New_York" }).eq("id", aid).select().single();
+ok(tz.data?.time_zone === "America/New_York", "owner saves their time zone");
+const selfOk = await a.from("properties").update({ ownership_status: "verified" }).eq("id", place.data.id).select();
+ok(!!selfOk.error || selfOk.data?.length === 0, "owner can't mark their own proof of ownership as checked");
+const selfIns = await a.from("properties").insert({ label: "y", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700001", ownership_status: "verified" });
+ok(!!selfIns.error, "owner can't add a place already marked checked");
+const codes = await a.from("bookings").select("visit_code");
+ok(codes.data.length > 3 && codes.data.every((x) => /^[A-Z]+ \d{2}$/.test(x.visit_code)), "every booking gets a visit code like " + codes.data[0]?.visit_code);
+const setCode = await a.from("bookings").update({ visit_code: "MINE 11", live_link: "https://x.test" }).eq("ref", co.data.ref).select();
+ok(!!setCode.error || setCode.data?.length === 0, "owner can't change the visit code or live link");
+const fake = await a.functions.invoke("create-order", { body: { ...body, visit_code: "FAKE 00" } });
+const fakeB = await admin.from("bookings").select("visit_code").eq("ref", fake.data.ref).single();
+ok(fakeB.data.visit_code !== "FAKE 00", "the browser can't choose the visit code");
+await admin.from("bookings").update({ status: "cancelled" }).eq("ref", fake.data.ref);
+const spare = await a.functions.invoke("create-order", { body: { ...body, key_holder_kind: "mamaBARI holds my spare key", key_contact_name: "", key_contact_phone: "" } });
+ok(!!spare.data?.order_id, "with our spare key, no contact at the place is needed");
+await admin.from("bookings").update({ status: "cancelled" }).eq("ref", spare.data.ref);
+const noContact = await a.functions.invoke("create-order", { body: { ...body, key_contact_name: "" } });
+ok(!!noContact.error, "otherwise the key holder's name and phone are needed");
+const noKind = await a.functions.invoke("create-order", { body: { ...body, key_holder_kind: "Someone" } });
+ok(!!noKind.error, "an unknown key holder type is refused");
+
+// Proof of ownership
+const doc = new Blob([new Uint8Array(200)], { type: "application/pdf" });
+const bid2 = (await b.auth.getUser()).data.user.id;
+const wrongFolder = await b.storage.from("ownership-docs").upload(`${aid}/${place.data.id}/x.pdf`, doc, { contentType: "application/pdf" });
+ok(!!wrongFolder.error, "another owner can't upload into someone's folder");
+const bPlace = await b.from("properties").insert({ label: "B flat", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700001" }).select().single();
+const crossPlace = await a.storage.from("ownership-docs").upload(`${aid}/${bPlace.data.id}/x.pdf`, doc, { contentType: "application/pdf" });
+ok(!!crossPlace.error, "an owner can't upload proof for someone else's place");
+const docPath = `${aid}/${place.data.id}/${Date.now()}-tax.pdf`;
+const upDoc = await a.storage.from("ownership-docs").upload(docPath, doc, { contentType: "application/pdf" });
+ok(!upDoc.error, "owner uploads proof of ownership " + (upDoc.error?.message ?? ""));
+const badAttach = await a.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: `${aid}/${place.data.id}/missing.pdf` });
+ok(!!badAttach.error, "can't attach a file that wasn't uploaded");
+const bAttach = await b.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath });
+ok(!!bAttach.error, "another owner can't attach proof to someone's place");
+const att = await a.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath });
+ok(att.data === "uploaded", "owner attaches it and it waits to be checked");
+ok(!!(await b.storage.from("ownership-docs").createSignedUrl(docPath, 60)).error, "another owner can't open it");
+ok(!!(await boss.storage.from("ownership-docs").createSignedUrl(docPath, 60)).data?.signedUrl, "admin can open it");
+ok(!!(await a.rpc("review_ownership", { p_property: place.data.id, p_ok: true })).error, "owner can't check their own proof");
+const rev = await boss.rpc("review_ownership", { p_property: place.data.id, p_ok: true });
+const plv = await a.from("properties").select("ownership_status").eq("id", place.data.id).single();
+ok(rev.data === "verified" && plv.data.ownership_status === "verified", "admin marks it checked");
+ok(!!(await a.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath })).error, "checked proof can't be swapped by the owner");
+
+// Inspectors
+ok(!!(await a.from("inspectors").insert({ name: "Fake" })).error, "owner can't add an inspector");
+const ins = await boss.from("inspectors").insert({ name: "R. Das", police_verified_on: "2026-11-02" }).select().single();
+ok(!ins.error, "admin adds an inspector");
+const photoPath = `${ins.data.id}/face.jpg`;
+const ph = await boss.storage.from("inspector-photos").upload(photoPath, new Blob([new Uint8Array(100)], { type: "image/jpeg" }), { contentType: "image/jpeg" });
+await boss.from("inspectors").update({ photo_path: photoPath }).eq("id", ins.data.id);
+ok(!ph.error, "admin uploads the inspector's photo");
+ok((await a.from("inspectors").select("*")).data?.length === 0, "owner sees no inspectors before one is assigned to them");
+const paidRef = co2.data.ref;
+const assign = await boss.from("bookings").update({ inspector_id: ins.data.id, live_link: "https://meet.google.com/abc-defg-hij", visit_at: "2027-01-10T05:00:00Z", status: "scheduled" }).eq("ref", paidRef).select();
+ok(assign.data?.length === 1, "admin assigns the inspector, the exact time and a live link");
+const badLink = await boss.from("bookings").update({ live_link: "javascript:alert(1)" }).eq("ref", paidRef);
+ok(!!badLink.error, "a live link that isn't https is refused");
+const seeIns = await a.from("inspectors").select("name, police_verified_on");
+ok(seeIns.data?.length === 1 && seeIns.data[0].name === "R. Das", "owner sees the inspector on their booking");
+ok((await b.from("inspectors").select("*")).data?.length === 0, "another owner doesn't");
+ok(!!(await a.storage.from("inspector-photos").createSignedUrl(photoPath, 60)).data?.signedUrl, "owner can see the inspector's photo");
+ok(!!(await b.storage.from("inspector-photos").createSignedUrl(photoPath, 60)).error, "another owner can't");
+const sched = await a.from("bookings").select("visit_at, live_link").eq("ref", paidRef).single();
+ok(sched.data.live_link.startsWith("https://meet.google.com/") && sched.data.visit_at.startsWith("2027-01-10T05:00:00"), "owner sees the time and the live link");
+
+// Free redo within 7 days of the report
+ok(!!(await b.rpc("request_redo", { p_booking: bid, p_note: "x" })).error, "another owner can't ask for a redo");
+ok(!!(await a.rpc("request_redo", { p_booking: bid, p_note: " " })).error, "a redo needs a note");
+const redo = await a.rpc("request_redo", { p_booking: bid, p_note: "Second balcony not filmed" });
+ok(!redo.error, "owner asks for a free redo " + (redo.error?.message ?? ""));
+ok(!!(await a.rpc("request_redo", { p_booking: bid, p_note: "again" })).error, "only one redo per booking");
+const bid3 = (await admin.from("bookings").select("id").eq("ref", paidRef).single()).data.id;
+ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no redo before the report is out");
+await boss.from("reports").upsert({ booking_id: bid3, headline: "Fine", published_at: new Date(Date.now() - 8 * 864e5).toISOString() });
+ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no redo more than 7 days after the report");

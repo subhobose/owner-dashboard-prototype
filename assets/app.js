@@ -86,7 +86,7 @@
     return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
       <div><span class="tag teal">Upcoming · demo booking</span>
       <div style="margin-top:6px"><b>${esc(b.dateLabel)}, ${esc(b.slot)}</b></div>
-      <div class="muted small">Key with: ${esc(b.access)} · Ref ${esc(b.ref)}</div></div>
+      <div class="muted small">Opens the door: ${esc(b.access)} · Ref ${esc(b.ref)}${b.code ? " · Visit code " + esc(b.code) : ""}</div></div>
       <button class="btn btn-ghost" data-act="cancel">Cancel demo booking</button></div>`;
   }
 
@@ -256,6 +256,10 @@
   // ---------- Booking ----------
   function minDate() { const d = new Date(); d.setDate(d.getDate() + 2); return d.toISOString().slice(0, 10); }
 
+  const F = window.MB_FLOW;
+  const DEMO_TZ = "America/New_York";   // the sample owner lives in New Jersey
+  const SPARE_KEY = "mamaBARI holds my spare key";
+
   function renderBook(id) {
     const s = svc(id);
     if (!s || s.status !== "available") { location.hash = "#services"; return; }
@@ -264,6 +268,7 @@
     view.innerHTML = `
       <a href="#service/${s.id}" class="small">← Back to ${esc(s.name)}</a>
       <div class="top-row" style="margin-top:10px"><div><h1>Book: ${esc(s.name)}</h1><p class="muted" style="margin:0">Takes about a minute. Times are Kolkata time (IST).</p></div></div>
+      ${F.flowHtml()}
       <form class="book-layout" id="book-form" novalidate>
         <div>
           <div class="card form-sec">
@@ -277,24 +282,34 @@
               <label class="fld">Time slot (IST)<select name="slot">
                 <option>9 am – 12 pm</option><option>12 – 3 pm</option><option>3 – 6 pm</option></select></label>
             </div>
+            <p class="muted small" id="when-local" style="margin:-4px 0 0"></p>
           </div>
           <div class="card form-sec">
             <h3>3. Getting in</h3>
-            <div class="chips" role="radiogroup" aria-label="Who holds the key">
-              ${["Building caretaker", "Neighbour", "Relative or friend", "Society office"].map((k, n) => `<label class="chip"><input type="radio" name="access" value="${k}" ${n === 0 ? "checked" : ""}><span>${k}</span></label>`).join("")}
+            <div class="chips" role="radiogroup" aria-label="Who opens the door">
+              ${["Building caretaker", "Neighbour", "Relative or friend", "Society office", SPARE_KEY].map((k, n) => `<label class="chip"><input type="radio" name="access" value="${k}" ${n === 0 ? "checked" : ""}><span>${k}</span></label>`).join("")}
             </div>
+            <p class="muted small" id="spare-note" hidden style="margin:12px 0 0">Choose this if we already hold a spare key for this place, or you'll send one before the visit. We'll be in touch about where to send it. Add someone nearby below if you like.</p>
             <div class="row-2" style="margin-top:14px">
-              <label class="fld">Their name<input name="contact" placeholder="e.g. Bikash da" required></label>
-              <label class="fld">Their phone<input name="phone" type="tel" placeholder="+91 …" required></label>
+              <label class="fld"><span id="kc-label">Their name</span><input name="contact" placeholder="e.g. Bikash da"></label>
+              <label class="fld">Their phone<input name="phone" type="tel" placeholder="+91 …"></label>
             </div>
+            <p class="muted small" style="margin:0">We send them your visit code. They open the door only after our inspector says it on camera.</p>
           </div>
           <div class="card form-sec">
-            <h3>4. Anything to look at closely?</h3>
+            <h3>4. Show the place is yours</h3>
+            <p class="muted small" style="margin:0 0 10px">We only inspect places for their owners. A photo of a property tax receipt or the deed page with your name is enough. Only our team sees it.</p>
+            <label class="fld">Property tax receipt or deed page (photo or PDF, up to 10 MB)<input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
+            <label class="chip"><input type="checkbox" name="proof_later"><span>I'll add it before the visit</span></label>
+            <p class="muted small" style="margin:10px 0 0">Demo: a file you pick here stays in your browser and isn't uploaded.</p>
+          </div>
+          <div class="card form-sec">
+            <h3>5. Anything to look at closely?</h3>
             <div class="chips">${focus.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
             <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label>
           </div>
           <div class="card form-sec">
-            <h3>5. Your summary</h3>
+            <h3>6. Your summary</h3>
             <div class="row-2">
               <label class="fld">Language<select name="lang"><option>English</option><option>Bengali</option><option>Hindi</option></select></label>
               <label class="fld">Send it to<select name="send"><option>Dashboard and WhatsApp</option><option>Dashboard and email</option><option>Dashboard only</option></select></label>
@@ -310,13 +325,30 @@
         </div>
       </form>`;
     const form = document.getElementById("book-form");
+    const sync = () => {
+      const fd = new FormData(form), spare = fd.get("access") === SPARE_KEY;
+      const w = F.visitWhen({ visit_date: fd.get("date"), time_slot: fd.get("slot") }, DEMO_TZ);
+      document.getElementById("when-local").textContent = w.local ? "For the sample owner in New Jersey, that's " + w.local + "." : "";
+      document.getElementById("spare-note").hidden = !spare;
+      document.getElementById("kc-label").textContent = spare ? "Someone nearby (optional)" : "Their name";
+    };
+    form.addEventListener("change", sync);
+    form.addEventListener("input", sync);
+    sync();
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(form);
-      const missing = ["date", "contact", "phone"].filter((k) => !String(fd.get(k) || "").trim());
+      const spare = fd.get("access") === SPARE_KEY;
+      const missing = ["date"].concat(spare ? [] : ["contact", "phone"]).filter((k) => !String(fd.get(k) || "").trim());
       if (missing.length) {
         toast("Please fill in the date and the key holder's name and phone.");
         form.querySelector(`[name="${missing[0]}"]`).focus();
+        return;
+      }
+      const proof = form.querySelector("[name=proof]").files[0];
+      if (!proof && !fd.get("proof_later")) {
+        toast("Add your proof of ownership, or tick that you'll add it before the visit.");
+        form.querySelector("[name=proof]").focus();
         return;
       }
       const d = new Date(fd.get("date") + "T00:00:00");
@@ -325,7 +357,10 @@
         service: s.id,
         dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }),
         slot: fd.get("slot"),
-        access: fd.get("contact") + " (" + fd.get("access").toLowerCase() + ")",
+        date: fd.get("date"),
+        code: ["LOTUS", "MANGO", "RIVER", "TIGER", "MONSOON", "JASMINE", "BANYAN", "SAFFRON"][Math.floor(Math.random() * 8)] + " " + (10 + Math.floor(Math.random() * 90)),
+        proof: proof ? "uploaded" : "later",
+        access: spare ? "our spare key" + (fd.get("contact") ? ", and " + fd.get("contact") : "") : fd.get("contact") + " (" + fd.get("access").toLowerCase() + ")",
         focus: fd.getAll("focus"),
         lang: fd.get("lang"),
         send: fd.get("send"),
@@ -345,14 +380,21 @@
         <h1 style="font-size:1.9rem">Demo booking saved</h1>
         <p class="muted">${esc(b.dateLabel)}, ${esc(b.slot)} IST · Ref ${esc(b.ref)}</p>
         <div class="demo-note">Nothing was charged and no visit is scheduled. This screen shows what an owner would see after paying.</div>
-        <ul class="timeline">
-          <li><b>Today</b><div class="muted small">We confirm the time with ${esc(b.access)}.</div></li>
-          <li><b>Day before</b><div class="muted small">You get the inspector's name and photo.</div></li>
-          <li><b>Visit day</b><div class="muted small">Walkthrough recorded${b.focus.length ? ", with extra care on: " + esc(b.focus.join(", ").toLowerCase()) : ""}.</div></li>
-          <li><b>Within 48 hours</b><div class="muted small">Video and ${esc(b.lang)} summary in your ${esc(b.send.charAt(0).toLowerCase() + b.send.slice(1))}.</div></li>
-        </ul>
-        <a class="btn btn-primary" href="#home">Back to my place</a>
-      </div>`;
+      </div>
+      ${b.code ? `<div class="safe-grid" style="text-align:left">
+        <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.code)}</div>
+          <div class="muted small">Our inspector says this aloud on camera before the door opens. We send it to ${esc(b.access)}. Anyone who can't say it isn't from us.</div></div>
+        <div class="card"><div class="muted small">Your inspector</div>
+          <div class="insp-card" style="margin-top:8px"><span class="ph" aria-hidden="true">🧑</span><div><b>R. Das</b> <span class="muted small">(sample)</span>
+          <div class="small"><span class="ok-badge">✓ Police-verified</span></div></div></div>
+          <p class="muted small" style="margin:8px 0 0">The real name and photo show here before the visit.</p></div>
+        <div class="card"><div class="muted small">Visit window</div>
+          ${(() => { const w = F.visitWhen({ visit_date: b.date, time_slot: b.slot }, DEMO_TZ); return `<div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>`; })()}
+          <p class="muted small" style="margin:10px 0 0">A Join live button shows here before the visit, if you'd like to watch.</p></div>
+      </div>` : ""}
+      ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add proof that the place is yours</b><div class="muted small">We set up the visit once we've seen a property tax receipt or a page of the deed with your name.</div></div>` : ""}
+      <div style="margin-top:14px">${F.flowHtml({ done: 1, current: true })}</div>
+      <div style="text-align:center"><a class="btn btn-primary" href="#home">Back to my place</a></div>`;
   }
 
   // ---------- Router ----------

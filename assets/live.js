@@ -17,7 +17,14 @@
   const svc = (id) => S.find((s) => s.id === id);
   const DASH_URL = location.origin + location.pathname;
   const SLOTS = ["9 am – 12 pm", "12 – 3 pm", "3 – 6 pm"];
-  const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office"];
+  const SPARE_KEY = "mamaBARI holds my spare key";
+  const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office", SPARE_KEY];
+  const F = window.MB_FLOW;
+  const PAID = ["paid", "scheduled", "visited", "report_ready"];
+  const PROOF = {
+    none: ["Not added yet", "grey"], uploaded: ["Uploaded · we're checking it", "teal"],
+    verified: ["Checked", "green"], rejected: ["Please add a clearer one", "grey"],
+  };
   const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
   const STATUS = {
     awaiting_payment: ["Not paid yet", "grey"], paid: ["Paid · confirming time", "teal"], scheduled: ["Visit scheduled", "teal"],
@@ -68,6 +75,37 @@
     if (error) throw error;
     return data;
   }
+  const myTz = () => (me && me.profile && me.profile.time_zone) || F.browserTz();
+  // "Mon 14 Dec, 9 am – 12 pm IST" plus the owner's own time when it differs.
+  function whenHtml(b, tz, small) {
+    const w = F.visitWhen(b, tz);
+    return esc(w.ist) + (w.local ? `<br><span class="${small ? "muted small" : "small"}">${esc(w.local)}</span>` : "");
+  }
+  const whenText = (b) => F.visitWhen(b, myTz()).ist;
+  const keyText = (b) => b.key_holder_kind === SPARE_KEY
+    ? "Our spare key" + (b.key_contact_name ? ", and " + b.key_contact_name : "")
+    : (b.key_contact_name || "—") + (b.key_holder_kind ? " (" + b.key_holder_kind.toLowerCase() + ")" : "");
+  const safeName = (name) => name.replace(/[^\w.-]+/g, "_").slice(-80);
+  // Uploads a proof of ownership for one of the owner's places and attaches it.
+  async function uploadProof(placeId, file) {
+    if (file.size > 10 * 1024 * 1024) throw new Error("That file is over 10 MB. A photo or a PDF of one page is enough.");
+    const path = `${me.user.id}/${placeId}/${Date.now()}-${safeName(file.name)}`;
+    const up = await sb.storage.from("ownership-docs").upload(path, file, { contentType: file.type || "application/octet-stream" });
+    if (up.error) throw up.error;
+    const { error } = await sb.rpc("attach_ownership_doc", { p_property: placeId, p_path: path });
+    if (error) throw error;
+  }
+  function proofForm(pl, id) {
+    return `<form class="form-sec" id="${id}" data-place="${pl.id}" novalidate style="margin-top:10px">
+      <label class="fld">Property tax receipt or a page of the deed (photo or PDF, up to 10 MB)
+        <input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
+      <button class="btn btn-accent" type="submit">Upload</button></form>`;
+  }
+  async function signedUrl(bucket, path) {
+    if (!path) return null;
+    const { data } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
+    return data ? data.signedUrl : null;
+  }
   function loading(msg) { view.innerHTML = `<div class="card" style="text-align:center;padding:40px"><p class="muted" style="margin:0">${esc(msg || "Loading…")}</p></div>`; }
 
   // Mode bar: test keys say so; live keys hide the bar.
@@ -78,14 +116,15 @@
   // ---------- Data ----------
   async function load(force) {
     if (cache && !force) return cache;
-    const [places, bookings, reports] = await Promise.all([
+    const [places, bookings, reports, inspectors] = await Promise.all([
       sb.from("properties").select("*").eq("owner_id", me.user.id).order("created_at"),
       sb.from("bookings").select("*").eq("owner_id", me.user.id).order("created_at", { ascending: false }),
       sb.from("reports").select("*"),
+      sb.from("inspectors").select("id, name, photo_path, police_verified_on"),
     ]);
-    const err = places.error || bookings.error || reports.error;
+    const err = places.error || bookings.error || reports.error || inspectors.error;
     if (err) throw err;
-    cache = { places: places.data, bookings: bookings.data, reports: reports.data };
+    cache = { places: places.data, bookings: bookings.data, reports: reports.data, inspectors: inspectors.data };
     return cache;
   }
   const reportFor = (bookingId) => cache.reports.find((r) => r.booking_id === bookingId && r.published_at);
@@ -190,6 +229,7 @@
           ${pl.key_holder ? `<div><b>Key with</b>${esc(pl.key_holder)}</div>` : ""}
           <div><b>Last checked</b>${booking && report ? esc(fmtDate(booking.visit_date)) : "Not yet"}</div>
           ${q ? `<div><b>Next inspection</b>${rs(q.amount_paise)}${q.intro ? " (introductory)" : ""}</div>` : ""}
+          <div><b>Proof it's yours</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
         <a class="small" href="#place/${pl.id}">Edit details</a>
       </div>
@@ -205,8 +245,8 @@
   function bookingRow(b) {
     const s = svc(b.service_id);
     return `<button class="insp-row" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer" data-booking="${esc(b.ref)}">
-      <div class="grow"><h4>${esc(fmtDate(b.visit_date))} · ${esc(b.time_slot)} IST</h4>
-      <div class="muted small">${esc(s ? s.name : b.service_id)} · ${esc(placeName(b.property_id))} · Ref ${esc(b.ref)}</div></div>
+      <div class="grow"><h4>${esc(whenText(b))}</h4>
+      <div class="muted small">${esc(s ? s.name : b.service_id)} · ${esc(placeName(b.property_id))} · Ref ${esc(b.ref)}${PAID.includes(b.status) && b.visit_code && b.status !== "report_ready" ? " · Visit code " + esc(b.visit_code) : ""}</div></div>
       ${tag(b.status)}
     </button>`;
   }
@@ -438,6 +478,7 @@
     view.innerHTML = `
       <a href="#service/${s.id}" class="small">← Back to ${esc(s.name)}</a>
       <div class="top-row" style="margin-top:10px"><div><h1>Book: ${esc(s.name)}</h1><p class="muted" style="margin:0">Takes about a minute. Times are Kolkata time (IST).</p></div></div>
+      ${F.flowHtml()}
       <form class="book-layout" id="book-form" novalidate>
         <div>
           <div class="card form-sec"><h3>1. Which place</h3>
@@ -448,18 +489,22 @@
             <div class="row-2">
               <label class="fld">Visit date<input type="date" name="visit_date" min="${minDate()}" value="${minDate()}" required></label>
               <label class="fld">Time slot (IST)<select name="time_slot">${SLOTS.map((t) => `<option>${t}</option>`).join("")}</select></label>
-            </div></div>
+            </div>
+            <p class="muted small" id="when-local" style="margin:-4px 0 0"></p></div>
           <div class="card form-sec"><h3>3. Getting in</h3>
-            <div class="chips" role="radiogroup" aria-label="Who holds the key">
+            <div class="chips" role="radiogroup" aria-label="Who opens the door">
               ${KEY_KINDS.map((k, n) => `<label class="chip"><input type="radio" name="key_holder_kind" value="${k}" ${n === 0 ? "checked" : ""}><span>${k}</span></label>`).join("")}</div>
+            <p class="muted small" id="spare-note" hidden style="margin:12px 0 0">Choose this if we already hold a spare key for this place, or you'll send one before the visit. We'll be in touch about where to send it. Add someone nearby below if you like.</p>
             <div class="row-2" style="margin-top:14px">
-              <label class="fld">Their name<input name="key_contact_name" maxlength="80" placeholder="e.g. Bikash da" required></label>
-              <label class="fld">Their phone<input name="key_contact_phone" type="tel" maxlength="20" placeholder="+91 …" required></label>
-            </div></div>
-          <div class="card form-sec"><h3>4. Anything to look at closely?</h3>
+              <label class="fld"><span id="kc-label">Their name</span><input name="key_contact_name" maxlength="80" placeholder="e.g. Bikash da"></label>
+              <label class="fld">Their phone<input name="key_contact_phone" type="tel" maxlength="20" placeholder="+91 …"></label>
+            </div>
+            <p class="muted small" style="margin:0">We send them your visit code. They open the door only after our inspector says it on camera.</p></div>
+          <div class="card form-sec" id="proof-sec"><h3>4. Show the place is yours</h3><div id="proof-body"></div></div>
+          <div class="card form-sec"><h3>5. Anything to look at closely?</h3>
             <div class="chips">${FOCUS.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
             <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label></div>
-          <div class="card form-sec"><h3>5. Your summary</h3>
+          <div class="card form-sec"><h3>6. Your summary</h3>
             <label class="fld">Language<select name="summary_language"><option>English</option><option>Bengali</option><option>Hindi</option></select></label></div>
         </div>
         <div class="card summary" id="price-box" aria-live="polite">
@@ -472,6 +517,12 @@
     const showPrice = async () => {
       const sel = form.querySelector("[name=property_id]"), id = sel.value, pl = cache.places.find((p) => p.id === id);
       document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
+      const st = (pl && pl.ownership_status) || "none";
+      document.getElementById("proof-body").innerHTML = st === "verified" ? `<p class="small" style="margin:0"><span class="ok-badge">✓ Checked.</span> We have your proof of ownership for this place.</p>`
+        : st === "uploaded" ? `<p class="small" style="margin:0">Uploaded. We're checking it, and you don't need to do anything.</p>`
+        : `<p class="muted small" style="margin:0 0 10px">${st === "rejected" ? "We couldn't read the last file. " : ""}We only inspect places for their owners. A photo of a property tax receipt or the deed page with your name is enough. Only our team sees it.</p>
+          <label class="fld">Property tax receipt or deed page (photo or PDF, up to 10 MB)<input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
+          <label class="chip"><input type="checkbox" name="proof_later"><span>I'll add it before the visit</span></label>`;
       current = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
       try { current = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
@@ -480,6 +531,16 @@
     };
     form.querySelector("[name=property_id]").addEventListener("change", showPrice);
     showPrice();
+    const syncWhen = () => {
+      const fd = new FormData(form), spare = fd.get("key_holder_kind") === SPARE_KEY;
+      const w = F.visitWhen({ visit_date: fd.get("visit_date"), time_slot: fd.get("time_slot") }, myTz());
+      document.getElementById("when-local").textContent = w.local ? "That's " + w.local + "." : "";
+      document.getElementById("spare-note").hidden = !spare;
+      document.getElementById("kc-label").textContent = spare ? "Someone nearby (optional)" : "Their name";
+    };
+    form.addEventListener("change", (e) => { if (e.target.name !== "property_id") syncWhen(); });
+    form.addEventListener("input", (e) => { if (e.target.name === "visit_date") syncWhen(); });
+    syncWhen();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
@@ -489,14 +550,27 @@
         key_contact_phone: String(fd.get("key_contact_phone") || "").trim(), focus: fd.getAll("focus"),
         notes: String(fd.get("notes") || "").trim(), summary_language: fd.get("summary_language"),
       };
-      if (!body.key_contact_name || !body.key_contact_phone) {
-        toast("Please add the key holder's name and phone.");
+      const spare = body.key_holder_kind === SPARE_KEY;
+      if ((!spare || body.key_contact_name || body.key_contact_phone) && (!body.key_contact_name || !body.key_contact_phone)) {
+        toast(spare ? "Add both the name and phone of the person nearby, or leave both empty." : "Please add the key holder's name and phone.");
         form.querySelector(`[name="${body.key_contact_name ? "key_contact_phone" : "key_contact_name"}"]`).focus();
+        return;
+      }
+      const proofIn = form.querySelector("[name=proof]"), file = proofIn && proofIn.files && proofIn.files[0];
+      if (proofIn && !file && !fd.get("proof_later")) {
+        toast("Add your proof of ownership, or tick that you'll add it before the visit.");
+        proofIn.focus();
         return;
       }
       if (!current) { toast("Wait a moment for the price to load."); return; }
       const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
-      btn.disabled = true; btn.textContent = "Starting payment…";
+      btn.disabled = true;
+      if (file) {
+        btn.textContent = "Uploading your proof…";
+        try { await uploadProof(body.property_id, file); await load(true); }
+        catch (err) { toast("Couldn't upload it: " + (err.message || err)); btn.disabled = false; btn.textContent = label; return; }
+      }
+      btn.textContent = "Starting payment…";
       await pay(body, () => { btn.disabled = false; btn.textContent = label; });
     });
   }
@@ -583,17 +657,38 @@
     const b = cache.bookings.find((x) => x.ref === ref);
     if (!b) { toast("Booking not found."); location.hash = "#inspections"; return; }
     const s = svc(b.service_id), rep = reportFor(b.id);
+    const pl = cache.places.find((p) => p.id === b.property_id);
+    const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
+    const w = F.visitWhen(b, myTz());
     const steps = [
       ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
-      ["Time confirmed with " + (b.key_contact_name || "the key holder"), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
-      ["Visit" + (b.inspector_name ? " by " + b.inspector_name : ""), ["visited", "report_ready"].includes(b.status), fmtDate(b.visit_date) + ", " + b.time_slot + " IST"],
+      ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
+      ["Visit" + (insp ? " by " + insp.name : ""), ["visited", "report_ready"].includes(b.status), w.ist + (w.local ? " · " + w.local : "")],
       ["Video and " + (b.summary_language || "English") + " summary", b.status === "report_ready", "Within 48 hours of the visit"],
     ];
+    const active = ["paid", "scheduled", "visited"].includes(b.status);
+    const proofSt = (pl && pl.ownership_status) || "none";
+    const redoOpen = rep && !b.redo_requested_at && Date.now() - new Date(rep.published_at).getTime() < 7 * 864e5;
     view.innerHTML = `
       <a href="#inspections" class="small">← All inspections</a>
       ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">Booked and paid</h1><p class="muted">Ref ${esc(b.ref)} · ${inr(b.amount_paise / 100)}</p></div>` : ""}
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(s ? s.name : "Booking")}</h1>
-        <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(fmtDate(b.visit_date))}, ${esc(b.time_slot)} IST · Ref ${esc(b.ref)}</p></div>${tag(b.status)}</div>
+        <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status)}</div>
+      ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>Add proof that the place is yours</b>
+        <div class="muted small">${proofSt === "rejected" ? "We couldn't read the last file. " : ""}We set up the visit once we've seen a property tax receipt or a page of the deed with your name. Only our team sees it.</div>
+        ${proofForm(pl, "proof-form")}</div>` : ""}
+      ${active ? `<div class="safe-grid">
+        <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
+          <div class="muted small">Our inspector says this aloud on camera before the door opens. We send it to whoever opens the door${b.key_contact_name ? ", " + esc(b.key_contact_name) : ""}. Anyone who can't say it isn't from us.</div></div>
+        <div class="card"><div class="muted small">Your inspector</div>
+          ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
+            <div class="small">${insp.police_verified_on ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : ""}</div></div></div>`
+            : `<p class="small" style="margin:8px 0 0">We'll show your inspector's name and photo here before the visit.</p>`}</div>
+        <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
+          <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
+          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin-top:12px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join live</a>`
+            : b.status !== "visited" ? `<p class="muted small" style="margin:10px 0 0">A link to watch live shows here before the visit, if you'd like to join.</p>` : ""}</div>
+      </div>` : ""}
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
         <div><b>Not paid yet.</b><div class="muted small">We'll set up the visit once it's paid.</div></div>
         <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button></div>` : ""}
@@ -603,17 +698,46 @@
           ${(rep.findings || []).map((f) => `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`).join("")}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
+          ${b.redo_requested_at ? `<p class="small" style="margin:14px 0 0">You asked for a free redo on ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}: “${esc(b.redo_note)}”. We'll be in touch to set it up.</p>`
+            : redoOpen ? `<details style="margin-top:14px"><summary class="small" style="cursor:pointer;color:var(--teal)">A room missed? Ask for a free redo</summary>
+              <form id="redo-form" class="form-sec" style="margin-top:10px" novalidate>
+                <label class="fld">Which room, and what was missed<textarea name="note" rows="2" maxlength="500" placeholder="e.g. The second balcony wasn't filmed"></textarea></label>
+                <button class="btn btn-accent" type="submit">Ask for a redo</button>
+                <p class="muted small" style="margin:8px 0 0">Free within 7 days of the report.</p></form></details>` : ""}
         </div>`
       : b.status !== "cancelled" && b.status !== "awaiting_payment" ? `<ul class="timeline card" style="padding:20px 20px 20px 44px">${steps.map(([t, done, sub]) => `<li class="${done ? "done" : ""}"><b>${done ? "✓ " : ""}${esc(t)}</b>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</li>`).join("")}</ul>` : ""}
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
         <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
         <div><b>Price</b>${rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
-        <div><b>Key with</b>${esc(b.key_contact_name || "—")}${b.key_holder_kind ? " (" + esc(b.key_holder_kind.toLowerCase()) + ")" : ""}</div>
+        <div><b>Opens the door</b>${esc(keyText(b))}</div>
         <div><b>Their phone</b>${esc(b.key_contact_phone || "—")}</div>
+        <div><b>Proof it's yours</b>${esc(PROOF[proofSt][0])}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}</div>
         <div><b>Notes</b>${esc(b.notes || "—")}</div>
       </div></div>`;
+    const pf = document.getElementById("proof-form");
+    if (pf) pf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = pf.querySelector("[name=proof]").files[0];
+      if (!file) { toast("Choose a photo or PDF first."); return; }
+      pf.querySelector("button").disabled = true;
+      try { await uploadProof(pl.id, file); await load(true); toast("Uploaded. We'll check it."); renderBooking(ref); }
+      catch (err) { toast("Couldn't upload it: " + (err.message || err)); pf.querySelector("button").disabled = false; }
+    });
+    const rf = document.getElementById("redo-form");
+    if (rf) rf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const note = String(new FormData(rf).get("note") || "").trim();
+      if (!note) { toast("Say which room was missed."); return; }
+      const { error: err } = await sb.rpc("request_redo", { p_booking: b.id, p_note: note });
+      if (err) { toast(err.message); return; }
+      await load(true); toast("Got it. We'll be in touch to set up the redo."); renderBooking(ref);
+    });
+    if (insp && insp.photo_path) {
+      const url = await signedUrl("inspector-photos", insp.photo_path), ph = document.getElementById("insp-photo");
+      if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="${esc(insp.name)}">`;
+    }
     if (rep) { const slot = document.getElementById("vid-slot"); slot.innerHTML = await videoBlock(rep); }
   }
 
@@ -629,17 +753,26 @@
           <label class="fld">Phone or WhatsApp<input name="phone" type="tel" maxlength="20" value="${esc(p.phone)}" placeholder="+1 …" autocomplete="tel"></label>
           <label class="fld">Where you live<input name="lives_in" maxlength="80" value="${esc(p.lives_in)}" placeholder="e.g. New Jersey, USA"></label>
         </div>
+        <label class="fld">Your time zone (we show visit times in it)${tzField(p.time_zone || F.browserTz())}</label>
         <button class="btn btn-primary" type="submit">Save</button>
       </form>
       <button class="btn btn-accent" data-act="signout" style="margin-top:14px">Sign out</button>`;
     document.getElementById("acct-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target), row = {};
-      ["full_name", "phone", "lives_in"].forEach((k) => (row[k] = String(fd.get(k) || "").trim() || null));
+      ["full_name", "phone", "lives_in", "time_zone"].forEach((k) => (row[k] = String(fd.get(k) || "").trim() || null));
+      if (row.time_zone && !F.validTz(row.time_zone)) { toast("Pick a time zone from the list, like America/New_York."); return; }
       const { data, error } = await sb.from("profiles").update(row).eq("id", me.user.id).select().single();
       if (error) { toast("Couldn't save: " + error.message); return; }
       me.profile = data; fillSidebar(); toast("Saved.");
     });
+  }
+
+  function tzField(cur) {
+    const all = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+    if (!all.length) return `<input name="time_zone" maxlength="64" value="${esc(cur)}" placeholder="e.g. America/New_York">`;
+    if (cur && !all.includes(cur)) all.unshift(cur);
+    return `<select name="time_zone">${all.map((z) => `<option ${z === cur ? "selected" : ""}>${esc(z)}</option>`).join("")}</select>`;
   }
 
   // ---------- Admin: every booking, and the report editor ----------
@@ -648,7 +781,7 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("bookings")
-      .select("ref, status, visit_date, time_slot, service_id, created_at, amount_paise, visit_no, adjustment_paise, profiles(full_name, email), properties(label, locality)")
+      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const groups = [
@@ -656,16 +789,25 @@
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
         return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
           ${rows.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit">
-            <div class="grow"><h4>${esc(fmtDate(b.visit_date))} · ${esc(b.time_slot)} · ${esc(b.ref)}</h4>
-            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")} · ${rs(b.amount_paise)}${b.visit_no ? " · visit " + b.visit_no : ""}${b.adjustment_paise ? (b.adjustment_paise > 0 ? " · top-up " : " · refund ") + rs(Math.abs(b.adjustment_paise)) : ""}</div></div>
+            <div class="grow"><h4>${esc(F.visitWhen(b).ist)} · ${esc(b.ref)}</h4>
+            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")} · ${rs(b.amount_paise)}${b.visit_no ? " · visit " + b.visit_no : ""}${b.adjustment_paise ? (b.adjustment_paise > 0 ? " · top-up " : " · refund ") + rs(Math.abs(b.adjustment_paise)) : ""}${adminFlags(b)}</div></div>
             ${tag(b.status)}</a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No bookings yet.</p></div>`}`;
+  }
+
+  function adminFlags(b) {
+    const f = [], st = b.properties && b.properties.ownership_status;
+    if (st === "uploaded") f.push("proof to check");
+    if (PAID.includes(b.status) && b.status !== "report_ready" && st !== "verified" && st !== "uploaded") f.push("no proof yet");
+    if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no inspector");
+    if (b.redo_requested_at) f.push("redo asked");
+    return f.length ? ` · <b style="color:var(--teal)">${f.join(", ")}</b>` : "";
   }
 
   async function renderAdminBooking(ref) {
@@ -673,35 +815,60 @@
     setActive("admin");
     loading();
     const { data: b, error } = await sb.from("bookings")
-      .select("*, profiles(full_name, email, phone, lives_in), properties(*)")
+      .select("*, profiles(full_name, email, phone, lives_in, time_zone), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
-    const { data: rep } = await sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle();
+    const [{ data: rep }, { data: inspectors }] = await Promise.all([
+      sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle(),
+      sb.from("inspectors").select("*").order("name"),
+    ]);
+    const w = F.visitWhen(b, b.profiles && b.profiles.time_zone);
+    const proofSt = (b.properties && b.properties.ownership_status) || "none";
     const r = rep || { findings: [] };
     const o = b.profiles || {}, pl = b.properties || {};
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(b.ref)}</h1>
-        <p class="muted" style="margin:0">${esc(fmtDate(b.visit_date))}, ${esc(b.time_slot)} IST · ${inr(b.amount_paise / 100)}${b.razorpay_payment_id ? " · " + esc(b.razorpay_payment_id) : ""}</p></div>${tag(b.status)}</div>
+        <p class="muted" style="margin:0">${esc(w.ist)} · ${inr(b.amount_paise / 100)}${b.razorpay_payment_id ? " · " + esc(b.razorpay_payment_id) : ""}</p>
+        ${w.local ? `<p class="muted small" style="margin:2px 0 0">Owner's time: ${esc(w.local)}</p>` : ""}</div>${tag(b.status)}</div>
       <div class="card"><div class="kv" style="margin-top:0">
-        <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
+        <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}${o.time_zone ? "<br>Time zone " + esc(o.time_zone) : ""}</div>
         <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode ? " " + esc(pl.pincode) : ""}</div>
-        <div><b>Key</b>${esc(b.key_contact_name || "—")} (${esc((b.key_holder_kind || "").toLowerCase())})<br>${esc(b.key_contact_phone || "")}</div>
+        <div><b>Opens the door</b>${esc(keyText(b))}<br>${esc(b.key_contact_phone || "")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}${b.notes ? "<br>“" + esc(b.notes) + "”" : ""}<br>Summary in ${esc(b.summary_language || "English")}</div>
       </div></div>
+
+      <div class="safe-grid">
+        <div class="card"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
+          <div class="muted small">Send it to ${b.key_contact_name ? esc(b.key_contact_name) + " and " : ""}the inspector. The inspector says it on camera before the door opens.</div></div>
+        <div class="card"><div class="muted small">Proof of ownership</div>
+          <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
+          ${pl.ownership_doc_path ? `<a class="small" href="#" data-act="proof-view" data-path="${esc(pl.ownership_doc_path)}">Open the file</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+              ${proofSt !== "verified" ? `<button class="btn btn-accent" data-act="proof-ok" data-place="${esc(pl.id)}">Mark checked</button>` : ""}
+              ${proofSt !== "rejected" ? `<button class="btn btn-ghost" data-act="proof-no" data-place="${esc(pl.id)}">Ask for a clearer one</button>` : ""}</div>`
+            : `<div class="muted small">The owner hasn't uploaded one yet.</div>`}</div>
+        <div class="card"><div class="muted small">Redo</div>
+          ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
+      </div>
 
       ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
-          <label class="fld">Inspector<input name="inspector_name" maxlength="80" value="${esc(b.inspector_name)}" placeholder="e.g. R. Das"></label>
+          <label class="fld">Inspector<select name="inspector_id"><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""}>${esc(i.name)}${i.police_verified_on ? "" : " (not police-verified)"}</option>`).join("")}</select></label>
         </div>
         <div class="row-2">
           <label class="fld">Visit date<input type="date" name="visit_date" value="${esc(b.visit_date)}"></label>
           <label class="fld">Time slot<select name="time_slot">${SLOTS.map((t) => `<option ${t === b.time_slot ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         </div>
+        <div class="row-2">
+          <label class="fld">Exact time, Kolkata (optional)<input type="datetime-local" name="visit_at" value="${esc(F.istInputValue(b.visit_at))}"></label>
+          <label class="fld">Live call link (WhatsApp or Google Meet)<input type="url" name="live_link" maxlength="500" value="${esc(b.live_link)}" placeholder="https://meet.google.com/…"></label>
+        </div>
         <button class="btn btn-accent" type="submit">Save visit</button>
+        <p class="muted small" style="margin:8px 0 0">The owner sees the inspector, the time in their own time zone and a Join live button.</p>
       </form>
 
       <form class="card form-sec" id="report-form" style="margin-top:14px" novalidate>
@@ -728,7 +895,10 @@
     document.getElementById("sched-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const patch = { status: fd.get("status"), inspector_name: String(fd.get("inspector_name") || "").trim() || null, visit_date: fd.get("visit_date"), time_slot: fd.get("time_slot") };
+      const live = String(fd.get("live_link") || "").trim();
+      if (live && !/^https:\/\/[^\s<>"]+$/.test(live)) { toast("The live call link should start with https://"); return; }
+      const patch = { status: fd.get("status"), inspector_id: fd.get("inspector_id") || null, visit_date: fd.get("visit_date"),
+        time_slot: fd.get("time_slot"), visit_at: F.fromIstInput(fd.get("visit_at")), live_link: live || null };
       const { error: err } = await sb.from("bookings").update(patch).eq("id", b.id);
       if (err) { toast("Couldn't save: " + err.message); return; }
       toast("Visit saved."); renderAdminBooking(ref);
@@ -820,6 +990,53 @@
         <button class="btn btn-accent" type="submit">Save count and work out the difference</button>
         <p class="muted small" style="margin:8px 0 0">Introductory inspections stay at their flat price. Collect a top-up or send a refund from your Razorpay dashboard.</p>
       </form></div>`;
+  }
+
+  async function renderAdminInspectors() {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const { data: list, error } = await sb.from("inspectors").select("*").order("name");
+    if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+    const photos = await Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path)));
+    view.innerHTML = `
+      <a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Inspectors</h1><p class="muted" style="margin:0">Owners see the name, photo and police verification date of the inspector on their booking.</p></div></div>
+      ${list.map((i, n) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
+        <div class="insp-card">${photos[n] ? `<img src="${esc(photos[n])}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
+        <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label>
+          <label class="fld">Police-verified on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label></div></div></div>
+        <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+          <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="active" ${i.active ? "checked" : ""}><span>Can be assigned</span></label></div>
+        <button class="btn btn-accent" type="submit">Save</button></form>`).join("")}
+      <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
+        <h3>Add an inspector</h3>
+        <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
+          <label class="fld">Police-verified on<input type="date" name="police_verified_on"></label></div>
+        <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+        <input type="hidden" name="active" value="on">
+        <button class="btn btn-primary" type="submit">Add inspector</button></form>`;
+    view.querySelectorAll("form.insp-edit").forEach((form) => form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form), id = form.dataset.id;
+      const row = { name: String(fd.get("name") || "").trim(), police_verified_on: fd.get("police_verified_on") || null, active: fd.get("active") === "on" };
+      if (!row.name) { toast("Add the inspector's name."); return; }
+      const btn = form.querySelector("button"); btn.disabled = true;
+      try {
+        const saved = id ? await sb.from("inspectors").update(row).eq("id", id).select().single() : await sb.from("inspectors").insert(row).select().single();
+        if (saved.error) throw saved.error;
+        const file = fd.get("photo");
+        if (file && file.size) {
+          if (file.size > 5 * 1024 * 1024) throw new Error("That photo is over 5 MB.");
+          const path = `${saved.data.id}/${Date.now()}-${safeName(file.name)}`;
+          const up = await sb.storage.from("inspector-photos").upload(path, file, { contentType: file.type || "image/jpeg" });
+          if (up.error) throw up.error;
+          const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
+          if (res.error) throw res.error;
+        }
+        toast(id ? "Saved." : "Inspector added."); renderAdminInspectors();
+      } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
+    }));
   }
 
   async function renderAdminPricing() {
@@ -918,7 +1135,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "pricing" ? await renderAdminPricing() : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -955,6 +1172,20 @@
       if (a === "rate-del") row.remove();
       return;
     }
+    if (a === "proof-view") {
+      e.preventDefault();
+      const url = await signedUrl("ownership-docs", act.dataset.path);
+      if (url) window.open(url, "_blank", "noopener"); else toast("Couldn't open the file.");
+      return;
+    }
+    if (a === "proof-ok" || a === "proof-no") {
+      act.disabled = true;
+      const { error } = await sb.rpc("review_ownership", { p_property: act.dataset.place, p_ok: a === "proof-ok" });
+      if (error) { toast("Couldn't save: " + error.message); act.disabled = false; return; }
+      toast(a === "proof-ok" ? "Marked as checked." : "Marked unclear. The owner sees a request for a clearer one on their dashboard.");
+      route();
+      return;
+    }
     if (a === "add-finding") document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow());
     if (a === "del-finding") act.closest(".f-row").remove();
     if (a === "waitlist") {
@@ -971,7 +1202,13 @@
   async function setUser(user) {
     if (!user) { me = null; cache = null; return; }
     if (me && me.user.id === user.id) return;
-    const { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    let { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+    // First sign-in: remember the browser's time zone so visit times show in it.
+    const tz = F.browserTz();
+    if (profile && !profile.time_zone && tz) {
+      const { data } = await sb.from("profiles").update({ time_zone: tz }).eq("id", user.id).select().single();
+      if (data) profile = data;
+    }
     me = { user, profile };
     cache = null;
     fillSidebar();

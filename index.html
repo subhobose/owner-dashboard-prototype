@@ -57,6 +57,21 @@
   #journey.static .stage { position: relative; }
   #journey.static .step { position: relative; opacity: 1; transform: none; margin-bottom: 2rem; }
   #journey.static .hud { display: none; }
+  /* Every visit, step by step */
+  .steps8 { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.5rem 2rem; }
+  .steps8 li { position: relative; padding-top: 3.6rem; }
+  .steps8 li::before { content: ""; position: absolute; left: 0; right: -2rem; top: 1.35rem; height: 2px; background: rgba(255,255,255,.14); }
+  .steps8 li:nth-child(4n)::before, .steps8 li:last-child::before { right: 0; }
+  .steps8 .n { position: absolute; top: 0; left: 0; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #0a0a0b; border: 2px solid #ffc20e; color: #ffc20e; display: grid; place-items: center; font-family: Anton, Impact, sans-serif; font-size: 1.2rem; z-index: 1; }
+  .steps8 .who { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: #a1a1aa; font-weight: 600; }
+  .steps8 .safe { display: inline-block; margin-left: .5rem; padding: 1px 8px; border-radius: 999px; background: rgba(255,194,14,.14); color: #ffc20e; letter-spacing: .1em; }
+  @media (max-width: 1023px) { .steps8 { grid-template-columns: repeat(2, 1fr); } .steps8 li:nth-child(2n)::before { right: 0; } }
+  @media (max-width: 639px) {
+    .steps8 { grid-template-columns: 1fr; gap: 0; }
+    .steps8 li { padding: 0 0 2.2rem 4rem; }
+    .steps8 li::before { left: 1.33rem; right: auto; top: 2.75rem; bottom: 0; width: 2px; height: auto; }
+    .steps8 li:last-child::before { display: none; }
+  }
 
   /* Offerings: hover-to-expand panels */
   .panels { display: flex; gap: 10px; height: 74vh; min-height: 480px; }
@@ -105,7 +120,7 @@
       <span class="display normal-case text-2xl tracking-tight">mamaBARI</span>
     </a>
     <div class="hidden md:flex items-center gap-7 text-sm text-zinc-300">
-      <a class="hover:text-taxi" href="#journey">How it works</a>
+      <a class="hover:text-taxi" href="#steps">How it works</a>
       <a class="hover:text-taxi" href="#services">Services</a>
       <a class="hover:text-taxi" href="#trust">Why us</a>
       <a class="hover:text-taxi" href="#faq">FAQ</a>
@@ -176,8 +191,8 @@
       </article>
       <article class="step">
         <p class="display text-taxi text-2xl">02 — Arrive</p>
-        <h3 class="display text-4xl sm:text-6xl mt-2">We collect the key.</h3>
-        <p class="mt-4 text-zinc-300 text-lg max-w-md">Your caretaker, neighbour or relative hands it to a named inspector you've already seen.</p>
+        <h3 class="display text-4xl sm:text-6xl mt-2">Your code at the door.</h3>
+        <p class="mt-4 text-zinc-300 text-lg max-w-md">A police-verified inspector you've already seen says your visit code on camera. Only then does your caretaker, neighbour or relative open up.</p>
       </article>
       <article class="step">
         <p class="display text-taxi text-2xl">03 — Record</p>
@@ -211,6 +226,54 @@
       </div>
       <div class="flex justify-between mt-3 text-[11px] uppercase tracking-[.18em] text-muted"><span>You, abroad</span><span>Key</span><span>Camera</span><span>Your phone</span></div>
     </div>
+  </div>
+</section>
+
+<!-- 02b EVERY STEP OF A VISIT -->
+<section id="steps" class="border-t border-white/10" aria-labelledby="steps-h">
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-24">
+    <div class="flex flex-wrap items-end justify-between gap-6 mb-14">
+      <div>
+        <p class="label"><b>02 / 07</b> &nbsp;·&nbsp; Step by step</p>
+        <h2 id="steps-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">Every visit, eight steps.</h2>
+      </div>
+      <p class="text-zinc-400 max-w-sm">You always know who's at your door, when, and what they saw. The steps marked safeguard are there so nobody gets in who shouldn't.</p>
+    </div>
+    <ol class="steps8">
+      <li class="reveal"><span class="n">01</span>
+        <p class="who">You</p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Book and pay</h3>
+        <p class="mt-3 text-zinc-400">Pick a date from wherever you are and pay online. You see the price, worked out, before you pay.</p></li>
+      <li class="reveal"><span class="n">02</span>
+        <p class="who">You <span class="safe">Safeguard</span></p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Show it's yours</h3>
+        <p class="mt-3 text-zinc-400">Upload a property tax receipt or a page of the deed. Name who opens the door, or let us hold a spare key.</p></li>
+      <li class="reveal"><span class="n">03</span>
+        <p class="who">mamaBARI <span class="safe">Safeguard</span></p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">We set up the visit</h3>
+        <p class="mt-3 text-zinc-400">A police-verified inspector is assigned. Your dashboard shows their photo, the time in your own time zone and your visit code.</p></li>
+      <li class="reveal"><span class="n">04</span>
+        <p class="who">At the door <span class="safe">Safeguard</span></p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Your code, on camera</h3>
+        <p class="mt-3 text-zinc-400">The inspector says your visit code aloud on camera. Only then is the door opened.</p></li>
+      <li class="reveal"><span class="n">05</span>
+        <p class="who">You, if you like</p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Watch live</h3>
+        <p class="mt-3 text-zinc-400">Join the video call from your dashboard and ask for a closer look at anything.</p></li>
+      <li class="reveal"><span class="n">06</span>
+        <p class="who">Inspector <span class="safe">Safeguard</span></p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Every room, one take</h3>
+        <p class="mt-3 text-zinc-400">One unbroken video through every room. The door is locked again on camera.</p></li>
+      <li class="reveal"><span class="n">07</span>
+        <p class="who">mamaBARI</p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">We watch all of it</h3>
+        <p class="mt-3 text-zinc-400">We go through the whole video and write your summary: what's fine, what to watch, what to fix.</p></li>
+      <li class="reveal"><span class="n">08</span>
+        <p class="who">You</p>
+        <h3 class="display text-3xl sm:text-4xl mt-2">Your report</h3>
+        <p class="mt-3 text-zinc-400">Video and summary on your dashboard within 48 hours. Missed a room? Tell us within 7 days and we redo it free.</p></li>
+    </ol>
+    <a href="dashboard.html#service/inspection" class="btn btn-taxi mt-14">Book an inspection</a>
   </div>
 </section>
 

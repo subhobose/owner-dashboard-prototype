@@ -23,7 +23,7 @@ class Loader extends ResourceLoader {
 async function page(hash = "", signedIn = false) {
   const vc = new VirtualConsole();
   const errors = [];
-  vc.on("jsdomError", (e) => { if (!/Not implemented|Could not load (link|img|video)/.test(e.message)) errors.push(e.message); });
+  vc.on("jsdomError", (e) => { if (!/Not implemented|Could not load (link|img|video|iframe)/.test(e.message)) errors.push(e.message); });
   const dom = await JSDOM.fromURL("http://127.0.0.1:8000/dashboard.html" + hash, {
     runScripts: "dangerously", resources: new Loader(), pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
@@ -81,11 +81,18 @@ ok(await p.until(() => text(p.d).includes("This is your 1st inspection")), "pric
 const pb = () => p.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
 ok(pb().includes("Introductory price, 1 of your first 5") && pb().includes("4 more") && pb().includes("From your 6th, this place costs ₹3,338"), "shows ₹1,499, 4 left, and ₹3,338 after: " + pb().slice(0, 300));
 ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes("Salt Lake rate"), "shows how ₹3,338 is worked out");
+ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code, said on camera"), "the 8 steps show on the booking page before paying");
+ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
 const bf = p.d.getElementById("book-form");
+ok(!!bf.querySelector("[name=proof]") && text(p.d).includes("Show the place is yours"), "booking asks for proof of ownership");
 bf.querySelector('[name=key_contact_name]').value = "Bikash";
 bf.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
 bf.querySelector('input[name=focus][value="Damp or seepage"]').checked = true;
 bf.querySelector('[name=notes]').value = "Bedroom 2 damp";
+bf.requestSubmit();
+await sleep(300);
+ok(!p.w.__rz && p.d.getElementById("toast").textContent.includes("proof of ownership"), "can't pay without proof or saying it comes later");
+bf.querySelector('[name=proof_later]').checked = true;
 bf.requestSubmit();
 ok(await p.until(() => p.w.__rz), "Razorpay checkout opens with an order");
 const o = p.w.__rz;
@@ -95,18 +102,25 @@ o.handler({ razorpay_order_id: o.order_id, razorpay_payment_id: "pay_ui1", razor
 ok(await p.until(() => text(p.d).includes("Booked and paid")), "after paying, owner sees Booked and paid");
 ok(text(p.d).includes("Paid · confirming time"), "status shows paid");
 const ref = o.notes.ref;
+const code = (await admin.from("bookings").select("visit_code").eq("ref", ref).single()).data.visit_code;
+ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("says this aloud on camera"), "paid booking shows the visit code " + code);
+ok(text(p.d).includes("Add proof that the place is yours") && !!p.d.getElementById("proof-form"), "booking page reminds the owner to add proof");
+ok(text(p.d).includes("We'll show your inspector") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
 
 // 4. Dismissed payment leaves an unpaid booking with a Pay button.
 p.w.location.hash = "#book/inspection";
 await p.until(() => p.d.getElementById("book-form"));
 p.w.__rz = null;
 const bf2 = p.d.getElementById("book-form");
-bf2.querySelector('[name=key_contact_name]').value = "Bikash";
-bf2.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
+bf2.querySelector('input[name=key_holder_kind][value="mamaBARI holds my spare key"]').checked = true;
+bf2.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+ok(!p.d.getElementById("spare-note").hidden && p.d.getElementById("kc-label").textContent.includes("optional"), "spare key: contact becomes optional");
+bf2.querySelector('[name=proof_later]').checked = true;
 bf2.requestSubmit();
 await p.until(() => p.w.__rz);
 p.w.__rz.modal.ondismiss();
 ok(await p.until(() => p.d.querySelector('[data-act="pay"]')), "closing checkout leaves the booking with a Pay button");
+ok(text(p.d).includes("Our spare key"), "the booking says we hold the spare key");
 
 // 4b. A second place, and the price once introductory visits are used up (intro set to 1 for this check).
 p.w.location.hash = "#place/new";
@@ -136,13 +150,31 @@ ok(pb().includes("Pay ₹1,575") && pb().includes("price is worked out again aft
 await admin.from("pricing_settings").update({ intro_visits: 5 }).eq("id", 1);
 
 // 5. Admin: promote, open admin page, publish a report with findings and a YouTube link.
+// The owner uploads proof (from Node; the browser upload is covered by the backend checks).
+const uid = sess.user.id;
+const firstPlace = (await admin.from("properties").select("id").eq("label", "Flat 2C, Green Park").single()).data.id;
+const docPath = `${uid}/${firstPlace}/tax.pdf`;
+await nodeClient.storage.from("ownership-docs").upload(docPath, new Blob([new Uint8Array(50)], { type: "application/pdf" }), { contentType: "application/pdf" });
+await nodeClient.rpc("attach_ownership_doc", { p_property: firstPlace, p_path: docPath });
 await admin.from("profiles").update({ is_admin: true }).eq("email", email);
 let a = await page("#admin", true);
 ok(await a.until(() => text(a.d).includes("To schedule") && text(a.d).includes(ref)), "admin page lists the paid booking under To schedule");
+ok(text(a.d).includes("proof to check") && text(a.d).includes("no inspector"), "admin list flags proof to check and no inspector");
+a.w.location.hash = "#admin/inspectors";
+ok(await a.until(() => text(a.d).includes("Add an inspector")), "admin opens the inspectors page");
+const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
+nf.querySelector("[name=name]").value = "R. Das";
+nf.querySelector("[name=police_verified_on]").value = "2026-11-02";
+nf.requestSubmit();
+ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === 1), "admin adds an inspector");
 ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for admins");
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
+ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Send it to Bikash"), "admin sees the visit code to send to the key holder");
+ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
+a.d.querySelector('[data-act="proof-ok"]').click();
+ok(await a.until(() => a.d.querySelector(".safe-grid .tag") && a.d.querySelector(".safe-grid .tag").textContent === "Checked"), "admin marks the proof of ownership checked");
 ok(text(a.d).includes("Owner paid₹1,499") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, introductory"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
 of.querySelector('[name=bathrooms]').value = "3";
@@ -151,9 +183,21 @@ of.requestSubmit();
 ok(await a.until(() => text(a.d).includes("After the on-site count") && text(a.d).includes("No difference")), "on-site count on an introductory visit: no difference");
 const sf = a.d.getElementById("sched-form");
 sf.querySelector('[name=status]').value = "visited";
-sf.querySelector('[name=inspector_name]').value = "R. Das";
+const isel = sf.querySelector('[name=inspector_id]');
+isel.value = [...isel.options].find((x) => x.textContent.includes("R. Das")).value;
+sf.querySelector('[name=status]').value = "scheduled";
+sf.querySelector('[name=visit_at]').value = "2027-01-10T10:30";
+sf.querySelector('[name=live_link]').value = "https://meet.google.com/abc-defg-hij";
 sf.requestSubmit();
-ok(await a.until(() => a.d.getElementById("sched-form") && a.d.querySelector('#sched-form [name=inspector_name]').value === "R. Das" && text(a.d).includes("Visited")), "admin saves inspector and marks visited");
+ok(await a.until(() => text(a.d).includes("Visit scheduled") && a.d.querySelector('#sched-form [name=visit_at]').value === "2027-01-10T10:30"), "admin assigns the inspector, the exact time and a live link");
+let sch = await page("#booking/" + ref, true);
+ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
+ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join live", "owner sees the time in IST and New York, and a Join live button: " + text(sch.d).slice(0, 400));
+ok(!text(sch.d).includes("Add proof that the place is yours"), "no proof reminder once it's checked");
+const sf2 = a.d.getElementById("sched-form");
+sf2.querySelector('[name=status]').value = "visited";
+sf2.requestSubmit();
+ok(await a.until(() => a.d.getElementById("sched-form") && text(a.d).includes("Visited")), "admin marks visited");
 const rf = a.d.getElementById("report-form");
 rf.querySelector('[name=headline]').value = "Mostly fine. One damp patch to watch.";
 a.d.querySelector('[data-act="add-finding"]').click();
@@ -174,6 +218,11 @@ own = await page("#booking/" + ref, true);
 ok(await own.until(() => text(own.d).includes("Mostly fine. One damp patch to watch.")), "owner sees the published report");
 ok(await own.until(() => own.d.querySelector("iframe") && own.d.querySelector("iframe").src === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), "YouTube link plays embedded");
 ok(own.d.querySelector(".report-text").innerHTML.includes("<br>"), "summary keeps line breaks");
+const rdf = own.d.getElementById("redo-form");
+ok(!!rdf, "owner can ask for a free redo on a new report");
+rdf.querySelector("[name=note]").value = "Second balcony not filmed";
+rdf.requestSubmit();
+ok(await own.until(() => text(own.d).includes("You asked for a free redo")), "redo asked for and shown");
 own.w.location.hash = "#home";
 ok(await own.until(() => text(own.d).includes("1 thing needs attention") && text(own.d).includes("Bedroom 2: damp patch")), "home shows the condition from the latest report");
 own.w.location.hash = "#account";

@@ -1,12 +1,14 @@
 // Creates a booking for the signed-in owner and a Razorpay order for it.
 // The price is worked out in the database (quote_place), never taken from the browser.
+// The visit code is made by the database when the booking is saved.
 // Body: { service_id, property_id, visit_date, time_slot, key_holder_kind, key_contact_name,
 //         key_contact_phone, focus[], notes, summary_language }  or  { retry_ref } to pay an unpaid booking.
 import { cors, db, json, razorpay, requestUser , serve } from "../_shared/common.ts";
 
 const SLOTS = ["9 am – 12 pm", "12 – 3 pm", "3 – 6 pm"];
 const LANGS = ["English", "Bengali", "Hindi"];
-const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office"];
+const SPARE_KEY = "mamaBARI holds my spare key";
+const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office", SPARE_KEY];
 const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -98,12 +100,15 @@ serve(async (req) => {
   }
   const slot = str(b.time_slot, 30);
   if (!SLOTS.includes(slot)) return json({ error: "Pick a time slot." }, 400);
+  const kind = KEY_KINDS.includes(str(b.key_holder_kind, 40)) ? str(b.key_holder_kind, 40) : null;
+  if (!kind) return json({ error: "Say who holds the key." }, 400);
   const contactName = str(b.key_contact_name, 80), contactPhone = str(b.key_contact_phone, 20);
-  if (!contactName || !/^[+0-9 ()-]{7,20}$/.test(contactPhone)) {
+  // With a spare key we hold, a contact at the place is optional; otherwise we need who opens the door.
+  const needContact = kind !== SPARE_KEY;
+  if ((needContact || contactName || contactPhone) && (!contactName || !/^[+0-9 ()-]{7,20}$/.test(contactPhone))) {
     return json({ error: "Add the key holder's name and phone number." }, 400);
   }
   const focus = Array.isArray(b.focus) ? (b.focus as unknown[]).filter((f): f is string => typeof f === "string" && FOCUS.includes(f)) : [];
-  const kind = KEY_KINDS.includes(str(b.key_holder_kind, 40)) ? str(b.key_holder_kind, 40) : null;
   const lang = LANGS.includes(str(b.summary_language, 20)) ? str(b.summary_language, 20) : "English";
 
   const quote = await db.rpc("quote_place", { p_property: place.id });
@@ -119,7 +124,7 @@ serve(async (req) => {
     booking = await db.insert("bookings", {
       ref, owner_id: user.id, property_id: place.id, service_id: service.id,
       visit_date: visitDate, time_slot: slot, key_holder_kind: kind,
-      key_contact_name: contactName, key_contact_phone: contactPhone,
+      key_contact_name: contactName || null, key_contact_phone: contactPhone || null,
       focus, notes: str(b.notes, 1000) || null, summary_language: lang,
       amount_paise: quote.amount_paise, visit_no: quote.visit_no,
       inspector_paise: quote.inspector_paise, price_detail: quote,
