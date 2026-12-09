@@ -121,7 +121,8 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 [hidden] { display: none !important; }
 .f-row.rate-row { grid-template-columns: 90px 1fr 120px auto auto; }
 #rate-add.rate-row { grid-template-columns: 90px 1fr 120px auto; }
-.summary details summary { cursor: pointer; color: var(--teal); margin-bottom: 6px; }
+.summary details { background: transparent; border: 0; border-radius: 0; padding: 0; color: inherit; }
+.summary details summary { cursor: pointer; color: var(--teal); margin-bottom: 6px; font-weight: 600; }
 @media (max-width: 560px) {
   .f-row.rate-row, #rate-add.rate-row { grid-template-columns: 1fr 1fr; }
   .f-row.rate-row input { grid-column: auto; grid-row: auto; }
