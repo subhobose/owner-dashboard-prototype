@@ -1,140 +1,468 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bari (working name) · See your Kolkata flat without flying home</title>
-  <meta name="description" content="Prototype: a video inspection of your Kolkata flat by a local inspector, for owners who live away.">
-  <meta name="robots" content="noindex">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=5">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f5c5a'/><path d='M7 16 16 8l9 8v9H7z' fill='%23fff'/><circle cx='16' cy='18.5' r='3.2' fill='%23f0a31a'/></svg>">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bari (working name) · Your Kolkata flat, seen from anywhere</title>
+<meta name="description" content="Prototype: video inspections of Kolkata flats for owners who live away.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230a0a0b'/><path d='M7 16 16 8l9 8v9H7z' fill='%23ffc20e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://images.unsplash.com">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = { theme: { extend: {
+    colors: { ink: '#0a0a0b', ink2: '#141416', line: '#26262a', taxi: '#ffc20e', muted: '#a1a1aa' },
+    fontFamily: { display: ['Anton', 'Impact', 'sans-serif'], sans: ['Inter', 'system-ui', 'sans-serif'] }
+  } } };
+</script>
+<style>
+  /* VOICE: cinematic, calm, sure of itself. IDEA: the trip from your phone abroad to the room in Kolkata.
+     PICTURE: one pinned journey, distance to your flat counting down. COLOUR: near-black, Kolkata taxi yellow, white.
+     TYPE: Anton uppercase display, Inter body. LAYOUT: full-height sections, statement / visual / list rhythm. */
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { background: #0a0a0b; color: #fff; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  .display { font-family: Anton, Impact, sans-serif; text-transform: uppercase; letter-spacing: -0.01em; line-height: .92; }
+  .label { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; font-weight: 600; color: #a1a1aa; font-variant-caps: all-small-caps; font-size: 13px; }
+  .label b { color: #ffc20e; font-weight: 700; }
+  .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .shade { background: linear-gradient(180deg, rgba(10,10,11,.55) 0%, rgba(10,10,11,.25) 40%, rgba(10,10,11,.92) 100%); }
+  .shade-side { background: linear-gradient(90deg, rgba(10,10,11,.94) 0%, rgba(10,10,11,.6) 45%, rgba(10,10,11,.15) 100%); }
+  .btn { display: inline-flex; align-items: center; gap: .5rem; padding: .85rem 1.3rem; border-radius: 999px; font-weight: 700; font-size: .95rem; transition: transform .2s, background .2s, color .2s; white-space: nowrap; }
+  .btn:active { transform: scale(.97); }
+  .btn-taxi { background: #ffc20e; color: #0a0a0b; } .btn-taxi:hover { background: #fff; }
+  .btn-line { border: 1.5px solid rgba(255,255,255,.5); color: #fff; } .btn-line:hover { border-color: #ffc20e; color: #ffc20e; }
+  :focus-visible { outline: 2px solid #ffc20e; outline-offset: 3px; }
+
+  /* Journey (pinned) */
+  #journey .layer { opacity: 0; }
+  #journey .layer.on { opacity: 1; }
+  #journey .step { position: absolute; inset: 0 auto auto 0; opacity: 0; transform: translateY(30px); }
+  #journey .step.on { opacity: 1; transform: none; }
+  .track { position: relative; height: 2px; background: rgba(255,255,255,.18); }
+  .track .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: #ffc20e; }
+  .track .node { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #0a0a0b; border: 2px solid rgba(255,255,255,.5); }
+  .track .node.hit { border-color: #ffc20e; background: #ffc20e; }
+  .track .dot { position: absolute; top: 50%; left: 0; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #ffc20e; box-shadow: 0 0 0 6px rgba(255,194,14,.2), 0 0 24px rgba(255,194,14,.7); }
+  .phone { width: min(250px, 58vw); aspect-ratio: 9/18.5; border-radius: 34px; border: 8px solid #1f1f22; background: #000; overflow: hidden; position: relative; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px #333; }
+  .phone video { position: absolute; inset: 0; width: 100%; height: 58%; object-fit: cover; }
+  .phone .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 46%; background: #111113; border-radius: 18px 18px 0 0; padding: 14px; font-size: 11px; }
+  .chip { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #222; color: #d4d4d8; }
+  /* Static fallback: reduced motion or no JS */
+  #journey.static { height: auto; }
+  #journey.static .layer { opacity: 1; }
+  #journey.static .layer:not(:first-child) { display: none; }
+  #journey.static .stage { position: relative; }
+  #journey.static .step { position: relative; opacity: 1; transform: none; margin-bottom: 2rem; }
+  #journey.static .hud { display: none; }
+
+  /* Offerings: hover-to-expand panels */
+  .panels { display: flex; gap: 10px; height: 74vh; min-height: 480px; }
+  .panel { position: relative; flex: 1; min-width: 0; border-radius: 22px; overflow: hidden; background: #141416; border: 1px solid #26262a; cursor: pointer; transition: flex .6s cubic-bezier(.2,.8,.2,1), border-color .3s; text-align: left; color: inherit; padding: 0; }
+  .panel.open { flex: 4.2; border-color: rgba(255,194,14,.6); }
+  .panel video { opacity: 0; transition: opacity .5s; }
+  .panel.open video { opacity: .55; }
+  .panel .grad { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,11,.2), rgba(10,10,11,.95)); }
+  .panel .vname { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%) rotate(180deg); writing-mode: vertical-rl; white-space: nowrap; transition: opacity .3s; }
+  .panel.open .vname { opacity: 0; }
+  .panel .body { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px; opacity: 0; transform: translateY(16px); transition: opacity .4s .15s, transform .4s .15s; }
+  .panel.open .body { opacity: 1; transform: none; }
+  @media (max-width: 899px) {
+    .panels { flex-direction: column; height: auto; min-height: 0; }
+    .panel { flex: none !important; }
+    .panel .vname { display: none; }
+    .panel .body { position: relative; opacity: 1; transform: none; padding: 20px; }
+    .panel .more { display: none; }
+    .panel.open .more { display: block; }
+    .panel.open { min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; }
+  }
+
+  .marquee { display: flex; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+  .marquee .row { display: flex; flex: none; gap: 3rem; padding-right: 3rem; animation: slide 38s linear infinite; }
+  .marquee.rev .row { animation-direction: reverse; }
+  @keyframes slide { to { transform: translateX(-100%); } }
+  details summary { list-style: none; cursor: pointer; } details summary::-webkit-details-marker { display: none; }
+  details[open] .plus { transform: rotate(45deg); }
+  .plus { transition: transform .25s; }
+  #bar { transform-origin: 0 50%; transform: scaleX(0); }
+  @media (prefers-reduced-motion: reduce) { .marquee .row { animation: none; } .panel, .panel .body { transition: none; } html { scroll-behavior: auto; } }
+</style>
 </head>
-<body>
-  <div class="demo-bar"><strong>Prototype.</strong> Placeholder brand, sample data, no real bookings or payments.</div>
+<body class="font-sans">
 
-  <header class="site-head">
-    <div class="wrap">
-      <a class="brand" href="./">
-        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f5c5a"/><path d="M7 16 16 8l9 8v9H7z" fill="#fff"/><circle cx="16" cy="18.5" r="3.2" fill="#f0a31a"/></svg>
-        Bari <small>working name</small>
-      </a>
-      <nav class="nav">
-        <a class="hide-sm" href="#how">How it works</a>
-        <a class="hide-sm" href="#price">Price</a>
-        <a class="hide-sm" href="#faq">FAQ</a>
-        <a class="btn btn-primary" href="dashboard.html">Owner login</a>
-      </nav>
+<!-- Prototype notice -->
+<div class="bg-taxi text-ink text-[12px] sm:text-[13px] font-semibold text-center px-4 py-1.5">Prototype · placeholder brand name, example content, no real bookings or payments</div>
+
+<!-- Sticky nav, CTA always visible -->
+<header class="sticky top-0 z-50 bg-ink/80 backdrop-blur border-b border-white/10">
+  <div id="bar" class="absolute left-0 right-0 bottom-0 h-[2px] bg-taxi"></div>
+  <nav class="max-w-[1240px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4" aria-label="Main">
+    <a href="#top" class="flex items-center gap-2">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#ffc20e"/><path d="M7 16 16 8l9 8v9H7z" fill="#0a0a0b"/></svg>
+      <span class="display text-2xl tracking-tight">Bari</span>
+      <span class="hidden sm:inline text-[10px] uppercase tracking-[.18em] text-muted border border-dashed border-white/30 rounded px-1.5 py-0.5">working name</span>
+    </a>
+    <div class="hidden md:flex items-center gap-7 text-sm text-zinc-300">
+      <a class="hover:text-taxi" href="#journey">How it works</a>
+      <a class="hover:text-taxi" href="#services">Services</a>
+      <a class="hover:text-taxi" href="#trust">Why us</a>
+      <a class="hover:text-taxi" href="#faq">FAQ</a>
+      <a class="hover:text-taxi" href="dashboard.html">Owner login</a>
     </div>
-  </header>
+    <a href="dashboard.html#service/inspection" class="btn btn-taxi !py-2.5 !px-4 text-sm">Book · ₹1,999</a>
+  </nav>
+</header>
 
-  <section class="hero">
-    <video autoplay muted loop playsinline preload="auto" aria-hidden="true" src="https://assets.mixkit.co/videos/3112/3112-360.mp4"></video>
-    <div class="wrap">
-      <span class="tag">For flat owners who live away from Kolkata</span>
-      <h1 style="margin-top:14px">See your Kolkata flat without flying home.</h1>
-      <p class="lead">A local inspector visits your flat, records every room on video and sends you a plain summary of what's fine and what needs fixing, usually within 48 hours.</p>
-      <div class="cta-row">
-        <a class="btn btn-accent" href="dashboard.html#service/inspection">Book an inspection video · ₹1,999</a>
-        <a class="btn btn-ghost" style="color:#fff;border-color:#fff" href="#sample">See a sample</a>
-      </div>
-      <div class="trust">
-        <span>Book from anywhere in the world</span>
-        <span>Video on WhatsApp and in your dashboard</span>
-        <span>No contract, pay per visit</span>
+<main id="top">
+
+<!-- 01 HERO -->
+<section class="relative min-h-[calc(100svh-100px)] flex items-end overflow-hidden" aria-labelledby="hero-h">
+  <img id="hero-img" class="media scale-110" src="https://images.unsplash.com/photo-1536421469767-80559bb6f5e1?auto=format&fit=crop&w=1800&q=70" alt="A Kolkata bridge lit up at night over the river" fetchpriority="high">
+  <div class="absolute inset-0 shade"></div>
+  <div class="relative w-full max-w-[1240px] mx-auto px-4 sm:px-6 pb-14 sm:pb-20 pt-32">
+    <p class="label mb-5"><b>01 / 07</b> &nbsp;·&nbsp; For flat owners who live away from Kolkata</p>
+    <h1 id="hero-h" class="display text-[15vw] sm:text-[11vw] lg:text-[9.2rem]">
+      <span class="block hero-line">Your flat in Kolkata.</span>
+      <span class="block hero-line text-taxi">Seen from anywhere.</span>
+    </h1>
+    <p class="mt-6 max-w-xl text-lg text-zinc-300 hero-line">A local inspector opens your flat, records every room on video and sends you a plain summary of what needs attention. You watch it on your phone, wherever you live.</p>
+    <div class="mt-8 flex flex-wrap items-center gap-3 hero-line">
+      <a href="dashboard.html#service/inspection" class="btn btn-taxi">Book an inspection · ₹1,999</a>
+      <a href="dashboard.html#inspection/INS-2026-09" class="btn btn-line">See a sample report</a>
+    </div>
+    <a href="#journey" class="mt-14 inline-flex items-center gap-3 label hover:text-white">
+      <span class="relative w-6 h-10 border-2 border-white/40 rounded-full"><span id="wheel" class="absolute left-1/2 top-2 w-1 h-2 -ml-0.5 rounded bg-taxi"></span></span>
+      Scroll to begin
+    </a>
+  </div>
+</section>
+
+<!-- 02 THE OUTCOME (pinned, scroll-linked journey) -->
+<section id="journey" class="relative h-[100svh] overflow-hidden bg-ink" aria-labelledby="journey-h">
+  <!-- background layers, one per step -->
+  <div class="absolute inset-0">
+    <div class="layer on absolute inset-0"><video class="media" muted loop playsinline preload="metadata" src="https://assets.mixkit.co/videos/4087/4087-360.mp4"></video></div>
+    <div class="layer absolute inset-0"><video class="media" muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/12878/12878-360.mp4"></video></div>
+    <div class="layer absolute inset-0"><video class="media" muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/4029/4029-360.mp4"></video></div>
+    <div class="layer absolute inset-0 bg-ink2 flex items-center justify-end pr-[6vw] max-md:justify-center max-md:pr-0 max-md:items-start max-md:pt-[16vh]">
+      <div class="phone" aria-hidden="true">
+        <video muted loop playsinline preload="none" src="https://assets.mixkit.co/videos/3112/3112-360.mp4"></video>
+        <div class="sheet">
+          <div class="font-bold text-white text-[13px] mb-1">Flat 4B · inspection done</div>
+          <div class="chip"><span>🟡</span>Damp patch, bedroom 2</div>
+          <div class="chip"><span>🔴</span>Cracked pane, kitchen</div>
+          <div class="chip"><span>✅</span>Plumbing, locks, meter fine</div>
+        </div>
       </div>
     </div>
-  </section>
+  </div>
+  <div class="absolute inset-0 shade-side pointer-events-none"></div>
 
-  <section class="block" id="how">
-    <div class="wrap">
-      <div class="eyebrow">How it works</div>
-      <h2>Three steps, all from your phone</h2>
-      <p class="muted" style="max-width:56ch">Built for owners in the US, UK, Gulf or another Indian city whose flat sits locked while they're away.</p>
-      <div class="grid grid-3" style="margin-top:28px">
-        <div class="card"><div class="step-num">1</div><h3>Book a visit</h3><p class="muted">Pick a day, tell us who holds the key (caretaker, neighbour or relative) and what worries you most.</p></div>
-        <div class="card"><div class="step-num">2</div><h3>We go and record</h3><p class="muted">A trained local inspector walks through every room on video, runs the taps, checks the walls, locks and meter.</p></div>
-        <div class="card"><div class="step-num">3</div><h3>You watch and decide</h3><p class="muted">The video and a one-page summary land in your dashboard and on WhatsApp. You decide what, if anything, needs doing.</p></div>
+  <div class="stage relative h-full max-w-[1240px] mx-auto px-4 sm:px-6 flex flex-col justify-between py-10 sm:py-14">
+    <div>
+      <p class="label"><b>02 / 07</b> &nbsp;·&nbsp; How it works</p>
+      <h2 id="journey-h" class="display text-6xl sm:text-8xl lg:text-[8.5rem] mt-3">The outcome.</h2>
+    </div>
+
+    <div class="relative min-h-[220px] sm:min-h-[260px] max-w-xl" id="steps">
+      <article class="step on">
+        <p class="display text-taxi text-2xl">01 — Book</p>
+        <h3 class="display text-4xl sm:text-6xl mt-2">Book from anywhere.</h3>
+        <p class="mt-4 text-zinc-300 text-lg max-w-md">Pick a day from New Jersey, London or Dubai. Tell us who holds the key and what worries you.</p>
+      </article>
+      <article class="step">
+        <p class="display text-taxi text-2xl">02 — Arrive</p>
+        <h3 class="display text-4xl sm:text-6xl mt-2">We collect the key.</h3>
+        <p class="mt-4 text-zinc-300 text-lg max-w-md">Your caretaker, neighbour or relative hands it to a named inspector you've already seen.</p>
+      </article>
+      <article class="step">
+        <p class="display text-taxi text-2xl">03 — Record</p>
+        <h3 class="display text-4xl sm:text-6xl mt-2">Every room, on camera.</h3>
+        <p class="mt-4 text-zinc-300 text-lg max-w-md">Walls checked for damp, taps run, meter read, locks tried. One steady walkthrough, nothing skipped.</p>
+      </article>
+      <article class="step">
+        <p class="display text-taxi text-2xl">04 — Watch</p>
+        <h3 class="display text-4xl sm:text-6xl mt-2">On your phone in 48 hours.</h3>
+        <p class="mt-4 text-zinc-300 text-lg max-w-md">The video and a one-page summary of what's fine, what to watch and what to fix.</p>
+      </article>
+    </div>
+
+    <div class="hud">
+      <div class="flex items-end justify-between gap-6 mb-4">
+        <div>
+          <p class="label">Distance to your flat</p>
+          <p class="display text-4xl sm:text-6xl tabular-nums"><span id="km">12,874</span><span class="text-taxi text-2xl sm:text-3xl"> km</span></p>
+        </div>
+        <p class="label text-right">Step <b id="stepno">01</b> / 04</p>
+      </div>
+      <div class="track" aria-hidden="true">
+        <div class="fill" id="fill"></div>
+        <span class="node hit" style="left:0%"></span><span class="node" style="left:33.33%"></span><span class="node" style="left:66.66%"></span><span class="node" style="left:100%"></span>
+        <span class="dot" id="dot"></span>
+      </div>
+      <div class="flex justify-between mt-3 text-[11px] uppercase tracking-[.18em] text-muted"><span>You, abroad</span><span>Key</span><span>Camera</span><span>Your phone</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 PROOF STATS -->
+<section class="min-h-[80svh] flex items-center border-t border-white/10" aria-labelledby="stats-h">
+  <div class="w-full max-w-[1240px] mx-auto px-4 sm:px-6 py-24">
+    <p class="label"><b>03 / 07</b> &nbsp;·&nbsp; Launch targets, not yet measured</p>
+    <h2 id="stats-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3 max-w-4xl">Numbers we hold ourselves to.</h2>
+    <div class="grid sm:grid-cols-3 gap-10 sm:gap-6 mt-16">
+      <div class="reveal border-t-2 border-taxi pt-6">
+        <p class="display text-7xl sm:text-8xl tabular-nums"><span class="count" data-to="48">48</span><span class="text-taxi text-4xl">h</span></p>
+        <p class="mt-3 text-zinc-300 max-w-xs">From the visit to the video in your hands.</p>
+      </div>
+      <div class="reveal border-t-2 border-taxi pt-6">
+        <p class="display text-7xl sm:text-8xl tabular-nums"><span class="count" data-to="100">100</span><span class="text-taxi text-4xl">%</span></p>
+        <p class="mt-3 text-zinc-300 max-w-xs">Of rooms, balconies and the meter on camera, every visit.</p>
+      </div>
+      <div class="reveal border-t-2 border-taxi pt-6">
+        <p class="display text-7xl sm:text-8xl tabular-nums"><span class="text-taxi text-4xl align-top">₹</span><span class="count" data-to="1999">1,999</span></p>
+        <p class="mt-3 text-zinc-300 max-w-xs">One price per visit, any flat size. No contract.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="block alt" id="sample">
-    <div class="wrap split">
+<!-- 04 OFFERINGS -->
+<section id="services" class="border-t border-white/10" aria-labelledby="svc-h">
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-24">
+    <div class="flex flex-wrap items-end justify-between gap-6 mb-10">
       <div>
-        <div class="eyebrow">What you get</div>
-        <h2>A calm, steady walkthrough, not a shaky phone call</h2>
-        <ul class="check-list">
-          <li>10–15 minute video of every room, balcony and the stairwell</li>
-          <li>Close-ups of damp, seepage and cracks on walls and ceilings</li>
-          <li>Taps, flush and drains run and checked for leaks</li>
-          <li>Electricity meter and MCB photographed, with the reading</li>
-          <li>Doors, locks, windows and grilles checked</li>
-          <li>One-page summary in English, Bengali or Hindi</li>
-        </ul>
-        <a class="btn btn-primary" href="dashboard.html#inspection/INS-2026-09">Open a sample report</a>
+        <p class="label"><b>04 / 07</b> &nbsp;·&nbsp; Services</p>
+        <h2 id="svc-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">One flat. Six ways to care for it.</h2>
       </div>
-      <div class="video-frame">
-        <video autoplay muted loop playsinline preload="metadata" src="https://assets.mixkit.co/videos/4029/4029-360.mp4" aria-label="Sample walkthrough video"></video>
-        <span class="badge">Sample walkthrough</span>
-      </div>
+      <p class="text-zinc-400 max-w-sm">Inspections are live first. The rest open one by one, all bookable from the same owner dashboard.</p>
     </div>
-  </section>
+    <div class="panels" id="panels"></div>
+  </div>
+</section>
 
-  <section class="block" id="price">
-    <div class="wrap">
-      <div style="text-align:center;margin-bottom:28px">
-        <div class="eyebrow">Price</div>
-        <h2>One flat price. No subscription.</h2>
-      </div>
-      <div class="card price-card">
-        <span class="tag teal">Inspection video</span>
-        <div class="price">₹1,999</div>
-        <p class="muted small">per visit, any flat size within Kolkata</p>
-        <ul class="check-list" style="text-align:left">
-          <li>Full walkthrough video</li>
-          <li>Written summary with photos</li>
-          <li>Delivered within 48 hours of the visit</li>
-        </ul>
-        <a class="btn btn-primary btn-block" href="dashboard.html#service/inspection">Book an inspection</a>
-      </div>
+<!-- 05 TRUST -->
+<section id="trust" class="relative border-t border-white/10 overflow-hidden" aria-labelledby="trust-h">
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-24 grid lg:grid-cols-[1fr_1.1fr] gap-14">
+    <div class="lg:sticky lg:top-28 self-start">
+      <p class="label"><b>05 / 07</b> &nbsp;·&nbsp; Why owners can relax</p>
+      <h2 id="trust-h" class="display text-5xl sm:text-7xl lg:text-8xl mt-3">Eyes on your flat at every step.</h2>
+      <a href="dashboard.html#service/inspection" class="btn btn-taxi mt-8">Book an inspection</a>
     </div>
-  </section>
-
-  <section class="block alt">
-    <div class="wrap">
-      <div class="eyebrow">Coming soon</div>
-      <h2>Everything else your flat needs, later</h2>
-      <p class="muted" style="max-width:56ch">We're starting with inspections. These are next, and you'll be able to add them from the same dashboard.</p>
-      <div class="grid grid-3" style="margin-top:24px">
-        <div class="soon-tile"><div class="ico">🔑</div><div><b>Find a tenant</b><p class="muted small">Listing, viewings, checks and the agreement.</p></div></div>
-        <div class="soon-tile"><div class="ico">💸</div><div><b>Rent collection</b><p class="muted small">Reminders, follow-ups and monthly statements.</p></div></div>
-        <div class="soon-tile"><div class="ico">🔧</div><div><b>Repairs and plumbing</b><p class="muted small">Quotes for your approval, supervised work.</p></div></div>
-        <div class="soon-tile"><div class="ico">🧽</div><div><b>Deep cleaning</b><p class="muted small">Before a visit or a new tenant.</p></div></div>
-        <div class="soon-tile"><div class="ico">🪚</div><div><b>Odd jobs and fittings</b><p class="muted small">Locks, shelves, doors that stick.</p></div></div>
-        <div class="soon-tile"><div class="ico">📦</div><div><b>Move-in / move-out check</b><p class="muted small">A dated condition video at handover.</p></div></div>
+    <div class="divide-y divide-white/10 border-y border-white/10">
+      <div class="reveal py-8 grid grid-cols-[3.5rem_1fr] gap-4">
+        <span class="display text-taxi text-3xl">01</span>
+        <div><h3 class="display text-3xl sm:text-4xl">See what we see.</h3><p class="mt-2 text-zinc-400">One uncut, dated walkthrough. No edited highlights, no “all fine” without proof.</p></div>
+      </div>
+      <div class="reveal py-8 grid grid-cols-[3.5rem_1fr] gap-4">
+        <span class="display text-taxi text-3xl">02</span>
+        <div><h3 class="display text-3xl sm:text-4xl">People on the ground.</h3><p class="mt-2 text-zinc-400">Local inspectors across Salt Lake, New Town and South Kolkata, who sort out the key with your caretaker or family.</p></div>
+      </div>
+      <div class="reveal py-8 grid grid-cols-[3.5rem_1fr] gap-4">
+        <span class="display text-taxi text-3xl">03</span>
+        <div><h3 class="display text-3xl sm:text-4xl">One clear price.</h3><p class="mt-2 text-zinc-400">₹1,999 a visit. No subscription. Any repair is quoted and waits for your yes.</p></div>
+      </div>
+      <div class="reveal py-8 grid grid-cols-[3.5rem_1fr] gap-4">
+        <span class="display text-taxi text-3xl">04</span>
+        <div><h3 class="display text-3xl sm:text-4xl">Fast, in your time zone.</h3><p class="mt-2 text-zinc-400">Video within 48 hours, with WhatsApp updates timed for wherever you wake up.</p></div>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="block" id="faq">
-    <div class="wrap" style="max-width:780px">
-      <div class="eyebrow">Questions</div>
-      <h2>Owners usually ask</h2>
-      <details><summary>How does the inspector get in?</summary><p>You tell us who holds the key: the building caretaker, a neighbour, a relative or the society office. We coordinate the time with them and share the inspector's name and photo with you beforehand.</p></details>
-      <details><summary>Will you fix things you find?</summary><p>Not yet. For now we record and report. Repairs, cleaning and tenant services are coming soon, and every job will need your approval first.</p></details>
-      <details><summary>How do I receive the video?</summary><p>In your owner dashboard and as a WhatsApp link, so you can watch it from anywhere.</p></details>
-      <details><summary>Which areas do you cover?</summary><p>Kolkata to start: Salt Lake, New Town, South Kolkata and nearby areas. More areas will follow.</p></details>
-    </div>
-  </section>
+<!-- 06 CLOSING LINE -->
+<section class="relative min-h-[90svh] flex items-center overflow-hidden" aria-labelledby="close-h">
+  <img id="close-img" class="media scale-125" src="https://images.unsplash.com/photo-1647102208648-5f3175091dda?auto=format&fit=crop&w=1800&q=70" alt="A yellow Kolkata taxi on the street" loading="lazy">
+  <div class="absolute inset-0 bg-ink/70"></div>
+  <div class="relative max-w-[1240px] mx-auto px-4 sm:px-6 py-24">
+    <p class="label"><b>06 / 07</b></p>
+    <h2 id="close-h" class="display text-[13vw] sm:text-[10vw] lg:text-[9rem] mt-3">
+      <span class="block reveal">Home care that shows up</span>
+      <span class="block reveal text-taxi">when you can't.</span>
+    </h2>
+  </div>
+</section>
 
-  <footer class="site-foot">
-    <div class="wrap">
-      <p>“Bari” is a placeholder name for this prototype. All names, addresses, inspections and prices shown in the dashboard are sample data.</p>
-      <p>Preview videos from <a href="https://mixkit.co/" rel="noopener">Mixkit</a>, used under the Mixkit Stock Video Free License. They stand in for real inspection footage.</p>
+<!-- 07 SOCIAL PROOF, FAQ, CTA -->
+<section class="border-t border-white/10" aria-labelledby="proof-h">
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 pt-24">
+    <p class="label"><b>07 / 07</b> &nbsp;·&nbsp; Owners</p>
+    <h2 id="proof-h" class="display text-5xl sm:text-7xl mt-3 max-w-4xl">What we want every owner to say.</h2>
+    <p class="mt-4 text-zinc-400 max-w-xl">We haven't launched, so these are the reactions we're building for, not real reviews. Real owner quotes replace them after the first visits.</p>
+    <div class="grid md:grid-cols-3 gap-5 mt-12">
+      <figure class="reveal bg-ink2 border border-white/10 rounded-3xl p-7">
+        <span class="text-[10px] uppercase tracking-[.18em] text-taxi border border-taxi/40 rounded-full px-2 py-1">Example quote</span>
+        <blockquote class="mt-5 text-xl leading-snug">“I saw the damp patch three weeks before the monsoon got to it. That one video saved me a ceiling.”</blockquote>
+        <figcaption class="mt-5 text-sm text-muted">The owner we're building for · lives in New Jersey</figcaption>
+      </figure>
+      <figure class="reveal bg-ink2 border border-white/10 rounded-3xl p-7">
+        <span class="text-[10px] uppercase tracking-[.18em] text-taxi border border-taxi/40 rounded-full px-2 py-1">Example quote</span>
+        <blockquote class="mt-5 text-xl leading-snug">“No more asking my cousin to go and check. I book, I watch, I decide.”</blockquote>
+        <figcaption class="mt-5 text-sm text-muted">The owner we're building for · lives in London</figcaption>
+      </figure>
+      <figure class="reveal bg-ink2 border border-white/10 rounded-3xl p-7">
+        <span class="text-[10px] uppercase tracking-[.18em] text-taxi border border-taxi/40 rounded-full px-2 py-1">Example quote</span>
+        <blockquote class="mt-5 text-xl leading-snug">“My parents' flat sits empty most of the year. Now I actually know how it is.”</blockquote>
+        <figcaption class="mt-5 text-sm text-muted">The owner we're building for · lives in Dubai</figcaption>
+      </figure>
     </div>
-  </footer>
+  </div>
+
+  <div class="mt-20 border-y border-white/10 py-6 space-y-4">
+    <p class="label text-center">Starting across Kolkata</p>
+    <div class="marquee display text-4xl sm:text-6xl text-white/90"><div class="row"><span>Salt Lake</span><span class="text-taxi">●</span><span>New Town</span><span class="text-taxi">●</span><span>Ballygunge</span><span class="text-taxi">●</span><span>Alipore</span><span class="text-taxi">●</span><span>Tollygunge</span><span class="text-taxi">●</span><span>Behala</span><span class="text-taxi">●</span><span>Jadavpur</span><span class="text-taxi">●</span><span>Dum Dum</span><span class="text-taxi">●</span></div><div class="row" aria-hidden="true"><span>Salt Lake</span><span class="text-taxi">●</span><span>New Town</span><span class="text-taxi">●</span><span>Ballygunge</span><span class="text-taxi">●</span><span>Alipore</span><span class="text-taxi">●</span><span>Tollygunge</span><span class="text-taxi">●</span><span>Behala</span><span class="text-taxi">●</span><span>Jadavpur</span><span class="text-taxi">●</span><span>Dum Dum</span><span class="text-taxi">●</span></div></div>
+    <p class="label text-center pt-2">Built for owners in</p>
+    <div class="marquee rev display text-3xl sm:text-4xl text-white/50"><div class="row"><span>New Jersey</span><span>London</span><span>Dubai</span><span>Singapore</span><span>Toronto</span><span>Sydney</span><span>Bengaluru</span><span>Mumbai</span></div><div class="row" aria-hidden="true"><span>New Jersey</span><span>London</span><span>Dubai</span><span>Singapore</span><span>Toronto</span><span>Sydney</span><span>Bengaluru</span><span>Mumbai</span></div></div>
+  </div>
+
+  <div id="faq" class="max-w-[900px] mx-auto px-4 sm:px-6 py-24">
+    <h2 class="display text-5xl sm:text-6xl">Questions owners ask.</h2>
+    <div class="mt-10 divide-y divide-white/10 border-y border-white/10">
+      <details class="py-6 group"><summary class="flex justify-between gap-6 text-lg font-semibold">How does the inspector get in?<span class="plus text-taxi text-2xl leading-none">+</span></summary><p class="mt-3 text-zinc-400">You tell us who holds the key: the building caretaker, a neighbour, a relative or the society office. We fix the time with them and send you the inspector's name and photo the day before.</p></details>
+      <details class="py-6"><summary class="flex justify-between gap-6 text-lg font-semibold">What exactly is in the video?<span class="plus text-taxi text-2xl leading-none">+</span></summary><p class="mt-3 text-zinc-400">A 10 to 15 minute walkthrough of every room, the balcony and the stairwell, with close-ups of damp, cracks, taps, the meter and the locks. A one-page summary in English, Bengali or Hindi comes with it.</p></details>
+      <details class="py-6"><summary class="flex justify-between gap-6 text-lg font-semibold">Will you fix what you find?<span class="plus text-taxi text-2xl leading-none">+</span></summary><p class="mt-3 text-zinc-400">Not yet. For now we record and report. Repairs, cleaning and tenant services are coming, and every job will wait for your approval first.</p></details>
+      <details class="py-6"><summary class="flex justify-between gap-6 text-lg font-semibold">Which areas do you cover?<span class="plus text-taxi text-2xl leading-none">+</span></summary><p class="mt-3 text-zinc-400">Kolkata first: Salt Lake, New Town and South Kolkata, with nearby areas on request.</p></details>
+      <details class="py-6"><summary class="flex justify-between gap-6 text-lg font-semibold">How do I pay?<span class="plus text-taxi text-2xl leading-none">+</span></summary><p class="mt-3 text-zinc-400">Online when you book, in rupees. This prototype takes no payments.</p></details>
+    </div>
+  </div>
+
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 pb-24">
+    <div class="rounded-[32px] bg-taxi text-ink p-8 sm:p-14 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+      <h2 class="display text-5xl sm:text-7xl lg:text-8xl">See your flat this week.</h2>
+      <div class="flex flex-wrap gap-3">
+        <a href="dashboard.html#service/inspection" class="btn bg-ink text-white hover:bg-white hover:text-ink">Book · ₹1,999</a>
+        <a href="dashboard.html" class="btn border-2 border-ink hover:bg-ink hover:text-white">Open owner dashboard</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="border-t border-white/10 text-sm text-muted">
+  <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-2">
+    <p>“Bari” is a placeholder name. Quotes, stats and the dashboard's owner and flat are examples for this prototype. <a class="underline hover:text-taxi" href="classic.html">Earlier landing page</a></p>
+    <p>Photos: Ravi Singh and Akash Dey on <a class="underline hover:text-taxi" href="https://unsplash.com/" rel="noopener">Unsplash</a>. Videos: <a class="underline hover:text-taxi" href="https://mixkit.co/" rel="noopener">Mixkit</a>, free licence, standing in for real inspection footage.</p>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+{
+  const MIX = (id) => `https://assets.mixkit.co/videos/${id}/${id}-360.mp4`;
+  const SERVICES = [
+    { n: '01', name: 'Inspection video', line: 'Every room on camera, with a one-page summary in 48 hours.', more: 'Damp, taps, meter, locks, windows. ₹1,999 a visit.', live: true, v: 4029 },
+    { n: '02', name: 'Find a tenant', line: 'Listing, viewings, checks and the rent agreement, handled locally.', more: 'Police verification help included.', v: 13126 },
+    { n: '03', name: 'Rent collection', line: 'Reminders, follow-ups and a monthly statement for tax time.', more: 'Late rent chased politely and on record.', v: 5717 },
+    { n: '04', name: 'Repairs', line: 'Plumbing, electrical and carpentry by vetted local workers.', more: 'Quotes first. Nothing starts without your yes.', v: 47071 },
+    { n: '05', name: 'Deep cleaning', line: 'A proper clean before a visit, a tenant, or after months of dust.', more: 'Finished-flat video sent to you.', v: 21380 },
+    { n: '06', name: 'Handover check', line: 'A dated condition video whenever a tenant moves in or out.', more: 'Makes deposit conversations simple and fair.', v: 37049 },
+  ];
+  const wrap = document.getElementById('panels');
+  wrap.innerHTML = SERVICES.map((s, i) => `
+    <button class="panel${i === 0 ? ' open' : ''}" aria-expanded="${i === 0}" data-i="${i}">
+      <video class="media" muted loop playsinline preload="none" data-src="${MIX(s.v)}"></video>
+      <span class="grad"></span>
+      <span class="display absolute top-6 left-6 text-taxi text-xl">${s.n}</span>
+      <span class="vname display text-3xl text-white/90">${s.name}</span>
+      <span class="body block">
+        <span class="inline-block text-[10px] uppercase tracking-[.18em] rounded-full px-2 py-1 mb-3 ${s.live ? 'bg-taxi text-ink' : 'border border-white/30 text-zinc-300'}">${s.live ? 'Available now' : 'Coming soon'}</span>
+        <span class="block display text-4xl sm:text-5xl">${s.name}</span>
+        <span class="block mt-2 text-zinc-300 max-w-md">${s.line}</span>
+        <span class="more block mt-2 text-sm text-zinc-400">${s.more}</span>
+        ${s.live ? `<a href="dashboard.html#service/inspection" class="more btn btn-taxi mt-4 !py-2.5 text-sm">See it and book</a>` : `<a href="dashboard.html#service/${['','tenant','rent','repairs','cleaning','handover'][i]}" class="more inline-block mt-4 text-sm text-taxi underline">Preview in the dashboard</a>`}
+      </span>
+    </button>`).join('');
+  const panels = [...wrap.querySelectorAll('.panel')];
+  const hoverable = matchMedia('(hover: hover) and (min-width: 900px)');
+  function openPanel(p) {
+    panels.forEach((q) => {
+      const on = q === p; q.classList.toggle('open', on); q.setAttribute('aria-expanded', on);
+      const v = q.querySelector('video');
+      if (on) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } else v.pause();
+    });
+  }
+  panels.forEach((p) => {
+    p.addEventListener('mouseenter', () => { if (hoverable.matches) openPanel(p); });
+    p.addEventListener('click', (e) => { if (e.target.closest('a')) return; openPanel(p); });
+    p.addEventListener('focus', () => { if (hoverable.matches) openPanel(p); });
+  });
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const journey = document.getElementById('journey');
+  if (!window.gsap || !window.ScrollTrigger || reduce) {
+    journey.classList.add('static');
+    document.querySelectorAll('.count').forEach((c) => c.textContent = (+c.dataset.to).toLocaleString('en-IN'));
+  } else {
+    gsap.registerPlugin(ScrollTrigger);
+
+    // Page progress bar in the nav
+    gsap.to('#bar', { scaleX: 1, ease: 'none', scrollTrigger: { start: 0, end: 'max', scrub: true } });
+
+    // Hero entrance and parallax
+    gsap.from('.hero-line', { y: 40, opacity: 0, duration: 1, stagger: .12, ease: 'power3.out' });
+    gsap.to('#hero-img', { yPercent: 12, ease: 'none', scrollTrigger: { trigger: '#hero-img', start: 'top top', end: 'bottom top', scrub: true } });
+    gsap.to('#wheel', { y: 10, opacity: 0, repeat: -1, duration: 1.4, ease: 'power1.in' });
+
+    // The journey: pinned, scrubbed by scroll
+    const layers = [...journey.querySelectorAll('.layer')];
+    const steps = [...journey.querySelectorAll('.step')];
+    const nodes = [...journey.querySelectorAll('.node')];
+    const km = document.getElementById('km'), stepno = document.getElementById('stepno');
+    const DIST = 12874;
+    let current = 0;
+    function show(i) {
+      if (i === current) return;
+      current = i;
+      layers.forEach((l, j) => {
+        const on = j === i; const v = l.querySelector('video');
+        gsap.to(l, { opacity: on ? 1 : 0, duration: .6, overwrite: true });
+        if (v) { if (on) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause(); }
+      });
+      steps.forEach((s, j) => gsap.to(s, { opacity: j === i ? 1 : 0, y: j === i ? 0 : (j < i ? -30 : 30), duration: .5, overwrite: true }));
+      nodes.forEach((n, j) => n.classList.toggle('hit', j <= i));
+      stepno.textContent = String(i + 1).padStart(2, '0');
+    }
+    layers.forEach((l) => l.classList.remove('on')); gsap.set(layers[0], { opacity: 1 });
+    steps.forEach((s, j) => { s.classList.remove('on'); gsap.set(s, { opacity: j ? 0 : 1, y: j ? 30 : 0 }); });
+
+    const mm = gsap.matchMedia();
+    mm.add({ small: '(max-width: 767px)', big: '(min-width: 768px)' }, (ctx) => {
+      ScrollTrigger.create({
+        trigger: journey, start: 'top top', pin: true, anticipatePin: 1,
+        end: () => '+=' + Math.round(innerHeight * (ctx.conditions.small ? 2.2 : 3)),
+        scrub: .5,
+        onEnter: () => layers[current].querySelector('video')?.play().catch(() => {}),
+        onLeave: () => journey.querySelectorAll('video').forEach((v) => v.pause()),
+        onEnterBack: () => layers[current].querySelector('video')?.play().catch(() => {}),
+        onLeaveBack: () => journey.querySelectorAll('video').forEach((v) => v.pause()),
+        onUpdate: (self) => {
+          const p = self.progress;
+          document.getElementById('dot').style.left = (p * 100) + '%';
+          document.getElementById('fill').style.width = (p * 100) + '%';
+          km.textContent = Math.round(DIST * (1 - Math.min(1, p / .7))).toLocaleString('en-IN');
+          show(Math.min(3, Math.floor(p * 4 + .0001)));
+        }
+      });
+    });
+
+    // Count-up stats on entry
+    document.querySelectorAll('.count').forEach((c) => {
+      const to = +c.dataset.to, o = { v: 0 };
+      c.textContent = '0';
+      ScrollTrigger.create({ trigger: c, start: 'top 85%', once: true,
+        onEnter: () => gsap.to(o, { v: to, duration: 1.6, ease: 'power2.out', onUpdate: () => c.textContent = Math.round(o.v).toLocaleString('en-IN') }) });
+    });
+
+    // Reveal on entry
+    gsap.utils.toArray('.reveal').forEach((el) => gsap.from(el, { y: 40, opacity: 0, duration: .9, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 88%' } }));
+
+    // Closing image parallax
+    gsap.to('#close-img', { yPercent: -10, ease: 'none', scrollTrigger: { trigger: '#close-img', start: 'top bottom', end: 'bottom top', scrub: true } });
+  }
+}
+</script>
 </body>
 </html>
