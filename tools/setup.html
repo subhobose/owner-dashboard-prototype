@@ -5,32 +5,31 @@
 <style>body{font:15px system-ui,sans-serif;margin:24px;max-width:900px}button{font:inherit;padding:8px 12px;margin:4px 8px 4px 0}textarea{width:100%;height:220px;font:12px monospace}h2{margin-top:28px}</style>
 </head><body>
 <h1>Setup helper</h1>
-<p>Opens the project's SQL files in the Supabase SQL editor and shows the function files for copying. Nothing here runs on its own.</p>
-<label>Project ref <input id="ref" value="zjbavdmdwqxlfwsfzryu" size="24"></label>
+<p>Shows the project's SQL and function files for copying into Supabase. Nothing here runs on its own.</p>
 <h2>SQL</h2>
-<button data-sql="../supabase/migrations/20261209160000_init.sql">Open 1: init.sql in SQL editor</button>
-<button data-sql="../supabase/migrations/20261214130000_lowest_price.sql">Open 2: lowest_price.sql in SQL editor</button>
+<div id="sqls"></div>
 <h2>Functions</h2>
 <div id="fns"></div>
 <script>
-document.querySelectorAll("[data-sql]").forEach(b => b.onclick = async () => {
-  const sql = await (await fetch(b.dataset.sql, { cache: "no-store" })).text();
-  const ref = document.getElementById("ref").value.trim();
-  location.href = "https://supabase.com/dashboard/project/" + encodeURIComponent(ref) + "/sql/new?content=" + encodeURIComponent(sql);
-});
-const fns = ["create-order", "verify-payment", "razorpay-webhook"];
+const files = [
+  ["sqls", "1 init.sql", "../supabase/migrations/20261209160000_init.sql"],
+  ["sqls", "2 lowest_price.sql", "../supabase/migrations/20261214130000_lowest_price.sql"],
+  ["fns", "create-order", "../supabase/paste-into-dashboard/create-order.ts"],
+  ["fns", "verify-payment", "../supabase/paste-into-dashboard/verify-payment.ts"],
+  ["fns", "razorpay-webhook", "../supabase/paste-into-dashboard/razorpay-webhook.ts"],
+];
 (async () => {
-  for (const f of fns) {
-    const t = await (await fetch("../supabase/paste-into-dashboard/" + f + ".ts", { cache: "no-store" })).text();
+  for (const [box, f, path] of files) {
+    const t = await (await fetch(path, { cache: "no-store" })).text();
     const d = document.createElement("div");
-    d.innerHTML = `<h3>${f}</h3><button>Copy ${f}</button><textarea id="t-${f}" spellcheck="false"></textarea>`;
+    d.innerHTML = `<h3>${f}</h3><button>Copy ${f}</button> <span class="small">${t.length} characters</span><textarea spellcheck="false"></textarea>`;
     d.querySelector("textarea").value = t;
     d.querySelector("button").onclick = async () => {
       const ta = d.querySelector("textarea"); ta.focus(); ta.select();
       try { await navigator.clipboard.writeText(t); d.querySelector("button").textContent = "Copied " + f; }
       catch (e) { document.execCommand("copy"); d.querySelector("button").textContent = "Copied " + f + " (fallback)"; }
     };
-    document.getElementById("fns").appendChild(d);
+    document.getElementById(box).appendChild(d);
   }
 })();
 </script>
