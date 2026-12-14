@@ -1,0 +1,500 @@
+// The inspector's phone page. No app to install and no sign-in: the office sends each inspector a
+// private link (inspect.html#k=...). The page lists their visits, shows the code to say at the door,
+// records the walkthrough in one take with the phone's location and time, keeps the video on the
+// phone while it uploads, and resumes the upload after a dropped connection or a closed tab.
+// inspect.html#demo shows the same page with a sample visit and uploads nothing.
+(() => {
+  "use strict";
+  const CFG = window.MB_CONFIG || {};
+  const API = (CFG.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/inspector-api";
+  const MAX_MIN = 25;                 // stops by itself after this many minutes
+  const VIDEO_BPS = 4_000_000;        // about 30 MB a minute at 1080p: clear, and quick to upload
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ---------- Words, in Bengali and English ----------
+  const T = {
+    bn: {
+      lang: "English", hi: "নমস্কার", visits: "আপনার ভিজিট", none: "এখন কোনো ভিজিট নেই।", today: "আজ", tomorrow: "কাল",
+      open: "খুলুন", back: "← ফিরে যান", code: "ভিজিট কোড", sayCode: "দরজায় ক্যামেরার সামনে এই কোডটা জোরে বলুন",
+      keyHolder: "চাবি যাঁর কাছে", call: "ফোন করুন", map: "ম্যাপ খুলুন", floor: "তলা", ground: "একতলা",
+      rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
+      show: "যা যা দেখাতে হবে",
+      steps: ["দরজায় ভিজিট কোড বলুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
+      tips: "ফোনটা আড়াআড়ি ধরুন, ধীরে হাঁটুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
+      start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
+      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
+      saved: "ভিডিও ফোনে সেভ হয়েছে", savedSub: "এবার এটা অফিসে যাবে। পাতাটা খোলা রাখুন।", ok: "ঠিক আছে",
+      minutes: "মিনিট", autoStop: `${MAX_MIN} মিনিট হয়ে গেছে, তাই রেকর্ডিং থেমে গেছে।`,
+      hintCode: "আগে দরজায় কোডটা বলুন", hintWalk: "ধীরে ধীরে সব ঘর ঘুরে দেখান",
+      uploads: "ভিডিও পাঠানো", uploading: "পাঠানো হচ্ছে…", uploaded: "অফিসে পৌঁছে গেছে ✓", waitingWifi: "ওয়াই-ফাই পেলে পাঠাবে",
+      sendNow: "মোবাইল ডেটায় এখনই পাঠান", offline: "ইন্টারনেট নেই। নেট এলে নিজে থেকেই পাঠাবে।", retry: "আবার চেষ্টা করুন",
+      notSetUp: "অফিস এখনও ভিডিও পাঠানোর ব্যবস্থা চালু করেনি। ভিডিও এই ফোনেই নিরাপদে আছে।",
+      failed: "পাঠানো যায়নি। একটু পরে নিজে থেকে আবার চেষ্টা করবে।", rejected: "অফিস এই ভিডিওটা নিচ্ছে না। অফিসে জানান, ভিডিও এই ফোনেই আছে।", keepOpen: "পাঠানো শেষ না হওয়া পর্যন্ত পাতাটা বন্ধ করবেন না।",
+      uploadedCard: "ভিডিও অফিসে পৌঁছে গেছে ✓", onPhone: "ভিডিও ফোনে আছে, পাঠানো বাকি",
+      noLink: "আপনার লিঙ্ক নেই", noLinkSub: "অফিস থেকে আপনার নিজের লিঙ্ক চেয়ে নিন। হোয়াটসঅ্যাপে পাঠানো লিঙ্কটা খুললেই এই পাতা খুলবে।",
+      badLink: "লিঙ্কটা আর কাজ করছে না", badLinkSub: "অফিসে নতুন লিঙ্ক চান।", demo: "নমুনা দেখুন",
+      noCamera: "ক্যামেরা চালু হয়নি। ফোনের সেটিংসে এই ব্রাউজারকে ক্যামেরা আর মাইক্রোফোন ব্যবহার করতে দিন, তারপর আবার চেষ্টা করুন।",
+      noRecorder: "এই ব্রাউজারে ভিডিও রেকর্ড হয় না। Chrome (অ্যান্ড্রয়েড) বা Safari (আইফোন) দিয়ে লিঙ্কটা খুলুন।",
+      noLocation: "লোকেশন পাওয়া যায়নি। ফোনের লোকেশন চালু করুন। ভিডিও তবুও রেকর্ড হবে।",
+      lowSpace: "ফোনে জায়গা কম। কিছু ছবি বা ভিডিও মুছে নিন, নইলে রেকর্ডিং মাঝপথে থেমে যেতে পারে।",
+      demoBar: "নমুনা পাতা। ভিডিও কোথাও পাঠানো হবে না।", loading: "খোলা হচ্ছে…", couldntLoad: "ভিজিটের তালিকা আনা যায়নি। আগের তালিকা দেখানো হচ্ছে।",
+    },
+    en: {
+      lang: "বাংলা", hi: "Hello", visits: "Your visits", none: "No visits right now.", today: "Today", tomorrow: "Tomorrow",
+      open: "Open", back: "← Back", code: "Visit code", sayCode: "Say this code out loud at the door, on camera",
+      keyHolder: "Who has the key", call: "Call", map: "Open map", floor: "floor", ground: "Ground floor",
+      rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
+      show: "What to show",
+      steps: ["Say the visit code at the door", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
+      tips: "Hold the phone sideways and walk slowly. Record everything in one go, without stopping.",
+      start: "Start recording", again: "Record again", stop: "Stop",
+      sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going",
+      saved: "Video saved on the phone", savedSub: "Now it goes to the office. Keep this page open.", ok: "OK",
+      minutes: "min", autoStop: `It reached ${MAX_MIN} minutes, so recording stopped.`,
+      hintCode: "First say the code at the door", hintWalk: "Walk slowly through every room",
+      uploads: "Sending videos", uploading: "Sending…", uploaded: "Reached the office ✓", waitingWifi: "Will send on Wi-Fi",
+      sendNow: "Send now on mobile data", offline: "No internet. It will send by itself when the net is back.", retry: "Try again",
+      notSetUp: "The office hasn't turned on video sending yet. The video is safe on this phone.",
+      failed: "Couldn't send. It will try again by itself shortly.", rejected: "The office isn't taking this video. Tell the office; the video is still on this phone.", keepOpen: "Don't close this page until sending is done.",
+      uploadedCard: "Video reached the office ✓", onPhone: "Video on the phone, not sent yet",
+      noLink: "You don't have your link", noLinkSub: "Ask the office for your own link. Opening the link they send on WhatsApp opens this page.",
+      badLink: "This link doesn't work any more", badLinkSub: "Ask the office for a new link.", demo: "See a sample",
+      noCamera: "The camera didn't start. In the phone's settings, let this browser use the camera and microphone, then try again.",
+      noRecorder: "This browser can't record video. Open the link in Chrome (Android) or Safari (iPhone).",
+      noLocation: "Couldn't get the location. Turn on the phone's location. The video will still record.",
+      lowSpace: "The phone is low on space. Delete some photos or videos, or recording may stop halfway.",
+      demoBar: "Sample page. No video is sent anywhere.", loading: "Opening…", couldntLoad: "Couldn't fetch the visit list. Showing the last one.",
+    },
+  };
+  let lang = localStorage.getItem("mb-insp-lang") || "bn";
+  const t = (k) => T[lang][k];
+
+  // ---------- The key from the link ----------
+  const DEMO = /(^|[#&])demo\b/.test(location.hash) || CFG.mode === "demo";
+  const m = location.hash.match(/[#&]k=([\w-]{30,100})/);
+  if (m) { localStorage.setItem("mb-insp-key", m[1]); history.replaceState(null, "", location.pathname + location.search); }
+  const KEY = localStorage.getItem("mb-insp-key");
+
+  // ---------- A small IndexedDB store: recordings, and their pieces ----------
+  let dbp;
+  const idb = () => dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open("mamabari-inspect", 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore("recs", { keyPath: "id" }); r.result.createObjectStore("chunks"); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const tx = async (store, mode, fn) => {
+    const d = await idb();
+    return new Promise((res, rej) => {
+      const x = d.transaction(store, mode); let out;
+      Promise.resolve(fn(x.objectStore(store), (v) => (out = v))).catch(rej);
+      x.oncomplete = () => res(out); x.onerror = x.onabort = () => rej(x.error);
+    });
+  };
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const putRec = (rec) => tx("recs", "readwrite", (s) => { s.put(rec); });
+  const allRecs = () => tx("recs", "readonly", async (s, set) => set(await req(s.getAll())));
+  const putChunk = (id, seq, blob) => tx("chunks", "readwrite", (s) => { s.put(blob, `${id}:${String(seq).padStart(6, "0")}`); });
+  const chunksOf = (id) => tx("chunks", "readonly", async (s, set) =>
+    set(await req(s.getAll(IDBKeyRange.bound(`${id}:`, `${id}:￿`)))));
+  const dropChunks = (id) => tx("chunks", "readwrite", (s) => { s.delete(IDBKeyRange.bound(`${id}:`, `${id}:￿`)); });
+
+  // ---------- Talking to the office ----------
+  async function api(action, extra = {}) {
+    if (DEMO) return demoApi(action, extra);
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action, ...extra }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; throw e; }
+    return data;
+  }
+  function demoApi(action, extra) {
+    const d = new Date(Date.now() + 5.5 * 3600e3);
+    if (action === "me") return {
+      inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024,
+      visits: [{
+        id: "00000000-0000-4000-8000-000000000001", ref: "MB-DEMO1", status: "scheduled", visit_date: d.toISOString().slice(0, 10),
+        time_slot: "12 – 3 pm", visit_at: null, visit_code: "LAGOON 34", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",
+        notes: "Please check the damp patch in bedroom 2.", focus: ["Damp or seepage"],
+        properties: { label: "Flat 2C", kind: "flat", address: "12 Sample Road", locality: "Dum Dum", pincode: "700028", floor_no: 3, bedrooms: 2, bathrooms: 2 }, videos: [],
+      }],
+    };
+    if (action === "start") return { video_id: "demo-" + Date.now(), part_size: 8 * 1024 * 1024 };
+    return { ok: true, urls: {} };
+  }
+
+  // ---------- State ----------
+  let me = null, visits = [], storageReady = true, loadNote = "";
+  const progress = {};                 // rec id → { sent, total, state }
+  let mobileOK = false;                // the inspector chose to send on mobile data
+  const cellular = () => navigator.connection?.type === "cellular" || navigator.connection?.saveData === true;
+
+  // ---------- Pages ----------
+  const view = $("#view");
+  const say = (html) => { view.innerHTML = html; window.scrollTo(0, 0); };
+  const fmtDay = (v) => {
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const tmr = new Date(Date.now() + 29.5 * 3600e3).toISOString().slice(0, 10);
+    const day = v.visit_date === today ? t("today") : v.visit_date === tmr ? t("tomorrow")
+      : new Date(v.visit_date + "T12:00:00Z").toLocaleDateString(lang === "bn" ? "bn-IN" : "en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    const time = v.visit_at ? new Date(v.visit_at).toLocaleTimeString(lang === "bn" ? "bn-IN" : "en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : v.time_slot;
+    return { day, time, isToday: v.visit_date === today };
+  };
+  const placeLine = (p) => [p?.label, p?.locality].filter(Boolean).join(", ");
+
+  async function home() {
+    if (!KEY && !DEMO) {
+      return say(`<h1>${t("noLink")}</h1><p>${t("noLinkSub")}</p><a class="btn ghost" href="#demo" id="go-demo"><span class="ico">👀</span>${t("demo")}</a>`);
+    }
+    if (!me) say(`<p class="muted">${t("loading")}</p>`);
+    try {
+      const d = await api("me");
+      me = d.inspector; visits = d.visits || []; storageReady = d.storage_ready !== false; loadNote = "";
+      if (!DEMO) localStorage.setItem("mb-insp-cache", JSON.stringify({ me, visits, storageReady }));
+    } catch (e) {
+      if (e.status === 401) return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`);
+      const c = JSON.parse(localStorage.getItem("mb-insp-cache") || "null");
+      if (c) { ({ me, visits, storageReady } = c); loadNote = t("couldntLoad"); }
+      else return say(`<p class="warn">${navigator.onLine ? t("failed") : t("offline")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
+    }
+    renderHome();
+  }
+
+  async function renderHome() {
+    const recs = await allRecs();
+    const initials = (me?.name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+    const list = visits.map((v) => {
+      const f = fmtDay(v);
+      const sent = (v.videos || []).some((x) => x.status === "ready");
+      const local = recs.some((r) => r.booking_id === v.id && r.status !== "done");
+      return `<button class="card visit" data-visit="${esc(v.id)}">
+        <div class="when">${f.isToday ? `<span class="pill today">${esc(f.day)}</span>` : esc(f.day)} · ${esc(f.time)}</div>
+        <div class="where">🏠 ${esc(placeLine(v.properties))}</div>
+        ${sent ? `<div style="margin-top:8px"><span class="pill ok">${t("uploadedCard")}</span></div>` : local ? `<div style="margin-top:8px"><span class="pill">${t("onPhone")}</span></div>` : ""}
+        <div class="go"><span>${t("open")}</span><span style="font-size:1.6rem">→</span></div>
+      </button>`;
+    }).join("");
+    say(`${DEMO ? `<p class="tip">${t("demoBar")}</p>` : ""}
+      <div class="me">${me?.photo ? `<img src="${esc(me.photo)}" alt="">` : `<div class="face">${esc(initials)}</div>`}
+        <div class="hi">${t("hi")},<br>${esc(me?.name || "")}</div></div>
+      ${loadNote ? `<p class="warn">${loadNote}</p>` : ""}
+      <div id="uploads"></div>
+      <h2>${t("visits")}</h2>
+      ${list || `<p class="muted">${t("none")}</p>`}`);
+    drawUploads();
+  }
+
+  function renderVisit(id) {
+    const v = visits.find((x) => x.id === id);
+    if (!v) return home();
+    const p = v.properties || {};
+    const f = fmtDay(v);
+    const sent = (v.videos || []).some((x) => x.status === "ready");
+    const where = [p.address, p.locality, p.pincode && "Kolkata " + p.pincode].filter(Boolean).join(", ");
+    const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${p.floor_no} ${t("floor")}`) : "";
+    const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
+    const icons = ["🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
+    say(`<button class="back" data-act="home">${t("back")}</button>
+      <h1>${esc(f.day)} · ${esc(f.time)}</h1>
+      <div class="card facts">
+        <div><span class="k">🏠</span><span><b>${esc(p.label || "")}</b>${floor ? ` · ${esc(floor)}` : ""}<br>${esc(where)}</span></div>
+        <div><span class="k">🛏️</span><span>${esc(T[lang].rooms(p.bedrooms ?? "?", p.bathrooms ?? "?"))}</span></div>
+        ${v.key_contact_name || v.key_holder_kind ? `<div><span class="k">🔑</span><span>${t("keyHolder")}: <b>${esc(v.key_contact_name || "")}</b> ${v.key_holder_kind ? `(${esc(v.key_holder_kind)})` : ""}</span></div>` : ""}
+      </div>
+      <div class="row">
+        ${phone ? `<a class="btn" href="tel:${esc(phone)}"><span class="ico">📞</span>${t("call")}</a>` : "<span></span>"}
+        <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}"><span class="ico">🗺️</span>${t("map")}</a>
+      </div>
+      <div class="code"><div class="lbl">${t("code")}</div><div class="val">${esc(v.visit_code || "—")}</div><div class="say">📣 ${t("sayCode")}</div></div>
+      ${v.notes ? `<div class="card"><b>${t("ownerNote")}:</b> ${esc(v.notes)}</div>` : ""}
+      ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map(esc).join(", ")}</div>` : ""}
+      <h2>${t("show")}</h2>
+      <ol class="steps">${T[lang].steps.map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
+      <p class="tip">📱 ${t("tips")}</p>
+      ${sent ? `<p><span class="pill ok">${t("uploadedCard")}</span></p>` : ""}
+      <div id="rec-warn"></div>
+      <button class="btn ${sent ? "ghost" : "rec"}" data-record="${esc(v.id)}"><span class="ico">⏺</span>${sent ? t("again") : t("start")}</button>`);
+  }
+
+  // ---------- Recording ----------
+  const pickMime = () => {
+    if (!window.MediaRecorder) return null;
+    const c = ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4",
+      "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    return c.find((x) => MediaRecorder.isTypeSupported?.(x)) ?? "";
+  };
+  const where = () => new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
+      () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  });
+
+  async function record(bookingId) {
+    const warn = $("#rec-warn");
+    const mime = pickMime();
+    if (mime === null || !navigator.mediaDevices?.getUserMedia) { warn.innerHTML = `<p class="warn">${t("noRecorder")}</p>`; return; }
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est && est.quota - est.usage < 1.2e9) warn.innerHTML = `<p class="warn">${t("lowSpace")}</p>`;
+      await navigator.storage?.persist?.();
+    } catch { /* not available */ }
+    let stream;
+    const startLoc = where();           // asks for location at the same time as the camera
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch { warn.innerHTML = `<p class="warn">${t("noCamera")}</p>`; return; }
+
+    let rec;
+    try { rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: 96_000 }); }
+    catch { rec = new MediaRecorder(stream); }
+    const id = (crypto.randomUUID?.() ?? String(Date.now()) + Math.random().toString(16).slice(2));
+    const v = visits.find((x) => x.id === bookingId);
+    const item = { id, booking_id: bookingId, ref: v?.ref, place: placeLine(v?.properties), mime: (rec.mimeType || mime || "video/webm").split(";")[0],
+      started_at: new Date().toISOString(), status: "recording", bytes: 0, seq: 0, parts: {}, demo: DEMO };
+    await putRec(item);
+
+    // Full-screen camera
+    const cam = document.createElement("div");
+    cam.className = "cam";
+    cam.innerHTML = `<video playsinline muted autoplay></video>
+      <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span></div>
+        <div class="cd">${t("code")}<b>${esc(v?.visit_code || "")}</b></div></div>
+      <div class="foot"><div class="hint" id="hint">📣 ${t("hintCode")}</div>
+        <button class="stop" id="stop"><i></i>${t("stop")}</button></div>`;
+    document.body.appendChild(cam);
+    const vid = $("video", cam); vid.srcObject = stream; vid.play().catch(() => {});
+
+    let lock = null;
+    const getLock = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* fine */ } };
+    getLock();
+    const onVis = () => { if (document.visibilityState === "visible") getLock(); };
+    document.addEventListener("visibilitychange", onVis);
+    const onLeave = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onLeave);
+
+    let saving = Promise.resolve();
+    rec.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return;
+      const seq = item.seq++; item.bytes += e.data.size;
+      saving = saving.then(() => putChunk(id, seq, e.data)).then(() => putRec(item)).catch(() => {});
+    };
+    const t0 = Date.now();
+    const tick = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      $("#clock", cam).textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      if (s === 20) $("#hint", cam).textContent = "🚶 " + t("hintWalk");
+      if (s >= MAX_MIN * 60) finish(true);
+    }, 500);
+    // If the camera or the recorder stops by itself (a call comes in, the phone locks), keep what was recorded.
+    rec.onerror = () => finish(false);
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => finish(false));
+    rec.start(4000);
+    item.start = await startLoc;
+
+    let ending = false;
+    async function finish(auto) {
+      if (ending) return; ending = true;
+      clearInterval(tick);
+      const endLoc = where();
+      await new Promise((res) => { rec.onstop = res; try { rec.stop(); } catch { res(); } });
+      stream.getTracks().forEach((x) => x.stop());
+      await saving;
+      item.ended_at = new Date().toISOString();
+      item.duration_s = Math.round((Date.now() - t0) / 1000);
+      item.end = await endLoc;
+      item.status = "saved";
+      await putRec(item);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("beforeunload", onLeave);
+      try { await lock?.release(); } catch { /* fine */ }
+      cam.remove();
+      sheet(`<div class="big-ok">✅</div><h1>${t("saved")}</h1>
+        ${auto ? `<p class="tip">${t("autoStop")}</p>` : ""}
+        ${item.start || item.end ? "" : `<p class="warn">${t("noLocation")}</p>`}
+        <p>${t("savedSub")}</p><button class="btn" data-act="close-home">${t("ok")}</button>`);
+      pump();
+    }
+    $("#stop", cam).onclick = () => sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
+      <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
+      <button class="btn ghost" id="really">${t("yesStop")}</button>`, () => $("#really").onclick = () => { closeSheet(); finish(false); });
+  }
+
+  // ---------- Bottom sheet ----------
+  function sheet(html, after) {
+    closeSheet();
+    const s = document.createElement("div");
+    s.className = "sheet"; s.id = "sheet";
+    s.innerHTML = `<div class="in">${html}</div>`;
+    document.body.appendChild(s);
+    after?.();
+  }
+  const closeSheet = () => $("#sheet")?.remove();
+
+  // ---------- Uploading, one recording at a time ----------
+  let pumping = false, wake = null;
+  const sleep = (ms) => new Promise((res) => { const h = setTimeout(res, ms); wake = () => { clearTimeout(h); res(); }; });
+
+  async function pump() {
+    if (pumping) return; pumping = true;
+    try {
+      for (;;) {
+        const recs = (await allRecs()).filter((r) => (r.status === "saved" || r.status === "uploading") && !!r.demo === DEMO);
+        if (!recs.length) break;
+        const r = recs.sort((a, b) => a.started_at.localeCompare(b.started_at))[0];
+        if (!navigator.onLine) { setProg(r, "offline"); await sleep(60000); continue; }
+        if (cellular() && !mobileOK) { setProg(r, "wifi"); await sleep(60000); continue; }
+        if (!storageReady && !DEMO) { setProg(r, "notsetup"); await sleep(5 * 60000); await refreshReady(); continue; }
+        try { await send(r); }
+        catch (e) {
+          if (e.code === "NO_STORAGE") { storageReady = false; continue; }
+          if (e.status === 401) { setProg(r, "badlink"); break; }
+          // The office won't take this one (not their visit any more, say): set it aside so the rest still go.
+          if (e.status === 403 || e.status === 400) { r.status = "rejected"; r.reason = e.code; await putRec(r); setProg(r, "rejected"); continue; }
+          // Storage refused to join the parts: start this upload again from the first part.
+          if (e.code === "STORAGE_REFUSED") { r.video_id = null; r.parts = {}; await putRec(r); }
+          setProg(r, "failed"); await sleep(30000);
+        }
+      }
+    } finally { pumping = false; drawUploads(); }
+  }
+  async function refreshReady() { try { storageReady = (await api("me")).storage_ready !== false; } catch { /* later */ } }
+
+  async function send(r) {
+    const chunks = await chunksOf(r.id);
+    const blob = new Blob(chunks, { type: r.mime });
+    if (!blob.size) { r.status = "done"; await putRec(r); return; }
+    if (!r.video_id) {
+      const s = await api("start", { booking_id: r.booking_id, mime: r.mime, started_at: r.started_at, ...(r.start || {}) });
+      r.video_id = s.video_id; r.part_size = s.part_size; r.parts = {}; r.status = "uploading";
+      await putRec(r);
+    }
+    const size = r.part_size || 8 * 1024 * 1024;
+    const total = Math.ceil(blob.size / size);
+    const todo = []; for (let n = 1; n <= total; n++) if (!r.parts[n]) todo.push(n);
+    const sentBytes = () => Object.keys(r.parts).reduce((a, n) => a + Math.min(size, blob.size - (n - 1) * size), 0);
+    setProg(r, "sending", sentBytes(), blob.size);
+    while (todo.length) {
+      const batch = todo.splice(0, 4);
+      let urls;
+      try { urls = (await api("sign", { video_id: r.video_id, parts: batch })).urls; }
+      catch (e) {
+        if (e.code === "NO_UPLOAD") { r.video_id = null; r.parts = {}; await putRec(r); throw e; } // start over next time
+        throw e;
+      }
+      for (const n of batch) {
+        const part = blob.slice((n - 1) * size, Math.min(n * size, blob.size));
+        const base = sentBytes();
+        const etag = DEMO ? await fakePut(part, (x) => setProg(r, "sending", base + x, blob.size))
+          : await putPart(urls[n], part, (x) => setProg(r, "sending", base + x, blob.size));
+        r.parts[n] = etag; await putRec(r);
+      }
+    }
+    const parts = Object.entries(r.parts).map(([n, etag]) => ({ n: Number(n), etag }));
+    await api("complete", { video_id: r.video_id, parts, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, ...(r.end || {}) });
+    r.status = "done"; r.done_at = new Date().toISOString(); await putRec(r);
+    await dropChunks(r.id);
+    setProg(r, "done", blob.size, blob.size);
+    const v = visits.find((x) => x.id === r.booking_id);
+    if (v) v.videos = [...(v.videos || []), { id: r.video_id, status: "ready" }];
+  }
+
+  // One part, straight to storage. Retries a few times with a growing pause.
+  async function putPart(url, part, onProgress) {
+    for (let tryNo = 0; ; tryNo++) {
+      try {
+        return await new Promise((res, rej) => {
+          const x = new XMLHttpRequest();
+          x.open("PUT", url);
+          x.timeout = 10 * 60000;
+          x.upload.onprogress = (e) => onProgress(e.loaded);
+          x.onload = () => {
+            const etag = x.getResponseHeader("ETag");
+            if (x.status >= 200 && x.status < 300 && etag) res(etag.replace(/"/g, ""));
+            else rej(new Error("part " + x.status + (etag ? "" : " (no ETag: check the storage CORS rule)")));
+          };
+          x.onerror = x.ontimeout = () => rej(new Error("network"));
+          x.send(part);
+        });
+      } catch (e) {
+        if (tryNo >= 4 || !navigator.onLine) throw e;
+        await new Promise((r) => setTimeout(r, 2000 * 2 ** tryNo));
+      }
+    }
+  }
+  const fakePut = (part, onProgress) => new Promise((res) => {
+    let x = 0; const step = part.size / 10;
+    const h = setInterval(() => { x += step; onProgress(Math.min(x, part.size)); if (x >= part.size) { clearInterval(h); res("demo"); } }, 150);
+  });
+
+  function setProg(r, state, sent = 0, total = 0) {
+    progress[r.id] = { state, sent, total: total || progress[r.id]?.total || r.bytes, place: r.place, started_at: r.started_at };
+    drawUploads();
+  }
+  let drawT = 0;
+  function drawUploads() {
+    if (drawT) return;
+    drawT = setTimeout(() => { drawT = 0; drawNow(); }, 250);
+  }
+  async function drawNow() {
+    const box = $("#uploads");
+    if (!box) return;
+    const recs = (await allRecs()).filter((r) => !!r.demo === DEMO && (r.status !== "done" || (r.done_at && Date.now() - Date.parse(r.done_at) < 3600e3)));
+    if (!recs.length) { box.innerHTML = ""; return; }
+    const msg = { offline: t("offline"), wifi: t("waitingWifi"), notsetup: t("notSetUp"), failed: t("failed"), rejected: t("rejected"), badlink: t("badLinkSub"), sending: t("uploading"), done: t("uploaded") };
+    box.innerHTML = `<h2>${t("uploads")}</h2>` + recs.map((r) => {
+      const p = progress[r.id] || { state: r.status === "done" ? "done" : r.status === "rejected" ? "rejected" : "wait", sent: 0, total: r.bytes };
+      const pct = r.status === "done" ? 100 : p.total ? Math.round((p.sent / p.total) * 100) : 0;
+      const mb = (n) => Math.round((n || 0) / 1048576);
+      return `<div class="card up">
+        <div><b>${esc(r.place || r.ref || "")}</b> <span class="muted small">· ${esc(new Date(r.started_at).toLocaleString(lang === "bn" ? "bn-IN" : "en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}${r.duration_s ? ` · ${Math.max(1, Math.round(r.duration_s / 60))} ${t("minutes")}` : ""}</span></div>
+        <div class="bar ${r.status === "done" ? "done" : ""}"><i style="width:${pct}%"></i></div>
+        <div class="small">${r.status === "done" ? t("uploaded") : `${msg[p.state] || t("uploading")} ${p.state === "sending" ? `${pct}% · ${mb(p.sent)}/${mb(p.total)} MB` : ""}`}</div>
+        ${p.state === "wifi" ? `<button class="btn small" data-act="mobile">📶 ${t("sendNow")}</button>` : ""}
+        ${p.state === "failed" || p.state === "offline" ? `<button class="btn small ghost" data-act="retry">${t("retry")}</button>` : ""}
+        ${p.state === "sending" ? `<p class="small muted">${t("keepOpen")}</p>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  // ---------- Wiring ----------
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-act],[data-visit],[data-record],#go-demo");
+    if (!a) return;
+    if (a.id === "go-demo") { e.preventDefault(); location.hash = "demo"; location.reload(); return; }
+    if (a.dataset.visit) return renderVisit(a.dataset.visit);
+    if (a.dataset.record) return record(a.dataset.record);
+    const act = a.dataset.act;
+    if (act === "home") return home();
+    if (act === "close") return closeSheet();
+    if (act === "close-home") { closeSheet(); return renderHome(); }
+    if (act === "mobile") { mobileOK = true; wake?.(); pump(); }
+    if (act === "retry") { wake?.(); pump(); }
+  });
+  $("#lang").onclick = () => {
+    lang = lang === "bn" ? "en" : "bn";
+    localStorage.setItem("mb-insp-lang", lang);
+    document.documentElement.lang = lang;
+    $("#lang").textContent = t("lang");
+    const open = $("[data-record]")?.dataset.record;
+    if ($(".cam")) return;
+    open ? renderVisit(open) : renderHome();
+  };
+  const netBar = () => { const n = $("#net"); n.hidden = navigator.onLine; n.textContent = t("offline"); };
+  window.addEventListener("online", () => { netBar(); wake?.(); pump(); });
+  window.addEventListener("offline", netBar);
+  navigator.connection?.addEventListener?.("change", () => { wake?.(); pump(); });
+
+  (async () => {
+    document.documentElement.lang = lang;
+    $("#lang").textContent = t("lang");
+    netBar();
+    // A recording cut off by a closed tab or a crash still has its pieces: send what was saved.
+    for (const r of await allRecs()) if (r.status === "recording") { r.status = "saved"; r.ended_at ??= new Date().toISOString(); await putRec(r); }
+    await home();
+    if (KEY || DEMO) pump();
+    setInterval(() => { wake?.(); pump(); }, 120000);
+  })();
+})();

@@ -718,6 +718,68 @@
     return "";
   }
 
+  // ---------- Walkthrough recordings from the inspector's phone ----------
+  const fmtWhen = (iso, tz) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz || "Asia/Kolkata" });
+  const mins = (s) => s == null ? "" : s < 60 ? s + " sec" : Math.round(s / 60) + " min";
+  const metres = (a, b) => {
+    const r = (x) => (x * Math.PI) / 180, R = 6371000;
+    const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+  };
+  const mapLink = (lat, lng) => `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
+  const distText = (m) => (m < 1000 ? m + " m" : (m / 1000).toFixed(1) + " km");
+
+  // The owner's card: every finished recording, ready to play the moment it's uploaded.
+  function walkCard(videos, inspName, tz) {
+    if (!videos.length) return "";
+    return `<div class="card walk-card" style="margin-top:14px">
+      <h3 style="margin:0 0 4px">Walkthrough video${videos.length > 1 ? "s" : ""}</h3>
+      <p class="muted small" style="margin:0 0 10px">Recorded in one take${inspName ? " by " + esc(inspName) : ""}, straight from the inspector's phone. It's yours to watch any time.</p>
+      ${videos.map((v) => `<div class="walk-row" data-video="${esc(v.id)}">
+        <div class="small"><b>${esc(fmtWhen(v.started_at, tz))}</b>${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}</div>
+        <button class="btn btn-primary" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button></div>`).join("")}
+    </div>`;
+  }
+  async function playWalk(btn) {
+    btn.disabled = true;
+    const { data, error } = await sb.functions.invoke("video-access", { body: { action: "play", video_id: btn.dataset.id } });
+    if (error || !data || !data.url) {
+      let msg = "Couldn't open the video.";
+      try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
+      toast(msg); btn.disabled = false; return;
+    }
+    const canPlay = document.createElement("video").canPlayType(data.mime || btn.dataset.mime);
+    btn.outerHTML = `<div class="video-box" style="margin-top:8px"><video controls playsinline preload="metadata" src="${esc(data.url)}"></video></div>`
+      + (canPlay ? "" : `<p class="small" style="margin:6px 0 0">If it doesn't play here, <a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">download the video</a> and open it on a computer.</p>`);
+  }
+
+  // The admin's card: each recording with the phone's times and places, to check it was made there and then.
+  function walkAdminCard(videos, earlier, b) {
+    const ready = videos.filter((v) => v.status === "ready");
+    return `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 4px">Walkthrough recordings</h3>
+      ${!videos.length ? `<p class="muted small" style="margin:0">None yet. The inspector records from their phone link (Inspectors page), and it shows here and on the owner's booking as soon as it's uploaded.</p>`
+      : videos.map((v) => {
+        const start = v.start_lat != null ? { lat: v.start_lat, lng: v.start_lng } : null;
+        const end = v.end_lat != null ? { lat: v.end_lat, lng: v.end_lng } : null;
+        const ref = earlier.filter((x) => x.start_lat != null && x.id !== v.id);
+        const near = start && ref.length ? Math.min(...ref.map((x) => metres(start, { lat: x.start_lat, lng: x.start_lng }))) : null;
+        const dayOff = Math.abs(Date.parse(v.started_at) - Date.parse(b.visit_date + "T06:30:00Z")) > 2 * 864e5;
+        return `<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${v.status === "ready" ? "green" : "grey"}">${v.status === "ready" ? "Uploaded" : v.status === "uploading" ? "Uploading" : "Dropped"}</span>
+            <b class="small">${esc(fmtWhen(v.started_at))} IST</b><span class="muted small">phone clock${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}${v.bytes ? " · " + Math.round(v.bytes / 1048576) + " MB" : ""}</span></div>
+          <div class="small" style="margin-top:6px">Upload ${v.completed_at ? "finished " + esc(fmtWhen(v.completed_at)) : "started " + esc(fmtWhen(v.received_at))} IST (our clock)</div>
+          <div class="small">${start ? `Start: <a href="${esc(mapLink(start.lat, start.lng))}" target="_blank" rel="noopener noreferrer">map</a>${v.start_accuracy_m ? " ±" + Math.round(v.start_accuracy_m) + " m" : ""}` : "Start: no location"}
+            · ${end ? `End: <a href="${esc(mapLink(end.lat, end.lng))}" target="_blank" rel="noopener noreferrer">map</a>${start ? " (" + distText(metres(start, end)) + " from start)" : ""}` : "End: no location"}</div>
+          ${near != null ? `<div class="small ${near > 300 ? "" : "muted"}">${near > 300 ? "⚠ " : ""}${distText(near)} from earlier recordings at this place</div>` : ""}
+          ${dayOff ? `<div class="small">⚠ Recorded more than 2 days from the visit date</div>` : ""}
+          ${!start && !end ? `<div class="small">⚠ The phone gave no location</div>` : ""}
+          ${v.status === "ready" ? `<button class="btn btn-accent" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button>` : ""}
+        </div>`;
+      }).join("")}
+      ${ready.length ? `<p class="muted small" style="margin:10px 0 0">The owner can already watch ${ready.length > 1 ? "these" : "it"} on their booking.</p>` : ""}</div>`;
+  }
+
   async function renderBooking(ref, justPaid) {
     setActive("inspections");
     loading();
@@ -759,6 +821,7 @@
           ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin-top:12px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join live</a>`
             : b.status !== "visited" ? `<p class="muted small" style="margin:10px 0 0">A link to watch live shows here before the visit, if you'd like to join.</p>` : ""}</div>
       </div>` : ""}
+      <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
         <div><b>Not paid yet.</b><div class="muted small">We'll set up the visit once it's paid.</div></div>
         <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button></div>` : ""}
@@ -809,6 +872,9 @@
       if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="${esc(insp.name)}">`;
     }
     if (rep) { const slot = document.getElementById("vid-slot"); slot.innerHTML = await videoBlock(rep); }
+    const { data: vids } = await sb.from("visit_videos").select("id, started_at, duration_s, mime").eq("booking_id", b.id).eq("status", "ready").order("started_at");
+    const ws = document.getElementById("walk-slot");
+    if (ws && vids && vids.length) ws.innerHTML = walkCard(vids, insp && insp.name, myTz());
   }
 
   // ---------- Account ----------
@@ -923,6 +989,7 @@
           ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
       </div>
 
+      <div id="walk-admin"></div>
       ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
@@ -962,6 +1029,14 @@
         </div>
         <p class="muted small" style="margin:10px 0 0">The owner sees the report only after you publish it.</p>
       </form>`;
+
+    Promise.all([
+      sb.from("visit_videos").select("*").eq("booking_id", b.id).order("started_at"),
+      sb.from("visit_videos").select("id, start_lat, start_lng, bookings!inner(property_id)").eq("bookings.property_id", pl.id).eq("status", "ready").neq("booking_id", b.id),
+    ]).then(([mine, other]) => {
+      const slot = document.getElementById("walk-admin");
+      if (slot && !mine.error) slot.innerHTML = walkAdminCard(mine.data || [], [...(other.data || []), ...(mine.data || []).filter((v) => v.status === "ready")], b);
+    });
 
     document.getElementById("sched-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1069,7 +1144,11 @@
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const photos = await Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path)));
+    const [photos, links] = await Promise.all([
+      Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
+      sb.rpc("inspector_link_status").then((r) => r.data || []),
+    ]);
+    const linkOf = (id) => links.find((l) => l.inspector_id === id);
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
@@ -1080,7 +1159,12 @@
           <label class="fld">Police-verified on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label></div></div></div>
         <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
           <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="active" ${i.active ? "checked" : ""}><span>Can be assigned</span></label></div>
-        <button class="btn btn-accent" type="submit">Save</button></form>`).join("")}
+        <button class="btn btn-accent" type="submit">Save</button>
+        <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+          <b class="small">Phone link</b>
+          <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The inspector opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
+          <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" style="margin-top:8px">${linkOf(i.id) ? "Make a new link" : "Make phone link"}</button>
+          <div class="link-out"></div></div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
         <h3>Add an inspector</h3>
         <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
@@ -1261,6 +1345,29 @@
       if (error) { toast("Couldn't save: " + error.message); act.disabled = false; return; }
       toast(a === "proof-ok" ? "Marked as checked." : "Marked unclear. The owner sees a request for a clearer one on their dashboard.");
       route();
+      return;
+    }
+    if (a === "play-walk") { await playWalk(act); return; }
+    if (a === "insp-link") {
+      if (act.dataset.confirm !== "1" && act.textContent.includes("new")) {
+        act.dataset.confirm = "1"; act.textContent = "Make it: the old link stops working"; return;
+      }
+      act.disabled = true;
+      const { data, error } = await sb.functions.invoke("video-access", { body: { action: "issue_link", inspector_id: act.dataset.id } });
+      if (error || !data || !data.key) { toast("Couldn't make the link."); act.disabled = false; return; }
+      const url = new URL("inspect.html", location.href.split("#")[0]).href + "#k=" + data.key;
+      const msg = `mamaBARI: your visits and video recording. Open this on your phone and keep it private: ${url}`;
+      act.closest(".insp-link").querySelector(".link-out").innerHTML = `<label class="fld" style="margin-top:10px">Send this to ${esc(act.dataset.name)} only. It's shown once.
+          <input readonly value="${esc(url)}" onfocus="this.select()"></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+          <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>
+        <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this inspector's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
+      act.remove();
+      return;
+    }
+    if (a === "copy-link") {
+      const inp = act.closest(".link-out").querySelector("input");
+      try { await navigator.clipboard.writeText(inp.value); toast("Copied."); } catch (err) { inp.select(); toast("Select the link and copy it."); }
       return;
     }
     if (a === "add-finding") document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow());

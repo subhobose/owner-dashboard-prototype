@@ -163,11 +163,17 @@ ok(await a.until(() => text(a.d).includes("To schedule") && text(a.d).includes(r
 ok(text(a.d).includes("proof to check") && text(a.d).includes("no inspector"), "admin list flags proof to check and no inspector");
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add an inspector")), "admin opens the inspectors page");
+const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";
 nf.querySelector("[name=police_verified_on]").value = "2026-11-02";
 nf.requestSubmit();
-ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === 1), "admin adds an inspector");
+ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === before + 1), "admin adds an inspector");
+const lb = [...a.d.querySelectorAll('[data-act="insp-link"]')].find((x) => x.textContent === "Make phone link");
+ok(lb && lb.textContent === "Make phone link" && text(a.d).includes("No link yet"), "each inspector has a Make phone link button");
+lb.click();
+ok(await a.until(() => (a.d.querySelector(".link-out input") || {}).value?.startsWith("http://127.0.0.1:8000/inspect.html#k=")), "admin makes the phone link, shown once");
+ok(!!a.d.querySelector('.link-out a[href^="https://wa.me/?text="]'), "with a Send on WhatsApp button");
 ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for admins");
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
@@ -199,6 +205,21 @@ const sf2 = a.d.getElementById("sched-form");
 sf2.querySelector('[name=status]').value = "visited";
 sf2.requestSubmit();
 ok(await a.until(() => a.d.getElementById("sched-form") && text(a.d).includes("Visited")), "admin marks visited");
+
+// A walkthrough recorded on the inspector's phone (the upload itself is covered by inspect-test.mjs)
+const bRow = (await admin.from("bookings").select("id, inspector_id").eq("ref", ref).single()).data;
+const vKey = `visits/${bRow.id}/ui-test.mp4`;
+await admin.storage.from("visit-videos").upload(vKey, new Blob([new Uint8Array(2048)], { type: "video/mp4" }), { contentType: "video/mp4" });
+await admin.from("visit_videos").insert({ booking_id: bRow.id, inspector_id: bRow.inspector_id, object_key: vKey, mime: "video/mp4", status: "ready",
+  bytes: 2048, duration_s: 640, started_at: "2027-01-10T05:02:00Z", ended_at: "2027-01-10T05:12:40Z", start_lat: 22.58, start_lng: 88.41, start_accuracy_m: 8,
+  end_lat: 22.5801, end_lng: 88.4101, completed_at: new Date().toISOString() });
+const av = await page("#admin/" + ref, true);
+ok(await av.until(() => text(av.d).includes("Walkthrough recordings") && text(av.d).includes("Uploaded") && av.d.querySelector('a[href="https://www.google.com/maps?q=22.580000,88.410000"]')), "admin sees the recording with its phone time, our time and a map link");
+ok(text(av.d).includes("11 min") && text(av.d).includes("from start") && text(av.d).includes("The owner can already watch it"), "with its length and how far the phone moved");
+const ow = await page("#booking/" + ref, true);
+ok(await ow.until(() => ow.d.querySelector(".walk-card [data-act=play-walk]")), "owner sees the walkthrough before any report is written");
+ow.d.querySelector(".walk-card [data-act=play-walk]").click();
+ok(await ow.until(() => (ow.d.querySelector(".walk-card video") || {}).src?.includes("X-Amz-Signature")), "owner plays it with a private, signed link");
 const rf = a.d.getElementById("report-form");
 rf.querySelector('[name=headline]').value = "Mostly fine. One damp patch to watch.";
 a.d.querySelector('[data-act="add-finding"]').click();

@@ -16,6 +16,9 @@ video and your written summary.
     never from the browser.
   - `verify-payment` checks Razorpay's signature before a booking counts as paid.
   - `razorpay-webhook` is a backstop that marks a booking paid if the owner closed the page too early.
+  - `inspector-api` serves the inspector's phone page (`inspect.html`): their visits, and the
+    upload of each walkthrough straight to video storage.
+  - `video-access` plays a walkthrough for its owner or an admin, and makes inspectors' phone links.
 - **Razorpay Checkout** opens on the booking page: UPI, cards and netbanking.
 
 ## What you set up (about 30 minutes)
@@ -61,7 +64,8 @@ an hour, so add your own email sender (SMTP) under **Authentication → Emails**
    - `RAZORPAY_KEY_SECRET`: the Razorpay key secret
    - `RAZORPAY_WEBHOOK_SECRET`: the webhook phrase from step 3
    - `SITE_ORIGIN`: `https://subhobose.github.io`
-2. Create three functions named `create-order`, `verify-payment` and `razorpay-webhook`. In
+2. Create five functions named `create-order`, `verify-payment`, `razorpay-webhook`,
+   `inspector-api` and `video-access`. In
    **Edge Functions**, choose *Deploy a new function → Via editor* and paste the matching file
    from `supabase/paste-into-dashboard/`.
 3. In each function's settings, turn **off** "Enforce JWT verification". The functions check
@@ -167,14 +171,78 @@ of the dashboard back them up:
   was missed. It shows on the admin list as "redo asked"; book the redo with them yourself.
 
 ## Inspection videos
-On the admin page you can upload a file of up to 50 MB (the free plan's limit), or paste a link.
-A 10–15 minute walkthrough is usually much bigger than 50 MB, so an **unlisted YouTube** link is
-the easy route; it plays inside the owner's report. Google Drive links shared as "anyone with
-the link" also play inside the report. Uploaded files stay private: only that owner can play
-them, and only after you publish the report.
+
+### How it works
+- **The inspector's phone page.** On **Admin → Inspectors**, press *Make phone link* and send it
+  to the inspector on WhatsApp. It opens `inspect.html` in their phone's browser: nothing to
+  install, no password. It's in Bengali with an English button, with big buttons and pictures.
+  It shows their visits, a button to call the key holder, the map, and the visit code to say at
+  the door. *Start recording* films the whole walkthrough in one take, with the phone's location
+  and time at the start and the end. Only a hash of each link is kept; a new link replaces the
+  old one at once, and turning off *Can be assigned* stops it too.
+- **Uploading.** The video is saved on the phone every few seconds while recording, then sent in
+  8 MB pieces straight to the video storage. On Android it waits for Wi-Fi unless the inspector
+  taps *Send now on mobile data*. If the connection drops or the page is closed, it carries on
+  from the last piece next time the page is open.
+- **The owner** sees a *Walkthrough video* card on their booking as soon as the upload finishes,
+  and can play it any time after, whether or not you've written the report yet. Each play uses a
+  private link that works for 3 hours.
+- **You** see each recording on the admin booking page: the phone's time, our server's time, map
+  links for where it started and ended, how far that is from earlier recordings at the same
+  place, and warnings if there's no location or the date is far from the visit.
+- Phones: Chrome on Android, Safari on iPhone (iOS 14.5 or later). The first time, the phone asks
+  to use the camera, microphone and location; the inspector should say yes to all three.
+- Size: recordings are about 4 Mbit/s at 1080p, so roughly **30 MB a minute** (about 360 MB for a
+  12-minute walkthrough), a quarter of a phone camera's usual size and still sharp.
+
+### Video storage: Cloudflare R2 (recommended)
+Prices checked on 14 December 2026, in US dollars:
+
+| | Cloudflare R2 | Supabase Pro storage | Bunny Stream |
+|---|---|---|---|
+| Storage | $0.0185 per GB a month, first 10 GB free | 100 GB included in $25 a month, then $0.0213 per GB | $0.01 per GB a month |
+| Owners watching | free, no download charges | 250 GB a month included, then $0.09 per GB | $0.03 per GB in Asia |
+| Uploads and plays | free at this size (first million uploads a month included) | included | included |
+
+At 100 inspections a month of about 12 minutes each, R2 comes to **under $1 the first month**,
+and about **$8 a month after a year** if you keep every video (about 430 GB). Owners watching
+costs nothing. Unlisted YouTube isn't private (anyone with the link can watch), so it isn't used.
+
+**Setting it up is yours to do**, because it opens an account with a card on file:
+1. Make a Cloudflare account, open **R2 Object Storage**, and turn on the R2 plan. It asks for a
+   card even for the free 10 GB.
+2. **Create bucket** named `mamabari-videos`, location *Asia-Pacific*. Leave public access off.
+3. In the bucket's **Settings → CORS policy**, add:
+   ```json
+   [{"AllowedOrigins":["https://subhobose.github.io"],"AllowedMethods":["PUT","GET"],"AllowedHeaders":["Content-Type"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+   ```
+4. **R2 → Manage API tokens → Create API token**: permission *Object Read & Write*, applied to
+   `mamabari-videos` only. Keep the page open: it shows the access key ID, the secret access key
+   and the endpoint (`https://<account id>.r2.cloudflarestorage.com`) once.
+5. In Supabase, **Edge Functions → Secrets**, add these. Type the two keys in yourself; don't
+   paste them into a chat.
+   - `VIDEO_S3_ENDPOINT`: the endpoint from step 4
+   - `VIDEO_S3_BUCKET`: `mamabari-videos`
+   - `VIDEO_S3_REGION`: `auto`
+   - `VIDEO_S3_ACCESS_KEY_ID` and `VIDEO_S3_SECRET_ACCESS_KEY`: from step 4
+6. Make a phone link for yourself (add yourself as an inspector and assign yourself a test
+   booking), open it on your phone and record 30 seconds. It should show on the booking.
+
+Until step 5 is done, the phone page still records and keeps the video on the phone, and says
+the office hasn't turned on sending yet. It sends by itself once the secrets are in.
+
+The free Supabase plan pauses a project after 7 days without visitors, which would stop the site
+working until you restore it. Plan on Supabase Pro ($25 a month) once real owners are booking.
+
+### Older ways, still there
+On the admin booking page you can still upload a file of up to 50 MB or paste a YouTube or
+Google Drive link; that shows inside the report once you publish it.
 
 ## Trying it on your own computer
 With Docker and the Supabase command-line tool installed, run `supabase start`, then
-`supabase functions serve --env-file <file with the four secrets>`. Point `assets/config.js` at
+`supabase functions serve --env-file <file with the secrets>`. Point `assets/config.js` at
 `http://127.0.0.1:54321` with the local anon key. The checks in `supabase/tests/` run against
-that local copy, using `mock-razorpay.js` in place of Razorpay.
+that local copy, using `mock-razorpay.js` in place of Razorpay and the local Supabase storage's
+S3 endpoint in place of R2 (`VIDEO_S3_ENDPOINT=http://host.docker.internal:54321/storage/v1/s3`,
+region `local`, and the S3 keys from `supabase status`). Run them on a fresh database in this
+order: `backend-test.mjs`, `inspect-test.mjs`, then `ui-test.mjs`.

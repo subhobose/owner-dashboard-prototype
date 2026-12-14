@@ -240,8 +240,8 @@ const num = (v: unknown, lo: number, hi: number) =>
 const when = (v: unknown) => {
   if (typeof v !== "string") return null;
   const t = Date.parse(v);
-  // The phone's clock: accept anything within a week back and a day ahead of ours.
-  return Number.isFinite(t) && t > Date.now() - 7 * DAY && t < Date.now() + DAY ? new Date(t).toISOString() : null;
+  // The phone's clock: accept anything within 30 days back (a phone left offline) and a day ahead of ours.
+  return Number.isFinite(t) && t > Date.now() - 30 * DAY && t < Date.now() + DAY ? new Date(t).toISOString() : null;
 };
 async function sha256hex(s: string) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
