@@ -23,6 +23,8 @@ video and your written summary.
 ### 1. Supabase project
 1. Sign up at supabase.com and create a project. Pick the Mumbai (ap-south-1) region.
 2. Open **SQL Editor**, paste all of `supabase/migrations/20261209160000_init.sql`, and run it.
+   Then paste and run `supabase/migrations/20261214130000_lowest_price.sql` the same way. If you
+   already ran the first file before 14 Dec, run only the second one.
 3. Under **Authentication → URL Configuration**:
    - Site URL: `https://subhobose.github.io/owner-dashboard-prototype/dashboard.html`
    - Redirect URLs: add the same address.
@@ -92,7 +94,9 @@ Each owner's first 5 inspections cost ₹1,499. After that, an inspection costs
 (₹500 + ₹200 per room + ₹0.50 per sq ft) × a value step, where the value is the carpet area times
 the going rate per sq ft for the place's pin code: ×1.0 under ₹50 lakh, ×1.2 up to ₹1.5 crore,
 ×1.5 above. Rooms are bedrooms, living rooms, kitchens and bathrooms. The inspector's share is
-30%. The database works the price out, so the browser can't change it.
+30%. No inspection ever costs less than ₹1,499: a small place that works out lower is charged
+₹1,499, and the owner's price breakdown shows both figures. The database works the price out, so
+the browser can't change it.
 
 **Admin → Prices and area rates** lets you change every one of these numbers and keep the table of
 rates by pin code. Only three are filled in to start (Salt Lake 700064 and 700091, Ballygunge

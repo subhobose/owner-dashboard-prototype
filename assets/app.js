@@ -12,18 +12,20 @@
   const bookings = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || []; } catch (e) { return []; } };
   const saveBooking = (b) => localStorage.setItem(BOOK_KEY, JSON.stringify([b, ...bookings()]));
   // Sample pricing for the sample flat: first 5 inspections ₹1,499, then
-  // (₹500 + ₹200 a room + ₹0.50 a sq ft) × a value step. The real numbers come from the server.
+  // (₹500 + ₹200 a room + ₹0.50 a sq ft) × a value step, never below ₹1,499. The real numbers come from the server.
   function demoPrice(s) {
     const done = (window.OWNER.inspections || []).length + bookings().length, n = done + 1;
     const ord = (k) => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
     const rooms = 6, sqft = 1050, rate = 17500, value = sqft * rate;
     const sub = 500 + 200 * rooms + 0.5 * sqft, step = value < 5e6 ? 1 : value <= 1.5e7 ? 1.2 : 1.5;
-    const after = Math.round(sub * step), intro = n <= 5, price = intro ? s.price : after;
+    const MIN = 1499, worked = Math.round(sub * step), after = Math.max(worked, MIN), intro = n <= 5, price = intro ? s.price : after;
     const lines = `
       <div class="line"><span>Base</span><span>₹500</span></div>
       <div class="line"><span>${rooms} rooms × ₹200</span><span>${inr(200 * rooms)}</span></div>
       <div class="line"><span>${sqft.toLocaleString("en-IN")} sq ft × ₹0.50</span><span>${inr(sqft / 2)}</span></div>
-      <div class="line"><span>Value step ×${step.toFixed(1)}<br><span class="muted small">Worth about ₹${(value / 1e7).toFixed(2)} crore: ${sqft.toLocaleString("en-IN")} sq ft × ${inr(rate)} per sq ft (Salt Lake rate)</span></span><span></span></div>`;
+      <div class="line"><span>Value step ×${step.toFixed(1)}<br><span class="muted small">Worth about ₹${(value / 1e7).toFixed(2)} crore: ${sqft.toLocaleString("en-IN")} sq ft × ${inr(rate)} per sq ft (Salt Lake rate)</span></span><span></span></div>${worked < MIN ? `
+      <div class="line"><span>Comes to</span><span class="muted">${inr(worked)}</span></div>
+      <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${inr(MIN)}, so this place is charged that.</span></span><span>${inr(MIN)}</span></div>` : ""}`;
     return `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
       <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>
       ${intro ? `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first 5</span></span><span>${inr(price)}</span></div>

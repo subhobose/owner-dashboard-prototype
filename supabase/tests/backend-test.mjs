@@ -144,6 +144,21 @@ ok(b6.data.inspector_paise === 77400 && b6.data.price_detail.formula_paise === 2
 const holdQ = await a.rpc("quote_inspection", { p_property: place.data.id });
 ok(holdQ.data?.visit_no === 7, "an unpaid booking from the last 2 hours counts toward the visit number");
 
+// Lowest price: a 300 sq ft studio (3 rooms) works out to ₹1,250, so it's charged ₹1,499
+const studio = await a.from("properties").insert({ label: "Studio 1A", locality: "Dum Dum", bedrooms: 1, living_rooms: 0, kitchens: 1, bathrooms: 1, carpet_sqft: 300, pincode: "700028" }).select().single();
+ok(!studio.error, "owner adds a small studio " + (studio.error?.message ?? ""));
+const qs = await a.rpc("quote_inspection", { p_property: studio.data?.id });
+ok(qs.data && !qs.data.intro && qs.data.formula_paise === 125000 && qs.data.amount_paise === 149900 && qs.data.floored === true && qs.data.min_price_paise === 149900 && qs.data.after_intro_floored === true,
+  "after the first 5, a studio that works out to ₹1,250 is charged the ₹1,499 lowest price " + JSON.stringify(qs.data && [qs.data.formula_paise, qs.data.amount_paise, qs.data.floored] || qs.error?.message));
+ok(q6.data?.floored === false && q6.data.min_price_paise === 149900, "a bigger place isn't affected by the lowest price");
+const minA = await a.from("pricing_settings").update({ min_price_paise: 100 }).eq("id", 1).select();
+ok(minA.data?.length === 0 || !!minA.error, "owner can't lower the lowest price");
+await boss.from("pricing_settings").update({ min_price_paise: 120000 }).eq("id", 1);
+const qs2 = await a.rpc("quote_inspection", { p_property: studio.data?.id });
+ok(qs2.data?.amount_paise === 125000 && qs2.data.floored === false, "admin can change the lowest price: at ₹1,200 the studio costs ₹1,250");
+await boss.from("pricing_settings").update({ min_price_paise: 149900 }).eq("id", 1);
+await a.from("properties").delete().eq("id", studio.data?.id);
+
 // Admin edits a rate: Salt Lake-style rate for this pin moves it to ×1.5
 const rateB = await boss.from("area_rates").upsert({ pincode: "700028", locality: "Dum Dum", rate_per_sqft: 17500 });
 ok(!rateB.error, "admin adds an area rate");
@@ -157,6 +172,8 @@ await boss.from("area_rates").delete().eq("pincode", "700028");
 // On-site count: the inspector finds 3 bathrooms and 1,000 sq ft on the 6th visit
 const own = await a.rpc("apply_onsite_count", { p_booking: b6.data.id, p_bedrooms: 2, p_living: 1, p_kitchens: 1, p_bathrooms: 3, p_sqft: 1000, p_update_place: true });
 ok(!!own.error, "owner can't record an on-site count");
+const adjS = await boss.rpc("apply_onsite_count", { p_booking: b6.data.id, p_bedrooms: 1, p_living: 0, p_kitchens: 1, p_bathrooms: 1, p_sqft: 300, p_update_place: false });
+ok(adjS.data?.adjusted_amount_paise === 149900 && adjS.data.adjustment_paise === -108100, "an on-site count can't take a later visit below ₹1,499 " + JSON.stringify(adjS.data ?? adjS.error?.message));
 const adj = await boss.rpc("apply_onsite_count", { p_booking: b6.data.id, p_bedrooms: 2, p_living: 1, p_kitchens: 1, p_bathrooms: 3, p_sqft: 1000, p_update_place: true });
 ok(adj.data?.adjusted_amount_paise === 288000 && adj.data.adjustment_paise === 30000 && adj.data.inspector_paise === 86400, "on-site count (7 rooms, 1,000 sq ft) gives ₹2,880: a ₹300 top-up, inspector ₹864 " + JSON.stringify(adj.data ?? adj.error?.message));
 const pl2 = await a.from("properties").select("rooms, carpet_sqft").eq("id", place.data.id).single();

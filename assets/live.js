@@ -434,7 +434,14 @@
       <div class="line"><span>Base</span><span>${rs(q.base_paise)}</span></div>
       <div class="line"><span>${q.rooms} rooms × ${rs(q.per_room_paise)}</span><span>${rs(q.rooms * q.per_room_paise)}</span></div>
       <div class="line"><span>${Number(q.sqft).toLocaleString("en-IN")} sq ft × ₹${(q.per_sqft_paise / 100).toFixed(2).replace(/\.00$/, "")}</span><span>${rs(q.sqft * q.per_sqft_paise)}</span></div>
-      <div class="line"><span>Value step ×${Number(q.multiplier).toFixed(1)}<br><span class="muted small">Worth about ${lakh(q.valuation_rupees)}: ${Number(q.sqft).toLocaleString("en-IN")} sq ft × ${inr(q.rate_per_sqft)} per sq ft (${area})</span></span><span></span></div>`;
+      <div class="line"><span>Value step ×${Number(q.multiplier).toFixed(1)}<br><span class="muted small">Worth about ${lakh(q.valuation_rupees)}: ${Number(q.sqft).toLocaleString("en-IN")} sq ft × ${inr(q.rate_per_sqft)} per sq ft (${area})</span></span><span></span></div>${floorLines(q)}`;
+  }
+  // When the size-and-value price comes in under the lowest price, say so and show both.
+  function floorLines(q) {
+    if (!(q.min_price_paise > 0) || !(q.formula_paise < q.min_price_paise)) return "";
+    return `
+      <div class="line"><span>Comes to</span><span class="muted">${rs(q.formula_paise)}</span></div>
+      <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${rs(q.min_price_paise)}, so this place is charged that.</span></span><span>${rs(q.min_price_paise)}</span></div>`;
   }
   function priceBox(s, q) {
     const n = q.visit_no;
@@ -1057,6 +1064,7 @@
         <h3>Introductory price</h3>
         <div class="row-2">${f("intro_visits", "Introductory inspections per owner", st.intro_visits)}${f("intro_price", "Introductory price (₹)", r(st.intro_price_paise))}</div>
         <h3>After that: (base + per room + per sq ft) × value step</h3>
+        <div class="row-2">${f("min_price", "Lowest price, never less (₹)", r(st.min_price_paise ?? 149900))}<span></span></div>
         <div class="row-2">${f("base", "Base (₹)", r(st.base_paise))}${f("per_room", "Per room (₹)", r(st.per_room_paise))}</div>
         <div class="row-2">${f("per_sqft", "Per sq ft (₹)", r(st.per_sqft_paise), "0.01")}${f("default_rate_per_sqft", "Citywide rate (₹ per sq ft)", st.default_rate_per_sqft)}</div>
         <h3>Value steps</h3>
@@ -1081,7 +1089,7 @@
       const fd = new FormData(e.target), n = (k) => Number(fd.get(k));
       const paise = (k) => Math.round(n(k) * 100);
       const patch = {
-        intro_visits: n("intro_visits"), intro_price_paise: paise("intro_price"), base_paise: paise("base"),
+        intro_visits: n("intro_visits"), intro_price_paise: paise("intro_price"), min_price_paise: paise("min_price"), base_paise: paise("base"),
         per_room_paise: paise("per_room"), per_sqft_paise: paise("per_sqft"), default_rate_per_sqft: n("default_rate_per_sqft"),
         band1_upto_rupees: Math.round(n("band1_lakh") * 1e5), band1_multiplier: n("band1_multiplier"),
         band2_upto_rupees: Math.round(n("band2_lakh") * 1e5), band2_multiplier: n("band2_multiplier"),
