@@ -265,6 +265,65 @@ ok(!!(await b.storage.from("inspector-photos").createSignedUrl(photoPath, 60)).e
 const sched = await a.from("bookings").select("visit_at, live_link").eq("ref", paidRef).single();
 ok(sched.data.live_link.startsWith("https://meet.google.com/") && sched.data.visit_at.startsWith("2027-01-10T05:00:00"), "owner sees the time and the live link");
 
+// Inspector phone page and walkthrough videos (functions inspector-api and video-access, local S3)
+await admin.storage.createBucket("visit-videos", { public: false }).catch(() => {});
+const insApi = (key, action, extra = {}) =>
+  fetch(URL + "/functions/v1/inspector-api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, action, ...extra }) })
+    .then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
+const vidApi = async (client, body) => { const r = await client.functions.invoke("video-access", { body }); return r.error ? { status: r.error.context?.status, data: await r.error.context?.json?.().catch(() => null) } : { status: 200, data: r.data }; };
+ok((await vidApi(a, { action: "issue_link", inspector_id: ins.data.id })).status === 403, "an owner can't make an inspector link");
+const link1 = await vidApi(boss, { action: "issue_link", inspector_id: ins.data.id });
+ok(typeof link1.data?.key === "string" && link1.data.key.length >= 40, "admin makes the inspector's private phone link");
+const linkRow = (await admin.from("inspector_links").select("*").eq("inspector_id", ins.data.id).single()).data;
+ok(linkRow.key_hash === crypto.createHash("sha256").update(link1.data.key).digest("hex") && !JSON.stringify(linkRow).includes(link1.data.key), "only a hash of the key is stored");
+ok(!(await a.from("inspector_links").select("*")).data?.length && !(await boss.from("inspector_links").select("*")).data?.length, "no browser can read the link table, not even the admin's");
+const lst = await boss.rpc("inspector_link_status");
+ok(lst.data?.length === 1 && lst.data[0].inspector_id === ins.data.id && !("key_hash" in lst.data[0]), "admin sees who has a link, without the key");
+ok(!!(await a.rpc("inspector_link_status")).error, "an owner can't");
+ok((await insApi("x".repeat(43), "me")).status === 401, "a wrong key is refused");
+const me = await insApi(link1.data.key, "me");
+const myVisit = me.data?.visits?.find((x) => x.ref === paidRef);
+ok(me.status === 200 && me.data.inspector.name === "R. Das" && me.data.inspector.photo && me.data.storage_ready === true, "inspector opens their page: name, photo, storage ready");
+ok(myVisit && myVisit.visit_code && myVisit.visit_code === (await admin.from("bookings").select("visit_code").eq("ref", paidRef).single()).data.visit_code && myVisit.properties?.label === "Flat 2C" && myVisit.key_contact_name === "Bikash", "they see the assigned visit with its code, place and key holder " + JSON.stringify(myVisit && { code: myVisit.visit_code, place: myVisit.properties?.label }));
+ok(!me.data.visits.some((x) => x.ref === co.data.ref), "visits not assigned to them aren't listed");
+ok(!!(await admin.from("inspector_links").select("last_used_at").eq("inspector_id", ins.data.id).single()).data.last_used_at, "the link's last use is recorded");
+const firstBid = (await admin.from("bookings").select("id").eq("ref", co.data.ref).single()).data.id;
+const now = new Date().toISOString();
+ok((await insApi(link1.data.key, "start", { booking_id: firstBid, mime: "video/mp4", started_at: now })).status === 403, "can't record a visit that isn't theirs");
+ok((await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "text/html", started_at: now })).status === 400, "only video files");
+const vs1 = await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "video/mp4;codecs=avc1", started_at: now, lat: 22.6, lng: 88.4, accuracy: 12 });
+ok(vs1.status === 200 && vs1.data.video_id && vs1.data.part_size === 8 * 1024 * 1024, "upload starts " + JSON.stringify(vs1.data));
+ok(!(await a.from("visit_videos").select("*")).data?.length, "the owner doesn't see an unfinished upload");
+const sg = await insApi(link1.data.key, "sign", { video_id: vs1.data.video_id, parts: [1, 2] });
+ok(sg.data?.urls?.[1] && sg.data.urls[2] && !sg.data.urls[1].includes(link1.data.key), "the page gets signed part links");
+const p1 = Buffer.alloc(5 * 1024 * 1024 + 7, 1), p2 = Buffer.alloc(1000, 2);
+const put1 = await fetch(sg.data.urls[1], { method: "PUT", body: p1 });
+const put2 = await fetch(sg.data.urls[2], { method: "PUT", body: p2 });
+ok(put1.ok && put2.ok && put1.headers.get("etag") && put2.headers.get("etag"), "both parts upload straight to storage (" + put1.status + "," + put2.status + ")");
+const done = await insApi(link1.data.key, "complete", { video_id: vs1.data.video_id, parts: [{ n: 1, etag: put1.headers.get("etag") }, { n: 2, etag: put2.headers.get("etag") }], duration_s: 61.4, ended_at: new Date(Date.now() + 1000).toISOString(), lat: 22.6001, lng: 88.4001, accuracy: 9 });
+ok(done.data?.ok === true, "upload finishes " + JSON.stringify(done.data));
+ok((await insApi(link1.data.key, "complete", { video_id: vs1.data.video_id, parts: [] })).data?.already === true, "finishing twice is harmless");
+const vrow = (await admin.from("visit_videos").select("*").eq("id", vs1.data.video_id).single()).data;
+ok(vrow.status === "ready" && Number(vrow.bytes) === p1.length + p2.length && vrow.duration_s === 61 && vrow.start_lat === 22.6 && vrow.end_accuracy_m === 9 && vrow.completed_at, "the recording is saved with its size, length, places and times");
+ok((await admin.from("bookings").select("status").eq("id", myVisit.id).single()).data.status === "visited", "the booking moves to visited");
+const ownV = await a.from("visit_videos").select("id, status, duration_s").eq("booking_id", myVisit.id);
+ok(ownV.data?.length === 1 && ownV.data[0].status === "ready", "the owner sees the finished recording at once");
+ok(!(await b.from("visit_videos").select("*")).data?.length, "another owner doesn't");
+const play = await vidApi(a, { action: "play", video_id: vs1.data.video_id });
+const got = play.data?.url ? await fetch(play.data.url) : null;
+ok(got?.ok && (await got.arrayBuffer()).byteLength === p1.length + p2.length && play.data.mime === "video/mp4", "the owner plays it from storage any time");
+ok((await vidApi(b, { action: "play", video_id: vs1.data.video_id })).status === 404, "another owner can't play it");
+ok((await vidApi(boss, { action: "play", video_id: vs1.data.video_id })).status === 200, "the admin can");
+const vs2 = await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "video/webm", started_at: now });
+await insApi(link1.data.key, "discard", { video_id: vs2.data.video_id });
+ok((await admin.from("visit_videos").select("status").eq("id", vs2.data.video_id).single()).data.status === "discarded", "a recording can be dropped before it finishes");
+ok((await insApi(link1.data.key, "sign", { video_id: vs2.data.video_id, parts: [1] })).status === 404, "and then takes no more parts");
+const link2 = await vidApi(boss, { action: "issue_link", inspector_id: ins.data.id });
+ok((await insApi(link1.data.key, "me")).status === 401 && (await insApi(link2.data.key, "me")).status === 200, "a new link replaces the old one, which stops working");
+await boss.from("inspectors").update({ active: false }).eq("id", ins.data.id);
+ok((await insApi(link2.data.key, "me")).status === 401, "an inactive inspector's link stops working");
+await boss.from("inspectors").update({ active: true }).eq("id", ins.data.id);
+
 // Free redo within 7 days of the report
 ok(!!(await b.rpc("request_redo", { p_booking: bid, p_note: "x" })).error, "another owner can't ask for a redo");
 ok(!!(await a.rpc("request_redo", { p_booking: bid, p_note: " " })).error, "a redo needs a note");

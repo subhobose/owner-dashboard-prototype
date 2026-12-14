@@ -41,9 +41,21 @@ const db = {
   insert: async (table: string, row: Row) => (await rest("POST", table, row))[0],
   update: (table: string, filters: Record<string, string>, patch: Row) =>
     rest("PATCH", `${table}?${q(filters)}`, patch),
+  // Any read the REST API understands, e.g. "bookings?select=id,properties(label)&status=eq.paid".
+  get: (path: string) => rest("GET", path),
   // Calls a database function, e.g. quote_place.
   rpc: async (fn: string, args: Row) => (await rest("POST", `rpc/${fn}`, args)) as unknown as Row,
 };
+
+// A link to a private file in Supabase Storage that works for `expires` seconds, or null.
+async function storageLink(bucket: string, path: string, expires = 3600): Promise<string | null> {
+  const res = await fetch(`${BASE}/storage/v1/object/sign/${bucket}/${path}`, {
+    method: "POST", headers: { ...keyHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: expires }),
+  });
+  if (!res.ok) return null;
+  const d = await res.json();
+  return d.signedURL ? `${BASE}/storage/v1${d.signedURL}` : null;
+}
 
 // Returns the signed-in user ({ id, email }) for this request, or null.
 async function requestUser(req: Request): Promise<{ id: string; email?: string } | null> {
@@ -81,6 +93,7 @@ const serve = (fn: (req: Request) => Promise<Response>) =>
     try { return await fn(req); }
     catch (e) { console.error(e); return json({ error: "Something went wrong on our side. Please try again." }, 500); }
   });
+
 
 // ---------- verify-payment ----------
 // Called by the dashboard after Razorpay Checkout succeeds. Checks Razorpay's signature
