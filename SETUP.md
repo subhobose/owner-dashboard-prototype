@@ -83,12 +83,40 @@ An **Admin** item then appears in the dashboard menu.
 Put the Project URL and publishable key in `assets/config.js` and set `mode: "test"`. The
 dashboard then shows a "Test mode" bar, and payments use Razorpay's test cards and UPI IDs.
 
-## Going live later
-- Complete Razorpay's KYC and account activation. Razorpay reviews the website, so the site
-  will need contact details and pages for terms, privacy, and refunds and cancellations.
-- Ask Razorpay to enable **international payments**, so owners can pay with cards issued abroad.
-- Generate live keys and replace `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` with them. Add a
-  webhook in live mode too, and set `mode: "live"` in `assets/config.js`.
+## Going live: checklist
+Do these in order. Each one is yours to do in your own Razorpay dashboard; nothing here is
+submitted for you.
+
+1. **Fill in the policy pages.** `contact.html`, `terms.html`, `privacy.html`, `refunds.html`
+   and `delivery.html` have yellow dashed boxes like **[Registered business name]**. Replace each
+   with your real details: business name, address, phone, support email, grievance officer, the
+   video storage provider, and whether prices include GST. Search the files for `class="ph"` to
+   find them all. Read every page once: they are drafts for you to check, not legal advice.
+2. **Remove the prototype notes.** Take out the "Prototype · placeholder brand name" bar at the
+   top of `index.html` and the "placeholder name" line in its footer, and make sure the landing
+   page shows no example quotes as if they were real.
+3. **Business verification (KYC).** In Razorpay, complete account activation: business type, PAN,
+   bank account, and business proof. When it asks for your website, give
+   `https://subhobose.github.io/owner-dashboard-prototype/` (or your own domain) and these links:
+   - About us and Contact us: `contact.html`
+   - Pricing: `terms.html#pricing`
+   - Terms and conditions: `terms.html`
+   - Privacy policy: `privacy.html`
+   - Refund and cancellation policy: `refunds.html`
+   - Shipping and delivery policy: `delivery.html`
+   Razorpay may also ask for a sample invoice and, because owners sign in to pay, a test login.
+   Create a separate Google account for their reviewer rather than sharing yours.
+4. **Request international payments.** Once activated: Account & Settings → International
+   payments → Activate, and follow the steps it shows. Razorpay needs the terms, privacy, refund
+   and shipping pages above before it will turn this on.
+5. **Live keys and webhook.** Generate live keys in Razorpay (Account & Settings → API keys, in
+   live mode). In Supabase, replace the `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` secrets with
+   the live ones. In Razorpay's live mode, add the same webhook as in test mode
+   (`…/functions/v1/razorpay-webhook`, events `payment.captured` and `order.paid`) with a new
+   secret, and put that secret in `RAZORPAY_WEBHOOK_SECRET`.
+6. **Switch the site to live.** Set `mode: "live"` in `assets/config.js`.
+7. **Try one real payment** with your own card for the lowest price, check it shows as paid on the
+   dashboard and in Razorpay, then refund it from the Razorpay dashboard.
 
 ## Prices
 Each owner's first 5 inspections cost ₹1,499. After that, an inspection costs
