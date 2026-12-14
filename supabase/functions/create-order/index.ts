@@ -3,6 +3,10 @@
 // The visit code is made by the database when the booking is saved.
 // Body: { service_id, property_id, visit_date, time_slot, key_holder_kind, key_contact_name,
 //         key_contact_phone, focus[], notes, summary_language }  or  { retry_ref } to pay an unpaid booking.
+// Launch offer: an owner's first inspection has its own price (pricing_settings.first_price_paise).
+// If that price is set to ₹0, the booking needs no payment, but the place's proof of ownership must be
+// uploaded first, the visit is set up only once an admin has checked it, and each owner account gets
+// one free inspection.
 import { cors, db, json, razorpay, requestUser , serve } from "../_shared/common.ts";
 
 const SLOTS = ["9 am – 12 pm", "12 – 3 pm", "3 – 6 pm"];
@@ -46,7 +50,8 @@ serve(async (req) => {
 
   const user = await requestUser(req);
   if (!user) return json({ error: "Please sign in again." }, 401);
-  if (!razorpay.keyId || !razorpay.keySecret) return json({ error: "Payments aren't set up yet." }, 503);
+  const paymentsReady = !!(razorpay.keyId && razorpay.keySecret);
+  const noPayments = () => json({ error: "Payments aren't set up yet." }, 503);
 
   let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
@@ -63,6 +68,17 @@ serve(async (req) => {
     prefill: { name: profile?.full_name ?? "", email: profile?.email ?? user.email ?? "", contact: profile?.phone ?? "" },
   });
 
+  // The free first inspection: needs the place's proof of ownership uploaded (or already checked).
+  const proofReady = async (propertyId: string) => {
+    const pl = await db.one("properties", "ownership_status", { id: propertyId, owner_id: user.id });
+    return pl && (pl.ownership_status === "uploaded" || pl.ownership_status === "verified");
+  };
+  const NEED_PROOF = "Add your proof of ownership first: the free first inspection is only for the place's owner.";
+  const USED_FREE = "You've already booked your free first inspection.";
+  const isDuplicate = (e: unknown) => /23505|bookings_one_free_per_owner/.test(String((e as Error)?.message ?? e));
+  const freeDone = (booking: { ref: string; visit_no?: number }) =>
+    json({ free: true, ref: booking.ref, amount: 0, visit_no: booking.visit_no ?? 1 });
+
   // Paying for a booking that was started but not paid. The price is checked again, since the
   // owner may have paid for other inspections since (which changes which visit this is).
   if (b.retry_ref) {
@@ -70,6 +86,18 @@ serve(async (req) => {
     if (!bk) return json({ error: "Booking not found." }, 404);
     if (bk.status !== "awaiting_payment") return json({ error: "This booking is already paid." }, 409);
     const quote = await db.rpc("quote_place", { p_property: bk.property_id, p_exclude: bk.id });
+    if (quote.free) {
+      // It has become this owner's first inspection, so it's free.
+      if (!(await proofReady(bk.property_id))) return json({ error: NEED_PROOF }, 400);
+      try {
+        await db.update("bookings", { id: bk.id, status: "awaiting_payment" }, {
+          amount_paise: 0, visit_no: quote.visit_no, inspector_paise: quote.inspector_paise, price_detail: quote,
+          free_offer: true, status: "paid", razorpay_order_id: null,
+        });
+      } catch (e) { if (isDuplicate(e)) return json({ error: USED_FREE }, 409); throw e; }
+      return freeDone({ ref: bk.ref, visit_no: quote.visit_no });
+    }
+    if (!paymentsReady) return noPayments();
     const repriced = quote.amount_paise !== bk.amount_paise;
     if (repriced) { bk.amount_paise = quote.amount_paise; bk.razorpay_order_id = null; }
     await db.update("bookings", { id: bk.id }, {
@@ -112,6 +140,9 @@ serve(async (req) => {
   const lang = LANGS.includes(str(b.summary_language, 20)) ? str(b.summary_language, 20) : "English";
 
   const quote = await db.rpc("quote_place", { p_property: place.id });
+  const free = quote.free === true;
+  if (free && !(await proofReady(place.id))) return json({ error: NEED_PROOF }, 400);
+  if (!free && !paymentsReady) return noPayments();
 
   let ref = newRef();
   for (let i = 0; i < 3; i++) {
@@ -128,8 +159,13 @@ serve(async (req) => {
       focus, notes: str(b.notes, 1000) || null, summary_language: lang,
       amount_paise: quote.amount_paise, visit_no: quote.visit_no,
       inspector_paise: quote.inspector_paise, price_detail: quote,
+      ...(free ? { free_offer: true, status: "paid" } : {}),
     });
-  } catch (e) { console.error(e); return json({ error: "Couldn't save the booking." }, 500); }
+  } catch (e) {
+    if (free && isDuplicate(e)) return json({ error: USED_FREE }, 409);
+    console.error(e); return json({ error: "Couldn't save the booking." }, 500);
+  }
+  if (free) return freeDone(booking);
 
   let orderId: string;
   try { orderId = await makeOrder(booking.amount_paise, booking.ref, booking.id); }

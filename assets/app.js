@@ -28,6 +28,8 @@
       <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${inr(MIN)}, so this place is charged that.</span></span><span>${inr(MIN)}</span></div>` : ""}`;
     return `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
       <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>
+      <div class="offer-badge">Launch offer: first inspection ₹750</div>
+      <p class="muted small" style="margin:0 0 8px">New owners pay ₹750 for their first inspection. This sample owner has had theirs.</p>
       ${intro ? `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first 5</span></span><span>${inr(price)}</span></div>
         <div class="line total"><span>Total</span><span>${inr(price)}</span></div>
         <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>
@@ -217,7 +219,7 @@
       <div class="txt">
         ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available in Kolkata</span>'}
         <h2 id="sheet-title" style="margin-top:10px">${esc(s.name)}</h2>
-        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
+        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${s.offerNote ? `<p class="small" style="margin-top:-4px"><b>${esc(s.offerNote)}</b></p>` : ""}${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
         <p>${esc(s.description)}</p>
         <h4>What's included</h4>
         <ul class="check-list">${s.includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>

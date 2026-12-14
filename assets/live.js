@@ -36,6 +36,7 @@
   // Go to a screen; re-render when we're already there (hashchange wouldn't fire).
   const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
   let cache = null;         // { places, bookings, reports }
+  let offerNow = null;      // launch offer: { on, price } for a first inspection (set on the admin Prices page)
 
   // ---------- Small helpers ----------
   function toast(msg) {
@@ -48,7 +49,10 @@
     document.querySelectorAll("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   }
   const fmtDate = (d) => new Date(d + (String(d).length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-  const tag = (status) => { const [t, c] = STATUS[status] || [status, "grey"]; return `<span class="tag ${c}">${esc(t)}</span>`; };
+  const tag = (status, b) => {
+    const [t, c] = b && b.free_offer && status === "paid" ? ["Booked free · confirming time", "teal"] : STATUS[status] || [status, "grey"];
+    return `<span class="tag ${c}">${esc(t)}</span>`;
+  };
   const initials = (name, email) => ((name || email || "?").split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
   function minDate() { const d = new Date(Date.now() + 5.5 * 3600e3); d.setUTCDate(d.getUTCDate() + 2); return d.toISOString().slice(0, 10); }
   async function fnError(error) {
@@ -116,12 +120,14 @@
   // ---------- Data ----------
   async function load(force) {
     if (cache && !force) return cache;
-    const [places, bookings, reports, inspectors] = await Promise.all([
+    const [places, bookings, reports, inspectors, offer] = await Promise.all([
       sb.from("properties").select("*").eq("owner_id", me.user.id).order("created_at"),
       sb.from("bookings").select("*").eq("owner_id", me.user.id).order("created_at", { ascending: false }),
       sb.from("reports").select("*"),
       sb.from("inspectors").select("id, name, photo_path, police_verified_on"),
+      sb.from("pricing_settings").select("first_offer, first_price_paise").eq("id", 1).maybeSingle(),
     ]);
+    if (offer.data) offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise };
     const err = places.error || bookings.error || reports.error || inspectors.error;
     if (err) throw err;
     cache = { places: places.data, bookings: bookings.data, reports: reports.data, inspectors: inspectors.data };
@@ -228,7 +234,7 @@
           <div><b>Who's there</b>${esc(OCCUPANCY[pl.occupancy] || "")}</div>
           ${pl.key_holder ? `<div><b>Key with</b>${esc(pl.key_holder)}</div>` : ""}
           <div><b>Last checked</b>${booking && report ? esc(fmtDate(booking.visit_date)) : "Not yet"}</div>
-          ${q ? `<div><b>Next inspection</b>${rs(q.amount_paise)}${q.intro ? " (introductory)" : ""}</div>` : ""}
+          ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
           <div><b>Proof it's yours</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
         <a class="small" href="#place/${pl.id}">Edit details</a>
@@ -247,7 +253,7 @@
     return `<button class="insp-row" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer" data-booking="${esc(b.ref)}">
       <div class="grow"><h4>${esc(whenText(b))}</h4>
       <div class="muted small">${esc(s ? s.name : b.service_id)} · ${esc(placeName(b.property_id))} · Ref ${esc(b.ref)}${PAID.includes(b.status) && b.visit_code && b.status !== "report_ready" ? " · Visit code " + esc(b.visit_code) : ""}</div></div>
-      ${tag(b.status)}
+      ${tag(b.status, b)}
     </button>`;
   }
 
@@ -415,7 +421,7 @@
       <div class="txt">
         ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available in Kolkata</span>'}
         <h2 id="sheet-title" style="margin-top:10px">${esc(s.name)}</h2>
-        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
+        ${soon ? "" : `<div class="price-line"><b>${inr(s.price)}</b><span class="muted small">per visit · ${esc(s.duration)}</span></div>${offerNote() ? `<p class="small" style="margin-top:-4px"><b>${esc(offerNote())}</b></p>` : ""}${s.priceNote ? `<p class="muted small" style="margin-top:-4px">${esc(s.priceNote)}</p>` : ""}`}
         <p>${esc(s.description)}</p>
         <h4>What's included</h4>
         <ul class="check-list">${s.includes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
@@ -424,6 +430,13 @@
           ? `<button class="btn btn-primary btn-block" data-act="waitlist" data-id="${s.id}">Tell me when it launches</button>`
           : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${inr(s.price)}</a>`}</div>
       </div>`);
+  }
+
+  // The launch offer in one line, from the current settings (or the sample wording before they load).
+  function offerNote() {
+    if (!offerNow) return svc("inspection") && svc("inspection").offerNote;
+    if (!offerNow.on) return "";
+    return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your proof that the place is yours"}. Then ₹1,499 for each of your next 4.`;
   }
 
   // ---------- Booking and payment ----------
@@ -448,7 +461,31 @@
     const head = `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
       <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>`;
     let body;
-    if (q.intro) {
+    if (q.free) {
+      const left = q.intro_left_after;
+      body = `
+        <div class="offer-badge">Launch offer: first inspection free</div>
+        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection is on us</span></span><span><s class="muted">${rs(q.intro_price_paise)}</s> ₹0</span></div>
+        <div class="line total"><span>Total</span><span>Free</span></div>
+        <p class="small" style="margin:10px 0 0">We set up a free inspection once we've checked your proof that the place is yours. One free inspection per account.</p>
+        <p class="small" style="margin:8px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
+        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
+          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+      return `${head}${body}
+      <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Book free inspection</button>
+      <p class="muted small" style="margin:10px 0 0">No payment needed. Our inspector checks your rooms and area on the visit, and those set the later price.</p>`;
+    } else if (q.offer) {
+      const left = q.intro_left_after;
+      body = `
+        <div class="offer-badge">Launch offer: first inspection ${rs(q.amount_paise)}</div>
+        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection, at the launch price</span></span><span>${q.intro_price_paise > q.amount_paise ? `<s class="muted">${rs(q.intro_price_paise)}</s> ` : ""}${rs(q.amount_paise)}</span></div>
+        <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
+        <p class="small" style="margin:10px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
+        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
+          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+    } else if (q.intro) {
       const left = q.intro_left_after;
       body = `
         <div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first ${q.intro_visits}</span></span><span>${rs(q.amount_paise)}</span></div>
@@ -465,7 +502,8 @@
     return `${head}${body}
       <div class="line"><span>Taxes</span><span class="muted">included</span></div>
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>
-      <p class="muted small" style="margin:10px 0 0">${q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our inspector checks your rooms and area on the visit, and those set the later price."
+      <p class="muted small" style="margin:10px 0 0">${q.offer ? "Our inspector checks your rooms and area on the visit, and those set the later price."
+        : q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our inspector checks your rooms and area on the visit, and those set the later price."
         : "If our inspector counts different rooms or area from what you entered, the price is worked out again after the visit: you pay the difference, or we refund it."}</p>
       <p class="muted small" style="margin:8px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>`;
   }
@@ -535,6 +573,15 @@
       try { current = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
       if (sel.value !== id) return;
       box.innerHTML = priceBox(s, current);
+      // The free first inspection needs the proof now, not later.
+      const later = form.querySelector("[name=proof_later]");
+      if (later) {
+        later.checked = false;
+        later.closest("label").hidden = !!current.free;
+        const note = document.getElementById("proof-free-note");
+        if (current.free && !note) later.closest("label").insertAdjacentHTML("afterend", `<p class="small" id="proof-free-note" style="margin:8px 0 0">Needed now for the free first inspection.</p>`);
+        if (!current.free && note) note.remove();
+      }
     };
     form.querySelector("[name=property_id]").addEventListener("change", showPrice);
     showPrice();
@@ -564,6 +611,11 @@
         return;
       }
       const proofIn = form.querySelector("[name=proof]"), file = proofIn && proofIn.files && proofIn.files[0];
+      if (current && current.free && proofIn && !file) {
+        toast("Add your proof of ownership: we need it for the free first inspection.");
+        proofIn.focus();
+        return;
+      }
       if (proofIn && !file && !fd.get("proof_later")) {
         toast("Add your proof of ownership, or tick that you'll add it before the visit.");
         proofIn.focus();
@@ -577,13 +629,13 @@
         try { await uploadProof(body.property_id, file); await load(true); }
         catch (err) { toast("Couldn't upload it: " + (err.message || err)); btn.disabled = false; btn.textContent = label; return; }
       }
-      btn.textContent = "Starting payment…";
-      await pay(body, () => { btn.disabled = false; btn.textContent = label; });
+      btn.textContent = current.free ? "Booking…" : "Starting payment…";
+      await pay(body, () => { btn.disabled = false; btn.textContent = label; }, current);
     });
   }
 
   // Creates (or reuses) the order, opens Razorpay Checkout, then confirms on the server.
-  async function pay(body, done) {
+  async function pay(body, done, quoted) {
     const { data, error } = await sb.functions.invoke("create-order", { body });
     if (error) {
       const msg = await fnError(error);
@@ -593,6 +645,8 @@
       return;
     }
     await load(true);
+    if (data.free) { location.hash = "#booking/" + data.ref + "/paid"; return; }
+    if (quoted && data.amount !== quoted.amount_paise && !data.repriced) toast("The price changed to " + rs(data.amount) + " since the page loaded.");
     if (data.repriced) toast("The price changed to " + rs(data.amount) + ", since you've had other inspections since you started this booking.");
     if (!window.Razorpay) { toast("The payment window didn't load. Check your connection and try again."); location.hash = "#booking/" + data.ref; return; }
     const rz = new window.Razorpay({
@@ -667,20 +721,22 @@
     const pl = cache.places.find((p) => p.id === b.property_id);
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
     const w = F.visitWhen(b, myTz());
+    const proofSt = (pl && pl.ownership_status) || "none";
     const steps = [
-      ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
+      b.free_offer ? ["Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
+        : ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
+      ...(b.free_offer ? [["Proof that it's yours checked", proofSt === "verified", proofSt === "verified" ? "" : "We set up the visit once we've checked it"]] : []),
       ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
       ["Visit" + (insp ? " by " + insp.name : ""), ["visited", "report_ready"].includes(b.status), w.ist + (w.local ? " · " + w.local : "")],
       ["Video and " + (b.summary_language || "English") + " summary", b.status === "report_ready", "Within 48 hours of the visit"],
     ];
     const active = ["paid", "scheduled", "visited"].includes(b.status);
-    const proofSt = (pl && pl.ownership_status) || "none";
     const redoOpen = rep && !b.redo_requested_at && Date.now() - new Date(rep.published_at).getTime() < 7 * 864e5;
     view.innerHTML = `
       <a href="#inspections" class="small">← All inspections</a>
-      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">Booked and paid</h1><p class="muted">Ref ${esc(b.ref)} · ${inr(b.amount_paise / 100)}</p></div>` : ""}
+      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${b.free_offer ? `<p class="small">We'll set up the visit once we've checked your proof that the place is yours.</p>` : ""}</div>` : ""}
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(s ? s.name : "Booking")}</h1>
-        <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status)}</div>
+        <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status, b)}</div>
       ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>Add proof that the place is yours</b>
         <div class="muted small">${proofSt === "rejected" ? "We couldn't read the last file. " : ""}We set up the visit once we've seen a property tax receipt or a page of the deed with your name. Only our team sees it.</div>
         ${proofForm(pl, "proof-form")}</div>` : ""}
@@ -716,7 +772,7 @@
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
         <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
-        <div><b>Price</b>${rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
+        <div><b>Price</b>${b.free_offer ? "Free" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.free_offer || (b.price_detail && b.price_detail.offer) ? ", launch offer" : b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}</div>
         <div><b>Their phone</b>${esc(b.key_contact_phone || "—")}</div>
         <div><b>Proof it's yours</b>${esc(PROOF[proofSt][0])}</div>
@@ -788,7 +844,7 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("bookings")
-      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
+      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const groups = [
@@ -803,14 +859,15 @@
         return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
           ${rows.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit">
             <div class="grow"><h4>${esc(F.visitWhen(b).ist)} · ${esc(b.ref)}</h4>
-            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")} · ${rs(b.amount_paise)}${b.visit_no ? " · visit " + b.visit_no : ""}${b.adjustment_paise ? (b.adjustment_paise > 0 ? " · top-up " : " · refund ") + rs(Math.abs(b.adjustment_paise)) : ""}${adminFlags(b)}</div></div>
-            ${tag(b.status)}</a>`).join("")}`;
+            <div class="muted small">${esc((b.profiles && (b.profiles.full_name || b.profiles.email)) || "")} · ${esc(b.properties ? b.properties.label + (b.properties.locality ? ", " + b.properties.locality : "") : "")} · ${b.free_offer ? "free" : rs(b.amount_paise)}${b.visit_no ? " · visit " + b.visit_no : ""}${b.adjustment_paise ? (b.adjustment_paise > 0 ? " · top-up " : " · refund ") + rs(Math.abs(b.adjustment_paise)) : ""}${adminFlags(b)}</div></div>
+            ${tag(b.status, b)}</a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No bookings yet.</p></div>`}`;
   }
 
   function adminFlags(b) {
     const f = [], st = b.properties && b.properties.ownership_status;
-    if (st === "uploaded") f.push("proof to check");
+    if (b.free_offer && b.status !== "cancelled") f.push("free first inspection");
+    if (st === "uploaded") f.push(b.free_offer ? "check proof before setting it up" : "proof to check");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st !== "verified" && st !== "uploaded") f.push("no proof yet");
     if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no inspector");
     if (b.redo_requested_at) f.push("redo asked");
@@ -837,7 +894,7 @@
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(b.ref)}</h1>
         <p class="muted" style="margin:0">${esc(w.ist)} · ${inr(b.amount_paise / 100)}${b.razorpay_payment_id ? " · " + esc(b.razorpay_payment_id) : ""}</p>
-        ${w.local ? `<p class="muted small" style="margin:2px 0 0">Owner's time: ${esc(w.local)}</p>` : ""}</div>${tag(b.status)}</div>
+        ${w.local ? `<p class="muted small" style="margin:2px 0 0">Owner's time: ${esc(w.local)}</p>` : ""}</div>${tag(b.status, b)}</div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}${o.time_zone ? "<br>Time zone " + esc(o.time_zone) : ""}</div>
         <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode ? " " + esc(pl.pincode) : ""}</div>
@@ -975,7 +1032,7 @@
     const opt = (a, z, cur) => Array.from({ length: z - a + 1 }, (_, i) => `<option ${a + i === Number(cur) ? "selected" : ""}>${a + i}</option>`).join("");
     return `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Price</h3>
       <div class="kv" style="margin-top:0">
-        <div><b>Owner paid</b>${rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${q.intro ? ", introductory" : ""}</span>` : ""}</div>
+        <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? ", launch offer. Check their proof of ownership before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
         <div><b>Inspector's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
         ${q.rooms != null ? `<div><b>Worked out from</b>${esc(q.rooms)} rooms, ${esc(Number(q.sqft).toLocaleString("en-IN"))} sq ft, ${inr(q.rate_per_sqft)}/sq ft (${q.rate_source === "pincode" ? esc(q.rate_locality || q.pincode) : "citywide"}), ×${Number(q.multiplier).toFixed(1)}</div>` : ""}
         ${b.adjusted_amount_paise != null ? `<div><b>After the on-site count</b>${rs(b.adjusted_amount_paise)}<br><span class="small">${b.adjustment_paise > 0 ? "Owner owes " + rs(b.adjustment_paise) : b.adjustment_paise < 0 ? "Refund " + rs(-b.adjustment_paise) : "No difference"}</span></div>` : ""}
@@ -995,7 +1052,7 @@
           <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="update_place" checked><span>Also correct the owner's place</span></label>
         </div>
         <button class="btn btn-accent" type="submit">Save count and work out the difference</button>
-        <p class="muted small" style="margin:8px 0 0">Introductory inspections stay at their flat price. Collect a top-up or send a refund from your Razorpay dashboard.</p>
+        <p class="muted small" style="margin:8px 0 0">Introductory and launch-offer inspections keep the price the owner paid. Collect a top-up or send a refund from your Razorpay dashboard.</p>
       </form></div>`;
   }
 
@@ -1061,6 +1118,10 @@
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Prices and area rates</h1><p class="muted" style="margin:0">Changes apply to new bookings. Booked ones keep their price.</p></div></div>
       <form class="card form-sec" id="settings-form" style="max-width:720px" novalidate>
+        <h3>Launch offer</h3>
+        <label class="chip"><input type="checkbox" name="first_offer" ${st.first_offer !== false ? "checked" : ""}><span>Each owner's first inspection at a launch price</span></label>
+        <div class="row-2" style="margin-top:10px">${f("first_price", "First inspection price (₹, 0 for free)", r(st.first_price_paise ?? 75000))}<span></span></div>
+        <p class="muted small" style="margin:0">Untick to end the offer: first inspections then cost the introductory price. Bookings already made keep their price. At ₹0 the owner must upload proof of ownership to book, and you can only schedule the visit once you've checked it.</p>
         <h3>Introductory price</h3>
         <div class="row-2">${f("intro_visits", "Introductory inspections per owner", st.intro_visits)}${f("intro_price", "Introductory price (₹)", r(st.intro_price_paise))}</div>
         <h3>After that: (base + per room + per sq ft) × value step</h3>
@@ -1089,7 +1150,7 @@
       const fd = new FormData(e.target), n = (k) => Number(fd.get(k));
       const paise = (k) => Math.round(n(k) * 100);
       const patch = {
-        intro_visits: n("intro_visits"), intro_price_paise: paise("intro_price"), min_price_paise: paise("min_price"), base_paise: paise("base"),
+        first_price_paise: paise("first_price"), intro_visits: n("intro_visits"), intro_price_paise: paise("intro_price"), min_price_paise: paise("min_price"), base_paise: paise("base"),
         per_room_paise: paise("per_room"), per_sqft_paise: paise("per_sqft"), default_rate_per_sqft: n("default_rate_per_sqft"),
         band1_upto_rupees: Math.round(n("band1_lakh") * 1e5), band1_multiplier: n("band1_multiplier"),
         band2_upto_rupees: Math.round(n("band2_lakh") * 1e5), band2_multiplier: n("band2_multiplier"),
@@ -1097,7 +1158,7 @@
       };
       if (Object.values(patch).some((x) => !Number.isFinite(x) || x < 0) || patch.intro_price_paise <= 0) { toast("Check the numbers: none can be blank or negative."); return; }
       if (patch.band2_upto_rupees < patch.band1_upto_rupees) { toast("The middle step has to end above the lower step."); return; }
-      const { error } = await sb.from("pricing_settings").update(patch).eq("id", 1);
+      const { error } = await sb.from("pricing_settings").update({ ...patch, first_offer: fd.get("first_offer") === "on" }).eq("id", 1);
       toast(error ? "Couldn't save: " + error.message : "Prices saved. New bookings use them.");
     });
     document.getElementById("rate-add").addEventListener("submit", async (e) => {

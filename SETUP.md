@@ -23,8 +23,9 @@ video and your written summary.
 ### 1. Supabase project
 1. Sign up at supabase.com and create a project. Pick the Mumbai (ap-south-1) region.
 2. Open **SQL Editor**, paste all of `supabase/migrations/20261209160000_init.sql`, and run it.
-   Then paste and run `supabase/migrations/20261214130000_lowest_price.sql` the same way. If you
-   already ran the first file before 14 Dec, run only the second one.
+   Then paste and run `supabase/migrations/20261214130000_lowest_price.sql` and
+   `supabase/migrations/20261214150000_first_visit_offer.sql` the same way, in that order. Each file is safe
+   to run again, so if you ran the earlier ones already, run only the ones after them.
 3. Under **Authentication → URL Configuration**:
    - Site URL: `https://subhobose.github.io/owner-dashboard-prototype/dashboard.html`
    - Redirect URLs: add the same address.
@@ -97,6 +98,13 @@ the going rate per sq ft for the place's pin code: ×1.0 under ₹50 lakh, ×1.2
 30%. No inspection ever costs less than ₹1,499: a small place that works out lower is charged
 ₹1,499, and the owner's price breakdown shows both figures. The database works the price out, so
 the browser can't change it.
+
+**Launch offer.** While it's on, each owner's first inspection costs ₹750, paid through Razorpay like
+any other; their next 4 cost ₹1,499. The inspector still gets their share of ₹1,499 for it. Change the
+price, or untick the offer to end it, on the Prices page: bookings already made keep their price, and
+the landing page and dashboard wording follow the setting by themselves. If you set the price to ₹0,
+the first inspection is free: no payment, the owner must upload proof of ownership to book it, the
+database won't let it be scheduled until you've checked that proof, and each account gets one.
 
 **Admin → Prices and area rates** lets you change every one of these numbers and keep the table of
 rates by pin code. Only three are filled in to start (Salt Lake 700064 and 700091, Ballygunge

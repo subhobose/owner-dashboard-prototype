@@ -2,7 +2,7 @@
 // and visit times in Kolkata time and in the owner's own time zone.
 (function () {
   const STEPS = [
-    { icon: "💳", who: "You", t: "Book and pay", d: "Pick a date and pay online. Your price is shown before you pay." },
+    { icon: "💳", who: "You", t: "Book and pay", d: "Pick a date and pay online. Your price is shown before you pay, with any offer you qualify for already taken off." },
     { icon: "📄", who: "You", t: "Show the place is yours", d: "Upload a property tax receipt or a page of the deed. Name who opens the door, or let us hold a spare key." },
     { icon: "🪪", who: "mamaBARI", t: "We set up the visit", d: "We assign a police-verified inspector. Your dashboard shows their photo, the time in your time zone and your visit code." },
     { icon: "🚪", who: "At the door", t: "Your code, said on camera", d: "The inspector reads your visit code aloud on camera. Only then is the door opened." },

@@ -72,14 +72,14 @@ f.querySelector('[name=floor_no]').value = "3";
 f.querySelector('[name=key_holder]').value = "Caretaker";
 f.requestSubmit();
 ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).includes("No inspection booked")), "place saved, home shows it with no booking");
-ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹1,499 (introductory)")), "place card shows its details and next price");
+ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹750 (launch offer)")), "place card shows its details and next price");
 
 // 3. Book and pay.
 p.w.location.hash = "#book/inspection";
 ok(await p.until(() => p.d.getElementById("book-form")), "booking form opens");
 ok(await p.until(() => text(p.d).includes("This is your 1st inspection")), "price box says which inspection this is");
 const pb = () => p.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
-ok(pb().includes("Introductory price, 1 of your first 5") && pb().includes("4 more") && pb().includes("From your 6th, this place costs ₹3,338"), "shows ₹1,499, 4 left, and ₹3,338 after: " + pb().slice(0, 300));
+ok(pb().includes("Launch offer: first inspection ₹750") && pb().includes("Total₹750") && pb().includes("your next 4 cost ₹1,499 each") && pb().includes("From your 6th, this place costs ₹3,338"), "shows the ₹750 launch offer, 4 at ₹1,499 next, and ₹3,338 after: " + pb().slice(0, 300));
 ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes("Salt Lake rate"), "shows how ₹3,338 is worked out");
 ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code, said on camera"), "the 8 steps show on the booking page before paying");
 ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
@@ -96,7 +96,7 @@ bf.querySelector('[name=proof_later]').checked = true;
 bf.requestSubmit();
 ok(await p.until(() => p.w.__rz), "Razorpay checkout opens with an order");
 const o = p.w.__rz;
-ok(o.amount === 149900 && o.currency === "INR" && o.order_id.startsWith("order_") && o.prefill.email === email, "checkout gets ₹1,499, the order and the owner's email");
+ok(o.amount === 75000 && o.currency === "INR" && o.order_id.startsWith("order_") && o.prefill.email === email, "checkout gets ₹750, the order and the owner's email");
 const sig = crypto.createHmac("sha256", "local_mock_secret").update(o.order_id + "|pay_ui1").digest("hex");
 o.handler({ razorpay_order_id: o.order_id, razorpay_payment_id: "pay_ui1", razorpay_signature: sig });
 ok(await p.until(() => text(p.d).includes("Booked and paid")), "after paying, owner sees Booked and paid");
@@ -175,7 +175,7 @@ ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
 a.d.querySelector('[data-act="proof-ok"]').click();
 ok(await a.until(() => a.d.querySelector(".safe-grid .tag") && a.d.querySelector(".safe-grid .tag").textContent === "Checked"), "admin marks the proof of ownership checked");
-ok(text(a.d).includes("Owner paid₹1,499") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, introductory"), "admin sees price, visit number and inspector pay");
+ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
 of.querySelector('[name=bathrooms]').value = "3";
 of.querySelector('[name=sqft]').value = "1100";
@@ -235,6 +235,7 @@ ok(await own.until(() => own.d.getElementById("s-loc").textContent === "Lives in
 a.w.location.hash = "#admin/pricing";
 ok(await a.until(() => a.d.getElementById("settings-form") && a.d.querySelector('[data-pin="700091"]')), "admin opens prices and area rates");
 ok(a.d.querySelector('#settings-form [name=intro_price]').value === "1499" && a.d.querySelector('#settings-form [name=band1_lakh]').value === "50", "settings show ₹1,499 and the ₹50 lakh step");
+ok(a.d.querySelector('#settings-form [name=first_price]').value === "750" && a.d.querySelector('#settings-form [name=first_offer]').checked, "settings show the launch offer on at ₹750");
 const rr = a.d.querySelector('[data-pin="700091"]');
 rr.querySelector('[name=rate]').value = "16000";
 rr.querySelector('[data-act="rate-save"]').click();
