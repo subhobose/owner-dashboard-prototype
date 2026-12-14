@@ -57,6 +57,7 @@ ok(p.d.querySelector(".demo-bar").textContent.includes("Test mode"), "bar says t
 ok(!!p.d.querySelector('[data-act="google"]'), "Continue with Google button is there");
 p.w.location.hash = "#services";
 ok(await p.until(() => text(p.d).includes("Available now")), "services page works signed out");
+ok(text(p.d).includes("From ₹750") && !text(p.d).includes("₹1,499 for each of your first 5"), "services card shows the launch-offer price");
 
 // 2. Sign in (session handed in, as Google would), first visit asks for the place.
 await p.w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, refresh_token: sess.session.refresh_token });

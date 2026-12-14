@@ -145,7 +145,7 @@
       <div class="body">
         <h3>${esc(s.name)}</h3>
         <p>${esc(s.short)}</p>
-        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : inr(s.price)}</span><span style="color:var(--teal)">View →</span></div>
+        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : (s.offerNote ? "From ₹750" : inr(s.price))}</span><span style="color:var(--teal)">View →</span></div>
       </div>
     </button>`;
   }
@@ -227,7 +227,7 @@
         <div class="cta">
           ${soon
             ? `<button class="btn btn-primary btn-block" data-act="waitlist" data-id="${s.id}">Join the waitlist (demo)</button>`
-            : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${inr(s.price)}</a>`}
+            : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${s.offerNote ? "from ₹750" : inr(s.price)}</a>`}
         </div>
       </div>`);
   }

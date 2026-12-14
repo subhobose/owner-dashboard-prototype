@@ -376,7 +376,7 @@
         <video data-preview muted loop playsinline preload="metadata" src="${s.video}#t=0.5"></video>
         ${soon ? '<span class="tag grey">Coming soon</span>' : '<span class="tag green">Available</span>'}</div>
       <div class="body"><h3>${esc(s.name)}</h3><p>${esc(s.short)}</p>
-        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : inr(s.price)}</span><span style="color:var(--teal)">View →</span></div></div>
+        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : headPrice(s)}</span><span style="color:var(--teal)">View →</span></div></div>
     </button>`;
   }
   function renderServices() {
@@ -428,14 +428,21 @@
         ${s.notIncluded ? `<h4>Not included</h4><p class="muted small">${esc(s.notIncluded)}</p>` : ""}
         <div class="cta">${soon
           ? `<button class="btn btn-primary btn-block" data-act="waitlist" data-id="${s.id}">Tell me when it launches</button>`
-          : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${inr(s.price)}</a>`}</div>
+          : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${headPrice(s).replace(/^From/, "from")}</a>`}</div>
       </div>`);
+  }
+
+  // Headline price for a service: the launch-offer price for an inspection while it runs.
+  function headPrice(s) {
+    if (s.id !== "inspection") return inr(s.price);
+    const on = offerNow ? offerNow.on : true, p = offerNow ? offerNow.price : 75000;
+    return on ? (p ? `From ${rs(p)}` : "First one free") : inr(s.price);
   }
 
   // The launch offer in one line, from the current settings (or the sample wording before they load).
   function offerNote() {
     if (!offerNow) return svc("inspection") && svc("inspection").offerNote;
-    if (!offerNow.on) return "";
+    if (!offerNow.on) return "₹1,499 for each of your first 5 inspections.";
     return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your proof that the place is yours"}. Then ₹1,499 for each of your next 4.`;
   }
 
@@ -1063,6 +1070,7 @@
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const photos = await Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path)));
+    if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Inspectors</h1><p class="muted" style="margin:0">Owners see the name, photo and police verification date of the inspector on their booking.</p></div></div>
@@ -1098,7 +1106,7 @@
           const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
           if (res.error) throw res.error;
         }
-        toast(id ? "Saved." : "Inspector added."); renderAdminInspectors();
+        toast(id ? "Saved." : "Inspector added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
       } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
     }));
   }
