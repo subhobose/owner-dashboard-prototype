@@ -112,7 +112,7 @@
   function demoApi(action, extra) {
     const d = new Date(Date.now() + 5.5 * 3600e3);
     if (action === "me") return {
-      inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024, telegram: { ready: true, linked: false },
+      inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024, telegram: { ready: false, linked: false },
       visits: [{
         id: "00000000-0000-4000-8000-000000000001", ref: "MB-DEMO1", status: "scheduled", visit_date: d.toISOString().slice(0, 10),
         time_slot: "12 – 3 pm", visit_at: null, visit_code: "LAGOON 34", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",

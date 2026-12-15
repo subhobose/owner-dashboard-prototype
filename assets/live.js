@@ -955,6 +955,57 @@
     return f.length ? ` · <b style="color:var(--teal)">${f.join(", ")}</b>` : "";
   }
 
+  // ---------- WhatsApp to inspectors, sent with one tap from the admin's own phone ----------
+  const inspectPageUrl = (key) => new URL("inspect.html", location.href.split("#")[0]).href + "#k=" + key;
+  // wa.me wants digits only, with the country code. A 10-digit Indian number gets 91 in front.
+  function waDigits(num) {
+    const d = String(num || "").replace(/\D/g, "");
+    if (!d) return "";
+    return d.length === 10 ? "91" + d : d.replace(/^0+/, "");
+  }
+  const waHref = (num, text) => "https://wa.me/" + waDigits(num) + "?text=" + encodeURIComponent(text);
+  const FILM = "One unbroken video of every room, balcony and the stairwell, then close-ups of any damp, cracks, taps, the meter reading and the locks.";
+  function visitMessage(b, name, key) {
+    const pl = b.properties || {};
+    const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
+    const lines = [
+      `mamaBARI · New visit · নতুন ভিজিট${name ? " for " + name : ""}`,
+      "",
+      "When: " + F.visitWhen(b, null).ist,
+      "Where: " + (where || "—"),
+      "Keys: " + keyText(b) + (b.key_contact_phone ? ", " + b.key_contact_phone : ""),
+    ];
+    if ((b.focus || []).length) lines.push("Look closely at: " + b.focus.join(", "));
+    if (b.notes) lines.push("Owner's note: " + b.notes);
+    lines.push("", "What to film: " + FILM,
+      "Before the door is opened, say the visit code on camera. The code is on your page.");
+    lines.push("", key ? "Your page, to see the visit and record and upload the video (keep it private): " + inspectPageUrl(key)
+      : "Open your mamaBARI page to see the visit and record and upload the video.");
+    return lines.join("\n");
+  }
+  async function waVisitCard(b, insp) {
+    const slot = document.getElementById("wa-visit");
+    if (!slot) return;
+    const [{ data: key }, { data: contact }] = await Promise.all([
+      sb.rpc("inspector_link_key", { p_inspector: insp.id }),
+      sb.from("inspector_contacts").select("whatsapp").eq("inspector_id", insp.id).maybeSingle(),
+    ]);
+    if (!document.body.contains(slot)) return;
+    const num = contact && contact.whatsapp;
+    const msg = visitMessage(b, insp.name, key);
+    slot.innerHTML = `<div class="card form-sec" style="margin-top:14px">
+      <h3>Send the visit to ${esc(insp.name)} on WhatsApp</h3>
+      <p class="muted small" style="margin:0 0 10px">The message is ready: the time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Inspectors page so it opens straight in it"}.</p>
+      <textarea readonly rows="9" style="width:100%;font-size:13px" onfocus="this.select()">${esc(msg)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <a class="btn btn-primary" href="${esc(waHref(num, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+        <button class="btn btn-accent" type="button" data-act="copy-wa">Copy message</button>
+        ${key ? "" : `<button class="btn btn-ghost" type="button" data-act="wa-make-link" data-id="${esc(insp.id)}">Add their phone link</button>`}</div>
+      ${key ? "" : `<p class="muted small" style="margin:8px 0 0">${esc(insp.name)} has no phone link I can put in the message. Adding one makes a new link, and any old link of theirs stops working.</p>`}
+      <p class="muted small" style="margin:8px 0 0">Send it again whenever the time or the inspector changes. The owner's emails go out on their own.</p></div>`;
+    slot._booking = b; slot._insp = insp;
+  }
+
   async function renderAdminBooking(ref) {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
@@ -1016,6 +1067,7 @@
         <button class="btn btn-accent" type="submit">Save visit</button>
         <p class="muted small" style="margin:8px 0 0">The owner sees the inspector, the time in their own time zone and a Join live button.</p>
       </form>
+      <div id="wa-visit"></div>
 
       <form class="card form-sec" id="report-form" style="margin-top:14px" novalidate>
         <h3>Report ${r.published_at ? '<span class="tag green" style="margin-left:6px">Published</span>' : '<span class="tag grey" style="margin-left:6px">Draft</span>'}</h3>
@@ -1046,6 +1098,9 @@
       if (slot && !mine.error) slot.innerHTML = walkAdminCard(mine.data || [], [...(other.data || []), ...(mine.data || []).filter((v) => v.status === "ready")], b);
     });
 
+    const insp = (inspectors || []).find((i) => i.id === b.inspector_id);
+    if (insp && ["paid", "scheduled"].includes(b.status)) waVisitCard(b, insp);
+
     document.getElementById("sched-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1055,7 +1110,11 @@
         time_slot: fd.get("time_slot"), visit_at: F.fromIstInput(fd.get("visit_at")), live_link: live || null };
       const { error: err } = await sb.from("bookings").update(patch).eq("id", b.id);
       if (err) { toast("Couldn't save: " + err.message); return; }
-      toast("Visit saved."); renderAdminBooking(ref);
+      const changed = patch.inspector_id && ["paid", "scheduled"].includes(patch.status) && (patch.inspector_id !== b.inspector_id
+        || patch.visit_date !== b.visit_date || patch.time_slot !== b.time_slot || (patch.visit_at || null) !== (b.visit_at ? new Date(b.visit_at).toISOString() : null));
+      toast(changed ? "Visit saved. Send it to the inspector with the WhatsApp button below." : "Visit saved.");
+      await renderAdminBooking(ref);
+      if (changed) { const c = document.getElementById("wa-visit"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
     });
 
     document.getElementById("onsite-form").addEventListener("submit", async (e) => {
@@ -1155,10 +1214,11 @@
     const [photos, links, contacts] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
-      sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at").then((r) => r.data || []),
+      sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at, whatsapp").then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
     const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
+    const waOf = (id) => (contacts.find((c) => c.inspector_id === id) || {}).whatsapp || "";
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
@@ -1169,17 +1229,20 @@
           <label class="fld">Police-verified on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label></div></div></div>
         <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
           <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="active" ${i.active ? "checked" : ""}><span>Can be assigned</span></label></div>
+        <div class="row-2"><label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label>
+          <p class="muted small" style="align-self:end;margin:0 0 14px">Visit messages open straight in their chat. Only you see this.</p></div>
         <button class="btn btn-accent" type="submit">Save</button>
         <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
           <b class="small">Phone link</b>
           <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The inspector opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
-          <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" style="margin-top:8px">${linkOf(i.id) ? "Make a new link" : "Make phone link"}</button>
+          <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Make a new link" : "Make phone link"}</button>
           <div class="link-out"></div>
-          <div class="muted small" style="margin-top:10px"><b>Telegram:</b> ${tgOf(i.id) ? `connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits reach them there.` : "not connected yet. They press the Telegram button on their phone page once, and new visits reach them there."}</div></div></form>`).join("")}
+          ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
         <h3>Add an inspector</h3>
         <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
           <label class="fld">Police-verified on<input type="date" name="police_verified_on"></label></div>
+        <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
         <input type="hidden" name="active" value="on">
         <button class="btn btn-primary" type="submit">Add inspector</button></form>`;
@@ -1188,10 +1251,16 @@
       const fd = new FormData(form), id = form.dataset.id;
       const row = { name: String(fd.get("name") || "").trim(), police_verified_on: fd.get("police_verified_on") || null, active: fd.get("active") === "on" };
       if (!row.name) { toast("Add the inspector's name."); return; }
+      const wa = String(fd.get("whatsapp") || "").trim().replace(/[-()]/g, " ").replace(/\s+/g, " ");
+      if (wa && !/^\+?[0-9][0-9 ]{7,19}$/.test(wa)) { toast("Check the WhatsApp number: digits only, with + and the country code if it isn't Indian."); return; }
       const btn = form.querySelector("button"); btn.disabled = true;
       try {
         const saved = id ? await sb.from("inspectors").update(row).eq("id", id).select().single() : await sb.from("inspectors").insert(row).select().single();
         if (saved.error) throw saved.error;
+        if (wa || (id && waOf(id))) {
+          const c = await sb.from("inspector_contacts").upsert({ inspector_id: saved.data.id, whatsapp: wa || null, updated_at: new Date().toISOString() }, { onConflict: "inspector_id" });
+          if (c.error) throw c.error;
+        }
         const file = fd.get("photo");
         if (file && file.size) {
           if (file.size > 5 * 1024 * 1024) throw new Error("That photo is over 5 MB.");
@@ -1206,7 +1275,7 @@
     }));
   }
 
-  // ---------- Admin: the storage Google account, the Telegram bot and the message log ----------
+  // ---------- Admin: the storage Google account, inspector messages and the message log ----------
   const SETUP_NOTES = {
     "google-ok": "The storage Google account is connected.",
     "google-cancelled": "Connecting was cancelled at Google. Nothing changed.",
@@ -1234,18 +1303,18 @@
         : `<p class="muted small" style="margin:0 0 10px">Press Connect and sign in as the storage Google account, not your own. If Google says it hasn't verified the app, choose <b>Advanced</b>, then <b>Go to mamaBARI</b>, and tick both boxes.</p>
            <button class="btn btn-primary" data-act="setup-google">Connect Google Drive</button>
            <p class="muted small" style="margin:10px 0 0">Google needs this address listed under the OAuth client's Authorized redirect URIs: <code style="word-break:break-all">${esc(st.redirect_uri)}</code></p>`;
-    const tBody = !t.token_set
-      ? `<p class="muted small" style="margin:0">Waiting for the bot token. Make a bot with @BotFather in Telegram, then add its token as <b>TELEGRAM_BOT_TOKEN</b> under Supabase → Edge Functions → Secrets.</p>`
-      : t.bot
+    const tBody = t.bot
         ? `<p style="margin:0 0 6px">Bot ready: <b>@${esc(t.bot)}</b>.</p><p class="muted small" style="margin:0">Each inspector presses the Telegram button on their phone page once. After that, new and changed visits reach them there, with their link.</p>
            <button class="btn btn-ghost" data-act="setup-telegram" style="margin-top:12px">Set up again</button>`
         : `<p class="muted small" style="margin:0 0 10px">The token is in. Press the button so Telegram knows where to send inspectors' replies.</p><button class="btn btn-primary" data-act="setup-telegram">Set up bot</button>`;
     const rows = st.recent || [];
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">Owners get emails and inspectors get Telegram messages on their own. Both are free.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">${t.token_set ? "Owners get emails and inspectors get Telegram messages on their own. Both are free." : "Owners get emails on their own, for free. Inspectors get each visit on WhatsApp, one tap from the booking page on your phone."}</p></div></div>
       ${note && SETUP_NOTES[note] ? `<div class="card" style="margin-bottom:14px"><b>${esc(SETUP_NOTES[note])}</b></div>` : ""}
       <div class="card form-sec" style="max-width:720px"><h3 style="margin-top:0">Videos and owner emails: Google</h3>${gBody}</div>
-      <div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: Telegram</h3>${tBody}</div>
+      ${t.token_set ? `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: Telegram</h3>${tBody}</div>`
+        : `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: WhatsApp from your phone</h3>
+          <p class="muted small" style="margin:0">When you set an inspector on a booking, its page shows a <b>Send on WhatsApp</b> button with the whole message ready: the time, the address, who has the keys, what to film and their phone page link. One tap opens it in WhatsApp. Add each inspector's number on the <a href="#admin/inspectors">Inspectors</a> page so it opens straight in their chat. Nothing to set up and nothing to pay.</p></div>`}
       <div class="card" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Recent messages</h3>
         ${rows.length ? rows.map((r) => `<div class="insp-row" style="padding:8px 0"><div class="grow">
             <div class="small"><b>${esc(MSG_KIND[r.kind] || r.kind)}</b> · ${esc(r.bookings ? r.bookings.ref : "")}${r.inspectors ? " · " + esc(r.inspectors.name) : ""} · ${esc(fmtWhen(r.created_at))} IST</div>
@@ -1434,14 +1503,29 @@
       act.disabled = true;
       const { data, error } = await sb.functions.invoke("video-access", { body: { action: "issue_link", inspector_id: act.dataset.id } });
       if (error || !data || !data.key) { toast("Couldn't make the link."); act.disabled = false; return; }
-      const url = new URL("inspect.html", location.href.split("#")[0]).href + "#k=" + data.key;
+      const url = inspectPageUrl(data.key);
       const msg = `mamaBARI: your visits and video recording. Open this on your phone and keep it private: ${url}`;
       act.closest(".insp-link").querySelector(".link-out").innerHTML = `<label class="fld" style="margin-top:10px">Send this to ${esc(act.dataset.name)} only. It's shown once.
           <input readonly value="${esc(url)}" onfocus="this.select()"></label>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href="${esc(waHref(act.dataset.wa, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
           <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>
         <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this inspector's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
       act.remove();
+      return;
+    }
+    if (a === "copy-wa") {
+      const ta = act.closest(".card").querySelector("textarea");
+      try { await navigator.clipboard.writeText(ta.value); toast("Copied."); } catch (err) { ta.select(); toast("Select the message and copy it."); }
+      return;
+    }
+    if (a === "wa-make-link") {
+      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Make it: their old link stops working"; return; }
+      act.disabled = true;
+      const { data, error } = await sb.functions.invoke("video-access", { body: { action: "issue_link", inspector_id: act.dataset.id } });
+      if (error || !data || !data.key) { toast("Couldn't make the link."); act.disabled = false; return; }
+      const slot = document.getElementById("wa-visit");
+      if (slot && slot._booking) await waVisitCard(slot._booking, slot._insp);
+      toast("Link added to the message.");
       return;
     }
     if (a === "copy-link") {

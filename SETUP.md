@@ -19,8 +19,8 @@ video and your written summary.
   - `inspector-api` serves the inspector's phone page (`inspect.html`): their visits, and the
     upload of each walkthrough straight to video storage.
   - `video-access` plays a walkthrough for its owner or an admin, and makes inspectors' phone links.
-  - `integrations` connects the Google storage account and the Telegram bot, and sends the
-    automatic messages: emails to owners, Telegram messages to inspectors.
+  - `integrations` connects the Google storage account and sends owners' automatic emails.
+    (It can also run a Telegram bot for inspectors, but that's off unless `TELEGRAM_BOT_TOKEN` is set.)
 - **Razorpay Checkout** opens on the booking page: UPI, cards and netbanking.
 
 ## What you set up (about 30 minutes)
@@ -28,8 +28,8 @@ video and your written summary.
 ### 1. Supabase project
 1. Sign up at supabase.com and create a project. Pick the Mumbai (ap-south-1) region.
 2. Open **SQL Editor**, paste all of `supabase/migrations/20261209160000_init.sql`, and run it.
-   Then paste and run `supabase/migrations/20261214130000_lowest_price.sql` and
-   `supabase/migrations/20261214150000_first_visit_offer.sql` the same way, in that order. Each file is safe
+   Then paste and run the other files in `supabase/migrations/` the same way, in the order of
+   their names (the date at the start), through `20261215150000_whatsapp.sql`. Each file is safe
    to run again, so if you ran the earlier ones already, run only the ones after them.
 3. Under **Authentication → URL Configuration**:
    - Site URL: `https://subhobose.github.io/owner-dashboard-prototype/dashboard.html`
@@ -186,11 +186,13 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
 - **Owners get emails** from that same storage account, sent by Gmail: when the booking is paid,
   when an inspector and time are set, when the video is in, and when the report is published.
   Gmail lets an ordinary account send a few hundred a day.
-- **Inspectors get Telegram messages** when a visit is assigned to them or its time changes: the
-  time, the address, who has the key, and a button that opens their own phone page. Each
-  inspector links once, by pressing *Get visit alerts on Telegram* on their phone page and then
-  *Start* in Telegram. If an inspector has no Telegram, give them an email address on *Admin →
-  Inspectors* and the same message goes there.
+- **Inspectors get each visit on WhatsApp, with one tap from your phone.** Once you set an
+  inspector on a booking, its admin page shows a *Send on WhatsApp* card with the whole message
+  ready: the time in Kolkata, the address, who has the keys and their number, what to look at
+  closely, what to film, and the inspector's own phone page link, where they record and upload
+  the video. The tap opens WhatsApp with the message filled in; you press send. Add each
+  inspector's WhatsApp number on *Admin → Inspectors* so it opens straight in their chat. Send it
+  again if the time or the inspector changes. The visit code stays off WhatsApp: it's on their page.
 - Every message waits in a queue in the database and is tried again every 10 minutes if it fails.
   **Admin → Setup and messages** shows what was sent, what wasn't and why, with a button to send
   the unsent ones again.
@@ -208,14 +210,11 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
    uses these permissions.
 5. **Edge Functions → Secrets** in Supabase: add `GOOGLE_CLIENT_ID` (the client ID, public) and
    `GOOGLE_CLIENT_SECRET` (type it in yourself from the Credentials page).
-6. **Telegram**: message **@BotFather**, send `/newbot`, pick a name (like *mamaBARI visits*) and
-   a username ending in `bot`. Type the token it gives you into Supabase as `TELEGRAM_BOT_TOKEN`.
-7. On the site, **Admin → Setup and messages**:
+6. On the site, **Admin → Setup and messages**:
    - press **Connect Google Drive** and sign in as the *storage* account. Google warns that it
      hasn't verified the app: choose **Advanced → Go to mamaBARI**, tick both boxes, Continue.
-   - press **Set up bot**.
    - press **Send me a test email**.
-8. Each inspector opens their phone link once and presses **Get visit alerts on Telegram**.
+7. On **Admin → Inspectors**, add each inspector's WhatsApp number and make their phone link.
 
 Optional: `PUBLIC_SITE_URL` if the site moves off `https://subhobose.github.io/owner-dashboard-prototype`.
 The database calls the `integrations` function at the address saved in `app_config.functions_url`;
@@ -223,8 +222,8 @@ connecting Google saves it, or set it in the SQL editor.
 
 Paid options, not used: WhatsApp messages through Meta's Cloud API cost about ₹0.12 each plus
 GST (a utility message in India) and need a business number set up with Meta; SMS in India needs
-DLT registration (about ₹5,900 plus GST) before the first message. Telegram and email do the same
-job for free.
+DLT registration (about ₹5,900 plus GST) before the first message. One-tap WhatsApp from your
+own phone and email do the job for free.
 
 ## Inspection videos
 
