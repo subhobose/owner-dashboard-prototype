@@ -1032,7 +1032,7 @@
     const ktCard = b.key_contact_name || ktNum ? waCard(`Tell ${esc(b.key_contact_name || "the key holder")} on WhatsApp`,
       `When, who's coming${num ? " with their number" : ""}, a polite ask to be there with the keys, and the visit code to check on camera before opening the door.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
       caretakerMessage(b, insp, num), ktNum) : "";
-    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Each button opens the message in WhatsApp on this device. If your phone has both WhatsApp and WhatsApp Business, pick Business when it asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
+    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
     slot._booking = b; slot._insp = insp;
   }
 
