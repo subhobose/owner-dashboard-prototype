@@ -138,8 +138,8 @@ the browser can't change it.
 any other; their next 4 cost ₹1,499. The inspector still gets their share of ₹1,499 for it. Change the
 price, or untick the offer to end it, on the Prices page: bookings already made keep their price, and
 the landing page and dashboard wording follow the setting by themselves. If you set the price to ₹0,
-the first inspection is free: no payment, the owner must upload proof of ownership to book it, the
-database won't let it be scheduled until you've checked that proof, and each account gets one.
+the first inspection is free: no payment, the owner must send the place's papers to book it, the
+database won't let it be scheduled until you've approved them, and each account gets one.
 
 **Admin → Prices and area rates** lets you change every one of these numbers and keep the table of
 rates by pin code. Only three are filled in to start (Salt Lake 700064 and 700091, Ballygunge
@@ -158,15 +158,32 @@ of the dashboard back them up:
   from a secure random source; no two bookings ever share one. Only the owner and the inspector
   see it: the owner once they've paid, the inspector on their phone page. The inspector says it
   on camera at the door. It never goes to the key holder.
-- **Proof of ownership.** At booking the owner uploads a property tax receipt or a deed page, or
-  ticks that they'll add it before the visit (their booking page keeps asking until they do).
-  Files are private: only that owner and admins can open them. On the booking's admin page, open
-  the file and press **Mark checked**, or **Ask for a clearer one**. Owners can't mark their own.
+- **Papers that show the place is theirs.** When an owner adds a place they type its KMC assessee
+  number (12 digits) and the deed number, year and registration office, upload the registered
+  deed, the latest KMC tax bill and an ID, and tick a declaration. Other papers (mutation, heir,
+  will, power of attorney) are optional. Files are private: only that owner and admins can open
+  them, and owners can't change the papers once you've approved them. Owners can still pay before
+  you've checked, but nobody is sent until you approve the place.
+- **Checking a place.** **Admin → Places to check** lists places by state. Each place's page shows
+  the papers, the numbers with Copy buttons, and steps with links to the registration website
+  (wbregistration.gov.in, e-Services → Searching Deed) and the KMC bill page for the assessee
+  number. These sites work best from India. Tick what you checked, write down the name on the ID,
+  the deed and the KMC record, note the three-way call with the key holder, then press
+  **Approve the place**, **Ask for more** (with a note the owner sees) or **Decline**. Approving
+  needs the first four checks and the three names; the database enforces this.
+- **No inspector before the checks.** The database refuses to assign an inspector to a booking
+  until its place is approved, and until the inspector's vetting is done. Bookings that already
+  had an inspector keep them.
 - **Spare key.** Owners can choose "mamaBARI holds my spare key"; then a contact at the place is
   optional. Arranging the key itself is up to you.
 - **Inspectors.** Add them under **Admin → Inspectors** with a photo and the date their police
-  verification came through. Assign one on the booking's admin page; the owner sees the name,
-  photo and date. Photos are private: an owner only sees the inspector on their own booking.
+  verification came through. Each one has a vetting checklist that only admins see: met in
+  person, Aadhaar QR checked (keep only the last 4 digits), court records searched and clear,
+  police clearance applied for or clear, and supervised visits done. Once the first three are done
+  and police clearance is applied for, they can be assigned with someone going with them (put who
+  on the booking). Once the police result is clear and they've done 2 supervised visits, they go
+  alone. Assign one on the booking's admin page; the owner sees the name, photo and police date.
+  Photos are private: an owner only sees the inspector on their own booking.
 - **Time and the call at the door.** The owner's time zone is taken from their browser when they
   first sign in (they can change it under Account). Set an exact time in Kolkata time on the
   booking's admin page if you have one. When you save a visit with an inspector, the storage

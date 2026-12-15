@@ -43,6 +43,19 @@ async function page(hash = "", signedIn = false) {
   return { w, d: w.document, until, errors };
 }
 const text = (d) => d.getElementById("view").textContent.replace(/\s+/g, " ");
+// jsdom can't pick files, so hand the input a file (a Node File, which the upload sends as it is).
+const giveFile = (input, name) => Object.defineProperty(input, "files", { value: [new File([new Uint8Array(300)], name, { type: "application/pdf" })], configurable: true });
+function fillPapers(form) {
+  form.querySelector("[name=kmc_assessee_no]").value = "1101 2345 6789";
+  form.querySelector("[name=deed_no]").value = "I-04512";
+  form.querySelector("[name=deed_year]").value = "2014";
+  form.querySelector("[name=deed_office]").value = "A.D.S.R. Bidhannagar";
+  form.querySelector("[name=id_doc_kind]").value = "passport";
+  giveFile(form.querySelector("[name=deed_file]"), "deed.pdf");
+  giveFile(form.querySelector("[name=tax_file]"), "tax bill.pdf");
+  giveFile(form.querySelector("[name=id_file]"), "passport.pdf");
+  form.querySelector("[name=declare]").checked = true;
+}
 
 const admin = createClient("http://127.0.0.1:54321", SERVICE, { auth: { persistSession: false } });
 const email = "ui.owner@example.test";
@@ -71,8 +84,25 @@ f.querySelector('[name=carpet_sqft]').value = "1050";
 f.querySelector('[name=pincode]').value = "700091";
 f.querySelector('[name=floor_no]').value = "3";
 f.querySelector('[name=key_holder]').value = "Caretaker";
+ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=kmc_assessee_no]") && !!f.querySelector("[name=deed_file]"), "adding a place asks for the KMC number, deed and papers");
 f.requestSubmit();
-ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).includes("No inspection booked")), "place saved, home shows it with no booking");
+await sleep(300);
+ok(p.d.getElementById("toast").textContent.includes("assessee number has 12 digits") && !text(p.d).includes("No inspection booked"), "the place isn't saved without the papers");
+fillPapers(f);
+f.querySelector("[name=declare]").checked = false;
+f.requestSubmit();
+await sleep(300);
+ok(p.d.getElementById("toast").textContent.includes("Tick the declaration"), "the declaration has to be ticked");
+f.querySelector("[name=declare]").checked = true;
+f.requestSubmit();
+ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).includes("No inspection booked"), 15000), "place saved, home shows it with no booking");
+{
+  const row = (await admin.from("properties").select("*").eq("label", "Flat 2C, Green Park").single()).data;
+  const files = (await admin.storage.from("ownership-docs").list(`${sess.user.id}/${row.id}`)).data || [];
+  ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && files.length === 3,
+    "the papers are sent with the place: 3 files, the numbers, waiting to be checked");
+  ok(text(p.d).includes("Papers sent · we're checking them"), "the place card says the papers are being checked");
+}
 ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹750 (launch offer)")), "place card shows its details and next price");
 
 // 3. Book and pay.
@@ -85,15 +115,11 @@ ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes
 ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code, said on camera"), "the 8 steps show on the booking page before paying");
 ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
 const bf = p.d.getElementById("book-form");
-ok(!!bf.querySelector("[name=proof]") && text(p.d).includes("Show the place is yours"), "booking asks for proof of ownership");
+ok(text(p.d).includes("Papers for this place") && text(p.d).includes("We're checking them") && !bf.querySelector("[name=proof]"), "booking shows the papers are being checked");
 bf.querySelector('[name=key_contact_name]').value = "Bikash";
 bf.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
 bf.querySelector('input[name=focus][value="Damp or seepage"]').checked = true;
 bf.querySelector('[name=notes]').value = "Bedroom 2 damp";
-bf.requestSubmit();
-await sleep(300);
-ok(!p.w.__rz && p.d.getElementById("toast").textContent.includes("proof of ownership"), "can't pay without proof or saying it comes later");
-bf.querySelector('[name=proof_later]').checked = true;
 bf.requestSubmit();
 ok(await p.until(() => p.w.__rz), "Razorpay checkout opens with an order");
 const o = p.w.__rz;
@@ -105,7 +131,7 @@ ok(text(p.d).includes("Paid · confirming time"), "status shows paid");
 const ref = o.notes.ref;
 const code = (await admin.from("bookings").select("visit_code").eq("ref", ref).single()).data.visit_code;
 ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("says this aloud on camera"), "paid booking shows the visit code " + code);
-ok(text(p.d).includes("Add proof that the place is yours") && !!p.d.getElementById("proof-form"), "booking page reminds the owner to add proof");
+ok(text(p.d).includes("We send an inspector once we've checked your papers") && text(p.d).includes("Papers for your place checked"), "booking page says the inspector comes once the papers are checked");
 ok(text(p.d).includes("We'll show your inspector") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
 
 // 4. Dismissed payment leaves an unpaid booking with a Pay button.
@@ -116,7 +142,6 @@ const bf2 = p.d.getElementById("book-form");
 bf2.querySelector('input[name=key_holder_kind][value="mamaBARI holds my spare key"]').checked = true;
 bf2.dispatchEvent(new p.w.Event("change", { bubbles: true }));
 ok(!p.d.getElementById("spare-note").hidden && p.d.getElementById("kc-label").textContent.includes("optional"), "spare key: contact becomes optional");
-bf2.querySelector('[name=proof_later]').checked = true;
 bf2.requestSubmit();
 await p.until(() => p.w.__rz);
 p.w.__rz.modal.ondismiss();
@@ -137,6 +162,7 @@ f2.querySelector('[name=carpet_sqft]').value = "550";
 f2.querySelector('[name=pincode]').value = "700084";
 f2.querySelector('[name=floors]').value = "2";
 f2.querySelector('[name=has_garden]').checked = true;
+fillPapers(f2);
 f2.requestSubmit();
 ok(await p.until(() => text(p.d).includes("Garia house") && text(p.d).includes("1 BHK house · 550 sq ft · 2 floors · garden")), "second place saved and listed");
 await admin.from("pricing_settings").update({ intro_visits: 1 }).eq("id", 1);
@@ -151,16 +177,12 @@ ok(pb().includes("Pay ₹1,575") && pb().includes("price is worked out again aft
 await admin.from("pricing_settings").update({ intro_visits: 5 }).eq("id", 1);
 
 // 5. Admin: promote, open admin page, publish a report with findings and a YouTube link.
-// The owner uploads proof (from Node; the browser upload is covered by the backend checks).
-const uid = sess.user.id;
 const firstPlace = (await admin.from("properties").select("id").eq("label", "Flat 2C, Green Park").single()).data.id;
-const docPath = `${uid}/${firstPlace}/tax.pdf`;
-await nodeClient.storage.from("ownership-docs").upload(docPath, new Blob([new Uint8Array(50)], { type: "application/pdf" }), { contentType: "application/pdf" });
-await nodeClient.rpc("attach_ownership_doc", { p_property: firstPlace, p_path: docPath });
 await admin.from("profiles").update({ is_admin: true }).eq("email", email);
 let a = await page("#admin", true);
 ok(await a.until(() => text(a.d).includes("To schedule") && text(a.d).includes(ref)), "admin page lists the paid booking under To schedule");
-ok(text(a.d).includes("proof to check") && text(a.d).includes("no inspector"), "admin list flags proof to check and no inspector");
+ok(text(a.d).includes("papers to check") && text(a.d).includes("no inspector"), "admin list flags papers to check and no inspector");
+ok(text(a.d).includes("Places to check (2)"), "admin home links to the places to check, with the count");
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add an inspector")), "admin opens the inspectors page");
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
@@ -170,6 +192,23 @@ nf.querySelector("[name=police_verified_on]").value = "2026-11-02";
 nf.querySelector("[name=whatsapp]").value = "98300 12345";
 nf.requestSubmit();
 ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === before + 1), "admin adds an inspector");
+{
+  const vf = [...a.d.querySelectorAll("form.insp-edit[data-id]")].find((x) => x.querySelector("[name=name]").value === "R. Das");
+  ok(vf.querySelector(".vet .tag").textContent === "Vetting not done" && !!vf.querySelector("[name=met_on]") && !!vf.querySelector("[name=court_clear]"), "a new inspector shows the vetting checklist, not done");
+  vf.querySelector("[name=met_on]").value = "2026-11-01";
+  vf.querySelector("[name=aadhaar_checked_on]").value = "2026-11-01";
+  vf.querySelector("[name=aadhaar_last4]").value = "12345";
+  vf.requestSubmit();
+  await sleep(300);
+  ok(a.d.getElementById("toast").textContent.includes("last 4 digits"), "only the last 4 Aadhaar digits are kept");
+  vf.querySelector("[name=aadhaar_last4]").value = "1234";
+  vf.querySelector("[name=court_checked_on]").value = "2026-11-02";
+  vf.querySelector("[name=court_clear]").checked = true;
+  vf.querySelector("[name=police_status]").value = "clear";
+  vf.querySelector("[name=supervised_visits]").value = "2";
+  vf.requestSubmit();
+  ok(await a.until(() => [...a.d.querySelectorAll("form.insp-edit[data-id] .vet .tag")].some((t) => t.textContent === "Vetted")), "admin fills in the checklist and the inspector shows as vetted");
+}
 const lb = [...a.d.querySelectorAll('[data-act="insp-link"]')].find((x) => x.textContent === "Create phone link");
 ok(lb && lb.textContent === "Create phone link" && text(a.d).includes("No link yet"), "each inspector has a Create phone link button");
 lb.click();
@@ -182,8 +221,33 @@ ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the book
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
 ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the key holder"), "admin sees the visit code, marked as only for the owner and inspector");
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
-a.d.querySelector('[data-act="proof-ok"]').click();
-ok(await a.until(() => a.d.querySelector(".safe-grid .tag") && a.d.querySelector(".safe-grid .tag").textContent === "Checked"), "admin marks the proof of ownership checked");
+{
+  const is0 = a.d.querySelector('#sched-form [name=inspector_id]');
+  ok(is0.disabled && text(a.d).includes("Approve the place's papers first"), "no inspector can be picked until the place is approved");
+  a.w.location.hash = "#admin/places";
+  ok(await a.until(() => text(a.d).includes("To check") && text(a.d).includes("Flat 2C, Green Park") && text(a.d).includes("Garia house")), "the places page lists both places to check");
+  a.w.location.hash = "#admin/place/" + firstPlace;
+  ok(await a.until(() => a.d.getElementById("review-form")), "admin opens the place's checks");
+  ok(text(a.d).includes("110123456789") && text(a.d).includes("I-04512") && text(a.d).includes("A.D.S.R. Bidhannagar") && text(a.d).includes("Passport"), "it shows the assessee number, the deed details and the ID");
+  ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the deed") && !!a.d.querySelector('a[href="https://wbregistration.gov.in/"]') && !!a.d.querySelector('a[href^="https://www.kmcgov.in/"]'),
+    "with the files and links to the registration and KMC websites");
+  ok(text(a.d).includes("Bikash") && text(a.d).includes("pay_ui1"), "it names the key holder for the call and the payment to match");
+  const rf = a.d.getElementById("review-form"), btn = (v) => rf.querySelector(`button[value="${v}"]`);
+  btn("verified").click();
+  ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick the four checks")), "approving needs the checks ticked");
+  ["deed_found", "no_later_sale", "kmc_match", "id_match", "call_done"].forEach((k) => (rf.querySelector(`[name=${k}]`).checked = true));
+  rf.querySelector("[name=name_on_id]").value = "Ananya Sen";
+  rf.querySelector("[name=name_on_deed]").value = "Ananya Sen";
+  rf.querySelector("[name=name_on_tax]").value = "Ananya Sen";
+  rf.querySelector("[name=call_note]").value = "Spoke to Bikash, the caretaker.";
+  btn("verified").click();
+  ok(await a.until(() => text(a.d).includes("Papers checked") && text(a.d).includes("Last decision: approved")), "admin ticks the checks, writes the names and approves the place");
+  const rvRow = (await admin.from("ownership_reviews").select("*").eq("property_id", firstPlace).single()).data;
+  ok(rvRow.deed_found && rvRow.call_done && rvRow.call_note === "Spoke to Bikash, the caretaker." && rvRow.decision === "verified", "the checks are kept with the decision");
+  a.w.location.hash = "#admin/" + ref;
+  ok(await a.until(() => a.d.getElementById("report-form") && !a.d.querySelector('#sched-form [name=inspector_id]').disabled), "back on the booking, the inspector can now be picked");
+  ok(a.d.querySelector(".safe-grid .tag").textContent === "Papers checked", "the booking shows the papers are checked");
+}
 ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
 of.querySelector('[name=bathrooms]').value = "3";
@@ -234,7 +298,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
 ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join the call at the door" && text(sch.d).includes("Join at the start of the visit"), "owner sees the time in IST and New York, and a Join the call at the door button: " + text(sch.d).slice(0, 400));
-ok(!text(sch.d).includes("Add proof that the place is yours"), "no proof reminder once it's checked");
+ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send an inspector once"), "no papers reminder once they're checked");
 const sf2 = a.d.getElementById("sched-form");
 sf2.querySelector('[name=status]').value = "visited";
 sf2.requestSubmit();

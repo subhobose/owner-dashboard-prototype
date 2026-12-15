@@ -22,8 +22,8 @@
   const F = window.MB_FLOW;
   const PAID = ["paid", "scheduled", "visited", "report_ready"];
   const PROOF = {
-    none: ["Not added yet", "grey"], uploaded: ["Uploaded · we're checking it", "teal"],
-    verified: ["Checked", "green"], rejected: ["Please add a clearer one", "grey"],
+    none: ["Papers not sent yet", "grey"], uploaded: ["Papers sent · we're checking them", "teal"],
+    verified: ["Papers checked", "green"], rejected: ["We need a bit more", "grey"], declined: ["Couldn't confirm", "grey"],
   };
   const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
   const STATUS = {
@@ -90,20 +90,118 @@
     ? "Our spare key" + (b.key_contact_name ? ", and " + b.key_contact_name : "")
     : (b.key_contact_name || "—") + (b.key_holder_kind ? " (" + b.key_holder_kind.toLowerCase() + ")" : "");
   const safeName = (name) => name.replace(/[^\w.-]+/g, "_").slice(-80);
-  // Uploads a proof of ownership for one of the owner's places and attaches it.
-  async function uploadProof(placeId, file) {
-    if (file.size > 10 * 1024 * 1024) throw new Error("That file is over 10 MB. A photo or a PDF of one page is enough.");
-    const path = `${me.user.id}/${placeId}/${Date.now()}-${safeName(file.name)}`;
-    const up = await sb.storage.from("ownership-docs").upload(path, file, { contentType: file.type || "application/octet-stream" });
-    if (up.error) throw up.error;
-    const { error } = await sb.rpc("attach_ownership_doc", { p_property: placeId, p_path: path });
+  // ---------- Papers that show a place is the owner's ----------
+  const ID_KINDS = { aadhaar: "Aadhaar", pan: "PAN card", passport: "Passport", oci: "OCI card", voter: "Voter ID", driving: "Driving licence" };
+  const DOC_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic";
+  const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"]];
+  const THIS_YEAR = new Date().getFullYear();
+  function papersFields(pl) {
+    pl = pl || {};
+    const kept = (col) => pl[col] ? `<span class="muted small" style="display:block;margin-top:4px">We have the one you sent. Choose a file only to replace it.</span>` : "";
+    return `<div class="papers">
+      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners. We check these against the KMC tax record and the land registration record before we send anyone. Only our team sees them.</p>
+      <label class="fld">KMC assessee number (12 digits, on your property tax bill)<input name="kmc_assessee_no" inputmode="numeric" maxlength="16" value="${esc(pl.kmc_assessee_no)}" placeholder="e.g. 110123456789"></label>
+      <div class="row-2">
+        <label class="fld">Deed number<input name="deed_no" maxlength="40" value="${esc(pl.deed_no)}" placeholder="As written on the deed"></label>
+        <label class="fld">Year registered<input name="deed_year" type="number" inputmode="numeric" min="1900" max="${THIS_YEAR}" value="${esc(pl.deed_year)}" placeholder="e.g. 2014"></label>
+      </div>
+      <label class="fld">Registration office<input name="deed_office" maxlength="80" value="${esc(pl.deed_office)}" placeholder="e.g. A.D.S.R. Alipore"></label>
+      <label class="fld">Registered deed, all pages (one PDF is best, up to 10 MB)<input type="file" name="deed_file" accept="${DOC_ACCEPT}">${kept("deed_doc_path")}</label>
+      <label class="fld">Latest KMC property tax bill (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
+      <div class="row-2">
+        <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
+      </div>
+      <p class="muted small" style="margin:-6px 0 14px">For Aadhaar, a masked copy with only the last 4 digits showing is enough. Living abroad? A passport works, with your OCI card if you're not an Indian citizen.</p>
+      <label class="fld">Other papers, only if the deed isn't in your name (optional)<input type="file" name="extra_file" accept="${DOC_ACCEPT}">
+        <span class="muted small" style="display:block;margin-top:4px">For example a mutation certificate, heir papers or a will, or a power of attorney. Put several pages in one PDF.</span>${kept("extra_doc_path")}</label>
+      <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with KMC and the registration office.</span></label>
+    </div>`;
+  }
+  // Reads the papers fields. Returns { bad: [field, message] } or { d }.
+  function readPapers(form, pl) {
+    pl = pl || {};
+    const fd = new FormData(form), t = (k) => String(fd.get(k) || "").trim();
+    const file = (k) => { const f = form.querySelector(`[name="${k}"]`); return (f && f.files && f.files[0]) || null; };
+    const d = {
+      assessee: t("kmc_assessee_no").replace(/\D/g, ""), deed_no: t("deed_no"), deed_year: Number(t("deed_year")) || null,
+      deed_office: t("deed_office"), id_kind: t("id_doc_kind"), declare: fd.get("declare") === "on",
+      files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file") },
+    };
+    const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
+    const bad = !/^\d{12}$/.test(d.assessee) ? ["kmc_assessee_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
+      : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
+      : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
+      : !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
+      : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed."]
+      : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest KMC property tax bill."]
+      : !d.id_kind ? ["id_doc_kind", "Choose which ID you're sending."]
+      : !d.files.id && !pl.id_doc_path ? ["id_file", "Upload your ID."]
+      : big ? [big[0] + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
+      : !d.declare ? ["declare", "Tick the declaration at the end."] : null;
+    return bad ? { bad } : { d };
+  }
+  // Uploads the chosen files and sends the papers. Files not replaced keep what was sent before.
+  async function sendPapers(placeId, d, pl) {
+    pl = pl || {};
+    const path = {};
+    for (const [k, col] of PAPER_FILES) {
+      const f = d.files[k];
+      if (!f) { path[k] = pl[col] || null; continue; }
+      const p = `${me.user.id}/${placeId}/${Date.now()}-${k}-${safeName(f.name)}`;
+      const up = await sb.storage.from("ownership-docs").upload(p, f, { contentType: f.type || "application/octet-stream" });
+      if (up.error) throw up.error;
+      path[k] = p;
+    }
+    const { error } = await sb.rpc("submit_ownership", {
+      p_property: placeId, p_assessee: d.assessee, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
+      p_deed_path: path.deed, p_tax_path: path.tax, p_id_path: path.id, p_id_kind: d.id_kind, p_extra_path: path.extra, p_declare: d.declare,
+    });
     if (error) throw error;
   }
-  function proofForm(pl, id) {
-    return `<form class="form-sec" id="${id}" data-place="${pl.id}" novalidate style="margin-top:10px">
-      <label class="fld">Property tax receipt or a page of the deed (photo or PDF, up to 10 MB)
-        <input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
-      <button class="btn btn-accent" type="submit">Upload</button></form>`;
+  const quoteNote = (n) => (n ? ": “" + esc(n) + "”" : ".");
+  function papersNote(pl) {
+    const st = (pl && pl.ownership_status) || "none";
+    return st === "verified" ? `<span class="ok-badge">✓ Checked.</span> We've checked your papers for this place.`
+      : st === "uploaded" ? "Sent. We're checking them with KMC and the registration office, and you don't need to do anything."
+      : st === "rejected" ? "We need a bit more from you" + quoteNote(pl.ownership_note)
+      : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
+      : "We send an inspector only after we've checked your papers for this place.";
+  }
+  const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none");
+  async function renderPapers(id) {
+    setActive("home");
+    loading();
+    await load();
+    const pl = cache.places.find((p) => p.id === id);
+    if (!pl) { location.hash = "#home"; return; }
+    const st = pl.ownership_status || "none";
+    const back = sessionStorage.getItem("mb-after-place") || "#home";
+    view.innerHTML = `<a href="${esc(back)}" class="small">← Back</a>
+      <div class="card form-sec" style="max-width:640px;margin-top:12px"><h3>Papers for ${esc(pl.label)}</h3>
+        <div style="margin:4px 0 10px"><span class="tag ${PROOF[st][1]}">${esc(PROOF[st][0])}</span></div>
+        <p class="small" style="margin:0 0 14px">${papersNote(pl)}</p>
+        ${papersOpen(pl) ? `<form id="papers-form" novalidate>${papersFields(pl)}
+            <button class="btn btn-primary" type="submit" style="margin-top:10px">Send my papers</button></form>`
+          : pl.kmc_assessee_no ? `<div class="kv" style="margin-top:0">
+            <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no)}</div>
+            <div><b>Deed</b>${esc(pl.deed_no)}, ${esc(pl.deed_year)}<br>${esc(pl.deed_office)}</div>
+            <div><b>ID</b>${esc(ID_KINDS[pl.id_doc_kind] || "")}</div>
+            <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtDate(pl.papers_sent_at.slice(0, 10))) : "—"}</div></div>` : ""}
+      </div>`;
+    const form = document.getElementById("papers-form");
+    if (form) form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = readPapers(form, pl);
+      if (r.bad) { toast(r.bad[1]); const f = form.querySelector(`[name="${r.bad[0]}"]`); if (f) f.focus(); return; }
+      const btn = form.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Sending…";
+      try { await sendPapers(pl.id, r.d, pl); }
+      catch (err) { toast("Couldn't send them: " + (err.message || err)); btn.disabled = false; btn.textContent = "Send my papers"; return; }
+      await load(true);
+      sessionStorage.removeItem("mb-after-place");
+      toast("Sent. We'll check them and let you know.");
+      go(back);
+    });
   }
   async function signedUrl(bucket, path) {
     if (!path) return null;
@@ -235,9 +333,9 @@
           ${pl.key_holder ? `<div><b>Key with</b>${esc(pl.key_holder)}</div>` : ""}
           <div><b>Last checked</b>${booking && report ? esc(fmtDate(booking.visit_date)) : "Not yet"}</div>
           ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
-          <div><b>Proof it's yours</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
+          <div><b>Papers</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
-        <a class="small" href="#place/${pl.id}">Edit details</a>
+        <a class="small" href="#place/${pl.id}">Edit details</a>${papersOpen(pl) ? ` · <a class="small" href="#place/${pl.id}/papers">${pl.ownership_status === "rejected" ? "Send what's needed" : "Add papers"}</a>` : ""}
       </div>
       <div class="status">
         <div class="small" style="opacity:.8">Condition at last visit</div>
@@ -296,6 +394,7 @@
       <label class="fld">Full address<textarea name="address" rows="2" maxlength="400" placeholder="Only our inspector sees this">${esc(pl.address)}</textarea></label>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
       <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our inspector checks them on the first visit.</p>
+      ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>${papersFields()}`}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
         <button class="btn btn-primary" type="submit">${pl.id ? "Save changes" : "Save my place"}</button>
         ${pl.id ? `<a class="btn btn-accent" href="#home">Cancel</a>` : ""}
@@ -332,12 +431,24 @@
         : !house && row.floor_no != null && !(row.floor_no >= 0 && row.floor_no <= 100) ? ["floor_no", "Check the floor number."]
         : house && row.floors != null && !(row.floors >= 1 && row.floors <= 10) ? ["floors", "Check the number of floors."] : null;
       if (bad) { toast(bad[1]); form.querySelector(`[name="${bad[0]}"]`).focus(); return; }
+      const papers = id ? null : readPapers(form);
+      if (papers && papers.bad) { toast(papers.bad[1]); const f = form.querySelector(`[name="${papers.bad[0]}"]`); if (f) f.focus(); return; }
       const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
-      const res = id ? await sb.from("properties").update(row).eq("id", id) : await sb.from("properties").insert(row);
+      const res = id ? await sb.from("properties").update(row).eq("id", id) : await sb.from("properties").insert(row).select("id").single();
       btn.disabled = false;
       if (res.error) { toast("Couldn't save: " + res.error.message); return; }
+      if (papers) {
+        btn.disabled = true; btn.textContent = "Sending your papers…";
+        try { await sendPapers(res.data.id, papers.d); }
+        catch (err) {
+          await load(true);
+          toast("Your place is saved, but the papers didn't go through: " + (err.message || err) + " Try again here.");
+          go("#place/" + res.data.id + "/papers");
+          return;
+        }
+      }
       await load(true);
-      toast(id ? "Saved." : "Your place is saved.");
+      toast(id ? "Saved." : "Your place and papers are saved. We'll check the papers and let you know.");
       const next = sessionStorage.getItem("mb-after-place");
       sessionStorage.removeItem("mb-after-place");
       go(next || "#home");
@@ -349,7 +460,9 @@
     await load();
     const pl = id === "new" ? null : cache.places.find((p) => p.id === id);
     if (id !== "new" && !pl) { location.hash = "#home"; return; }
-    view.innerHTML = `<a href="#home" class="small">← Back</a><div style="margin-top:12px">${placeForm(pl)}</div>`;
+    view.innerHTML = `<a href="#home" class="small">← Back</a><div style="margin-top:12px">${placeForm(pl)}</div>
+      ${pl ? `<div class="card" style="max-width:640px;margin-top:14px"><b>Papers</b> <span class="tag ${PROOF[pl.ownership_status || "none"][1]}">${esc(PROOF[pl.ownership_status || "none"][0])}</span>
+        <p class="small" style="margin:8px 0 0">${papersNote(pl)} <a href="#place/${pl.id}/papers">${papersOpen(pl) ? (pl.ownership_status === "rejected" ? "Send what's needed" : "Add your papers") : "See what you sent"}</a></p></div>` : ""}`;
     wirePlaceForm(pl && pl.id);
   }
 
@@ -443,7 +556,7 @@
   function offerNote() {
     if (!offerNow) return svc("inspection") && svc("inspection").offerNote;
     if (!offerNow.on) return "₹1,499 for each of your first 5 inspections.";
-    return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your proof that the place is yours"}. Then ₹1,499 for each of your next 4.`;
+    return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your papers for the place"}. Then ₹1,499 for each of your next 4.`;
   }
 
   // ---------- Booking and payment ----------
@@ -474,7 +587,7 @@
         <div class="offer-badge">Launch offer: first inspection free</div>
         <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection is on us</span></span><span><s class="muted">${rs(q.intro_price_paise)}</s> ₹0</span></div>
         <div class="line total"><span>Total</span><span>Free</span></div>
-        <p class="small" style="margin:10px 0 0">We set up a free inspection once we've checked your proof that the place is yours. One free inspection per account.</p>
+        <p class="small" style="margin:10px 0 0">We set up a free inspection once we've checked your papers for the place. One free inspection per account.</p>
         <p class="small" style="margin:8px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
           From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
         <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
@@ -552,7 +665,7 @@
               <label class="fld">Their phone<input name="key_contact_phone" type="tel" maxlength="20" placeholder="+91 …"></label>
             </div>
             <p class="muted small" style="margin:0">We message them before the visit with the time and who's coming.</p></div>
-          <div class="card form-sec" id="proof-sec"><h3>4. Show the place is yours</h3><div id="proof-body"></div></div>
+          <div class="card form-sec" id="proof-sec"><h3>4. Papers for this place</h3><div id="proof-body"></div></div>
           <div class="card form-sec"><h3>5. Anything to look at closely?</h3>
             <div class="chips">${FOCUS.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
             <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label></div>
@@ -570,25 +683,18 @@
       const sel = form.querySelector("[name=property_id]"), id = sel.value, pl = cache.places.find((p) => p.id === id);
       document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
       const st = (pl && pl.ownership_status) || "none";
-      document.getElementById("proof-body").innerHTML = st === "verified" ? `<p class="small" style="margin:0"><span class="ok-badge">✓ Checked.</span> We have your proof of ownership for this place.</p>`
-        : st === "uploaded" ? `<p class="small" style="margin:0">Uploaded. We're checking it, and you don't need to do anything.</p>`
-        : `<p class="muted small" style="margin:0 0 10px">${st === "rejected" ? "We couldn't read the last file. " : ""}We only inspect places for their owners. A photo of a property tax receipt or the deed page with your name is enough. Only our team sees it.</p>
-          <label class="fld">Property tax receipt or deed page (photo or PDF, up to 10 MB)<input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
-          <label class="chip"><input type="checkbox" name="proof_later"><span>I'll add it before the visit</span></label>`;
+      document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
+          ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${st === "rejected" ? "Send what's needed" : "Add your papers"}</a>.</p>
+            <p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number, the deed number, and photos or PDFs of the deed, the tax bill and your ID.</p>
+            <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>` : "</p>"}`;
       current = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
       try { current = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
       if (sel.value !== id) return;
       box.innerHTML = priceBox(s, current);
-      // The free first inspection needs the proof now, not later.
-      const later = form.querySelector("[name=proof_later]");
-      if (later) {
-        later.checked = false;
-        later.closest("label").hidden = !!current.free;
-        const note = document.getElementById("proof-free-note");
-        if (current.free && !note) later.closest("label").insertAdjacentHTML("afterend", `<p class="small" id="proof-free-note" style="margin:8px 0 0">Needed now for the free first inspection.</p>`);
-        if (!current.free && note) note.remove();
-      }
+      // The free first inspection needs the papers sent first.
+      const later = document.getElementById("papers-later");
+      if (later) later.textContent = current.free ? "Needed now for the free first inspection." : "You can pay now and add them before the visit.";
     };
     form.querySelector("[name=property_id]").addEventListener("change", showPrice);
     showPrice();
@@ -617,25 +723,12 @@
         form.querySelector(`[name="${body.key_contact_name ? "key_contact_phone" : "key_contact_name"}"]`).focus();
         return;
       }
-      const proofIn = form.querySelector("[name=proof]"), file = proofIn && proofIn.files && proofIn.files[0];
-      if (current && current.free && proofIn && !file) {
-        toast("Add your proof of ownership: we need it for the free first inspection.");
-        proofIn.focus();
-        return;
-      }
-      if (proofIn && !file && !fd.get("proof_later")) {
-        toast("Add your proof of ownership, or tick that you'll add it before the visit.");
-        proofIn.focus();
-        return;
-      }
+      const bpl = cache.places.find((p) => p.id === body.property_id), bst = (bpl && bpl.ownership_status) || "none";
+      if (bst === "declined") { toast("We couldn't confirm this place is yours, so we can't book it. Write to us if you think that's wrong."); return; }
       if (!current) { toast("Wait a moment for the price to load."); return; }
+      if (current.free && !["uploaded", "verified"].includes(bst)) { toast("Add your papers first: the free first inspection is only for the place's owner."); return; }
       const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true;
-      if (file) {
-        btn.textContent = "Uploading your proof…";
-        try { await uploadProof(body.property_id, file); await load(true); }
-        catch (err) { toast("Couldn't upload it: " + (err.message || err)); btn.disabled = false; btn.textContent = label; return; }
-      }
       btn.textContent = current.free ? "Booking…" : "Starting payment…";
       await pay(body, () => { btn.disabled = false; btn.textContent = label; }, current);
     });
@@ -802,7 +895,7 @@
     const steps = [
       b.free_offer ? ["Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
         : ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
-      ...(b.free_offer ? [["Proof that it's yours checked", proofSt === "verified", proofSt === "verified" ? "" : "We set up the visit once we've checked it"]] : []),
+      ["Papers for your place checked", proofSt === "verified", proofSt === "verified" ? "" : "We send an inspector once they're checked"],
       ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
       ["Visit" + (insp ? " by " + insp.name : ""), ["visited", "report_ready"].includes(b.status), w.ist + (w.local ? " · " + w.local : "")],
       ["Video and " + (b.summary_language || "English") + " summary", b.status === "report_ready", "Within 48 hours of the visit"],
@@ -811,12 +904,12 @@
     const redoOpen = rep && !b.redo_requested_at && Date.now() - new Date(rep.published_at).getTime() < 7 * 864e5;
     view.innerHTML = `
       <a href="#inspections" class="small">← All inspections</a>
-      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${b.free_offer ? `<p class="small">We'll set up the visit once we've checked your proof that the place is yours.</p>` : ""}</div>` : ""}
+      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${proofSt !== "verified" ? `<p class="small">We send an inspector once we've checked your papers for this place.</p>` : ""}</div>` : ""}
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(s ? s.name : "Booking")}</h1>
         <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status, b)}</div>
-      ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>Add proof that the place is yours</b>
-        <div class="muted small">${proofSt === "rejected" ? "We couldn't read the last file. " : ""}We set up the visit once we've seen a property tax receipt or a page of the deed with your name. Only our team sees it.</div>
-        ${proofForm(pl, "proof-form")}</div>` : ""}
+      ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>${proofSt === "declined" ? "We couldn't confirm this place is yours" : proofSt === "rejected" ? "We need a bit more for this place" : "Add the papers for this place"}</b>
+        <div class="small" style="margin-top:4px">${papersNote(pl)}</div>
+        ${papersOpen(pl) ? `<a class="btn btn-primary" style="margin-top:12px" href="#place/${pl.id}/papers" data-after="#booking/${esc(b.ref)}">${proofSt === "rejected" ? "Send what's needed" : "Add your papers"}</a>` : ""}</div>` : ""}
       ${active ? `<div class="safe-grid">
         <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
           <div class="muted small">Our inspector says this aloud on camera at your door, so you know the video is from your place. Only you and the inspector have it, so keep it to yourself.</div></div>
@@ -854,19 +947,10 @@
         <div><b>Price</b>${b.free_offer ? "Free" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.free_offer || (b.price_detail && b.price_detail.offer) ? ", launch offer" : b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}</div>
         <div><b>Their phone</b>${esc(b.key_contact_phone || "—")}</div>
-        <div><b>Proof it's yours</b>${esc(PROOF[proofSt][0])}</div>
+        <div><b>Papers</b>${esc(PROOF[proofSt][0])}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}</div>
         <div><b>Notes</b>${esc(b.notes || "—")}</div>
       </div></div>`;
-    const pf = document.getElementById("proof-form");
-    if (pf) pf.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = pf.querySelector("[name=proof]").files[0];
-      if (!file) { toast("Choose a photo or PDF first."); return; }
-      pf.querySelector("button").disabled = true;
-      try { await uploadProof(pl.id, file); await load(true); toast("Uploaded. We'll check it."); renderBooking(ref); }
-      catch (err) { toast("Couldn't upload it: " + (err.message || err)); pf.querySelector("button").disabled = false; }
-    });
     const rf = document.getElementById("redo-form");
     if (rf) rf.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -929,12 +1013,13 @@
       .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+    const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
     const groups = [
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
@@ -949,8 +1034,10 @@
   function adminFlags(b) {
     const f = [], st = b.properties && b.properties.ownership_status;
     if (b.free_offer && b.status !== "cancelled") f.push("free first inspection");
-    if (st === "uploaded") f.push(b.free_offer ? "check proof before setting it up" : "proof to check");
-    if (PAID.includes(b.status) && b.status !== "report_ready" && st !== "verified" && st !== "uploaded") f.push("no proof yet");
+    if (st === "uploaded") f.push("papers to check");
+    if (PAID.includes(b.status) && b.status !== "report_ready" && st === "rejected") f.push("waiting on the owner's papers");
+    if (PAID.includes(b.status) && b.status !== "report_ready" && st === "declined") f.push("place declined");
+    if (PAID.includes(b.status) && b.status !== "report_ready" && (!st || st === "none")) f.push("no papers yet");
     if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no inspector");
     if (b.redo_requested_at) f.push("redo asked");
     return f.length ? ` · <b style="color:var(--teal)">${f.join(", ")}</b>` : "";
@@ -1135,6 +1222,14 @@
     };
   }
 
+  // How far an inspector can go. The database works this out the same way and has the last word.
+  function vetLevel(i, v) {
+    if (!v || !v.met_on || !v.aadhaar_checked_on || !v.court_checked_on || !v.court_clear || !["applied", "clear"].includes(v.police_status)) return "none";
+    return v.police_status === "clear" && i.police_verified_on && v.supervised_visits >= 2 ? "solo" : "supervised";
+  }
+  const VET = { none: ["Vetting not done", "grey"], supervised: ["Only with someone with them", "teal"], solo: ["Vetted", "green"] };
+  const POLICE = { not_started: "Not applied yet", applied: "Applied, waiting", clear: "Clear", issue: "Something came up" };
+
   async function renderAdminBooking(ref) {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
@@ -1143,10 +1238,12 @@
       .select("*, profiles(full_name, email, phone, lives_in, time_zone), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
-    const [{ data: rep }, { data: inspectors }] = await Promise.all([
+    const [{ data: rep }, { data: inspectors }, { data: vetting }] = await Promise.all([
       sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle(),
       sb.from("inspectors").select("*").order("name"),
+      sb.from("inspector_vetting").select("*"),
     ]);
+    const levelOf = (i) => vetLevel(i, (vetting || []).find((v) => v.inspector_id === i.id));
     const w = F.visitWhen(b, b.profiles && b.profiles.time_zone);
     const proofSt = (b.properties && b.properties.ownership_status) || "none";
     const r = rep || { findings: [] };
@@ -1166,13 +1263,10 @@
       <div class="safe-grid">
         <div class="card"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
           <div class="muted small">Only the owner and the inspector have this. The inspector sees it on their page and says it on camera at the door. Don't send it to the key holder.</div></div>
-        <div class="card"><div class="muted small">Proof of ownership</div>
+        <div class="card"><div class="muted small">Papers for this place</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
-          ${pl.ownership_doc_path ? `<a class="small" href="#" data-act="proof-view" data-path="${esc(pl.ownership_doc_path)}">Open the file</a>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-              ${proofSt !== "verified" ? `<button class="btn btn-accent" data-act="proof-ok" data-place="${esc(pl.id)}">Mark checked</button>` : ""}
-              ${proofSt !== "rejected" ? `<button class="btn btn-ghost" data-act="proof-no" data-place="${esc(pl.id)}">Ask for a clearer one</button>` : ""}</div>`
-            : `<div class="muted small">The owner hasn't uploaded one yet.</div>`}</div>
+          <a class="btn btn-accent" href="#admin/place/${esc(pl.id)}">${proofSt === "uploaded" ? "Check the papers" : "Open the checks"}</a>
+          ${proofSt !== "verified" ? `<div class="muted small" style="margin-top:8px">No inspector can be assigned until you approve the place.</div>` : ""}</div>
         <div class="card"><div class="muted small">Redo</div>
           ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
       </div>
@@ -1183,8 +1277,10 @@
         <h3>Visit</h3>
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
-          <label class="fld">Inspector<select name="inspector_id"><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""}>${esc(i.name)}${i.police_verified_on ? "" : " (not police-verified)"}</option>`).join("")}</select></label>
+          <label class="fld">Inspector<select name="inspector_id" ${proofSt !== "verified" && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => { const lv = levelOf(i); return `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${lv === "none" && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${lv === "none" ? " (vetting not done)" : lv === "supervised" ? " (needs someone with them)" : ""}</option>`; }).join("")}</select>
+            ${proofSt !== "verified" && !b.inspector_id ? `<span class="muted small" style="display:block;margin-top:4px">Approve the place's papers first. <a href="#admin/place/${esc(pl.id)}">Check them</a></span>` : ""}</label>
         </div>
+        <label class="fld">Who goes with them (needed while an inspector is on supervised visits)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
         <div class="row-2">
           <label class="fld">Visit date<input type="date" name="visit_date" value="${esc(b.visit_date)}"></label>
           <label class="fld">Time slot<select name="time_slot">${SLOTS.map((t) => `<option ${t === b.time_slot ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -1237,7 +1333,15 @@
       const live = String(fd.get("live_link") || "").trim();
       if (live && !/^https:\/\/[^\s<>"]+$/.test(live)) { toast("The Meet link should start with https://"); return; }
       const patch = { status: fd.get("status"), inspector_id: fd.get("inspector_id") || null, visit_date: fd.get("visit_date"),
-        time_slot: fd.get("time_slot"), visit_at: F.fromIstInput(fd.get("visit_at")), live_link: live || null };
+        time_slot: fd.get("time_slot"), visit_at: F.fromIstInput(fd.get("visit_at")), live_link: live || null,
+        supervised_by: String(fd.get("supervised_by") || "").trim() || null };
+      const pick = patch.inspector_id && (inspectors || []).find((i) => i.id === patch.inspector_id);
+      if (pick && (patch.inspector_id !== b.inspector_id || patch.supervised_by !== (b.supervised_by || null))) {
+        if (proofSt !== "verified") { toast("Approve this place's papers before assigning an inspector."); return; }
+        const lv = levelOf(pick);
+        if (lv === "none") { toast("Finish " + pick.name + "'s vetting before assigning them."); return; }
+        if (lv === "supervised" && !patch.supervised_by) { toast(pick.name + " is still on supervised visits. Add who goes with them."); return; }
+      }
       let meetNote = "";
       if (!patch.live_link && patch.inspector_id && ["paid", "scheduled"].includes(patch.status)) {
         const m = await makeMeet(b.id);
@@ -1316,7 +1420,7 @@
     const opt = (a, z, cur) => Array.from({ length: z - a + 1 }, (_, i) => `<option ${a + i === Number(cur) ? "selected" : ""}>${a + i}</option>`).join("");
     return `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Price</h3>
       <div class="kv" style="margin-top:0">
-        <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? ", launch offer. Check their proof of ownership before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
+        <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? ", launch offer. Check the place's papers before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
         <div><b>Inspector's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
         ${q.rooms != null ? `<div><b>Worked out from</b>${esc(q.rooms)} rooms, ${esc(Number(q.sqft).toLocaleString("en-IN"))} sq ft, ${inr(q.rate_per_sqft)}/sq ft (${q.rate_source === "pincode" ? esc(q.rate_locality || q.pincode) : "citywide"}), ×${Number(q.multiplier).toFixed(1)}</div>` : ""}
         ${b.adjusted_amount_paise != null ? `<div><b>After the on-site count</b>${rs(b.adjusted_amount_paise)}<br><span class="small">${b.adjustment_paise > 0 ? "Owner owes " + rs(b.adjustment_paise) : b.adjustment_paise < 0 ? "Refund " + rs(-b.adjustment_paise) : "No difference"}</span></div>` : ""}
@@ -1340,20 +1444,176 @@
       </form></div>`;
   }
 
+  // ---------- Admin: checking each place's papers ----------
+  const DECISION = { verified: "approved", rejected: "asked for more", declined: "declined" };
+  async function renderAdminPlaces() {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const { data, error } = await sb.from("properties")
+      .select("id, label, locality, pincode, ownership_status, papers_sent_at, ownership_checked_at, created_at, profiles(full_name, email)")
+      .order("papers_sent_at", { ascending: true, nullsFirst: false });
+    if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+    if (location.hash !== "#admin/places") return;
+    const groups = [["To check", "uploaded"], ["Waiting on the owner", "rejected"], ["Papers not sent", "none"], ["Approved", "verified"], ["Declined", "declined"]];
+    view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. No inspector can be assigned to a place until you approve it.</p></div></div>
+      ${groups.map(([title, st]) => {
+        const rows = data.filter((p) => (p.ownership_status || "none") === st);
+        if (!rows.length) return "";
+        return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
+          ${rows.map((p) => `<a class="insp-row" href="#admin/place/${esc(p.id)}" style="text-decoration:none;color:inherit">
+            <div class="grow"><h4>${esc(p.label)}</h4>
+            <div class="muted small">${esc((p.profiles && (p.profiles.full_name || p.profiles.email)) || "")} · ${esc([p.locality, p.pincode].filter(Boolean).join(" "))}${p.papers_sent_at ? " · sent " + esc(fmtDate(p.papers_sent_at.slice(0, 10))) : ""}</div></div>
+            <span class="tag ${PROOF[st][1]}">${esc(PROOF[st][0])}</span></a>`).join("")}`;
+      }).join("") || `<div class="card"><p class="muted" style="margin:0">No places yet.</p></div>`}`;
+  }
+
+  async function renderAdminPlace(id) {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const [{ data: pl, error }, { data: rv }, { data: bks }] = await Promise.all([
+      sb.from("properties").select("*, profiles(full_name, email, phone, lives_in)").eq("id", id).maybeSingle(),
+      sb.from("ownership_reviews").select("*").eq("property_id", id).maybeSingle(),
+      sb.from("bookings").select("ref, status, amount_paise, free_offer, razorpay_payment_id, key_contact_name, key_contact_phone, created_at").eq("property_id", id).order("created_at", { ascending: false }),
+    ]);
+    if (error || !pl) { toast("Place not found."); location.hash = "#admin/places"; return; }
+    const r = rv || {}, o = pl.profiles || {}, st = pl.ownership_status || "none";
+    const urls = await Promise.all(PAPER_FILES.map(([, col]) => signedUrl("ownership-docs", pl[col])));
+    const oldFile = !pl.deed_doc_path && pl.ownership_doc_path ? await signedUrl("ownership-docs", pl.ownership_doc_path) : null;
+    if (location.hash !== "#admin/place/" + id) return;
+    const key = (bks || []).find((b) => b.key_contact_phone);
+    const paid = (bks || []).filter((b) => b.razorpay_payment_id);
+    const tick = (name, label, sub) => `<label class="chip" style="align-items:flex-start;text-align:left;width:100%;margin-bottom:8px"><input type="checkbox" name="${name}" ${r[name] ? "checked" : ""}><span><b>${label}</b>${sub ? `<br><span class="muted small">${sub}</span>` : ""}</span></label>`;
+    const txt = (name, label, ph) => `<label class="fld">${label}<input name="${name}" maxlength="120" value="${esc(r[name])}" ${ph ? `placeholder="${ph}"` : ""}></label>`;
+    const copy = (v) => (v ? ` <button class="btn btn-ghost" type="button" data-act="copy-text" data-text="${esc(v)}" style="padding:2px 10px">Copy</button>` : "");
+    const file = (u, t) => (u ? `<a class="btn btn-accent" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>` : "");
+    const ext = (u, t, cls) => `<a class="btn ${cls || "btn-accent"}" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+    view.innerHTML = `
+      <a href="#admin/places" class="small">← All places</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>${esc(pl.label)}</h1>
+        <p class="muted" style="margin:0">${esc(o.full_name || o.email || "")} · ${esc([pl.locality, pl.pincode].filter(Boolean).join(" "))}</p></div>
+        <span class="tag ${PROOF[st][1]}">${esc(PROOF[st][0])}</span></div>
+      <div class="card"><div class="kv" style="margin-top:0">
+        <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
+        <div><b>Address</b>${esc(pl.address || "—")}<br>Kolkata ${esc(pl.pincode)}</div>
+        <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no || "Not sent")}${copy(pl.kmc_assessee_no)}</div>
+        <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : "Not sent"}</div>
+        <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
+        <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtWhen(pl.papers_sent_at)) + " IST" + (pl.owner_declared_at ? "<br>Declaration ticked" : "") : "—"}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${file(urls[0], "Open the deed")}${file(urls[1], "Open the tax bill")}${file(urls[2], "Open the ID")}${file(urls[3], "Open the other papers")}${file(oldFile, "Open the earlier proof file")}</div>
+      ${urls.some(Boolean) || oldFile ? `<p class="muted small" style="margin:8px 0 0">These links work for an hour.</p>` : ""}</div>
+
+      <div class="safe-grid">
+        <div class="card"><b>1. Registration record</b>
+          <ol class="small" style="padding-left:18px;margin:8px 0 12px">
+            <li>On the West Bengal registration website, open e-Services, then Searching Deed.</li>
+            <li>Search by name (the owner's name, year ${esc(pl.deed_year || "of the deed")}) or by the property.</li>
+            <li>Check the deed number, date, office and address match the deed they sent.</li>
+            <li>Search their name in later years too, to see they haven't sold it.</li></ol>
+          ${ext("https://wbregistration.gov.in/", "Open wbregistration.gov.in")}</div>
+        <div class="card"><b>2. KMC tax record</b>
+          <ol class="small" style="padding-left:18px;margin:8px 0 12px">
+            <li>Open the KMC bill page and enter the assessee number.</li>
+            <li>Check the premises, street and ward match the address, and the name matches the deed.</li>
+            <li>Doesn't match? On the KMC portal open Online Services, Assessment-Collection, then Assessee Information Search, and search by ward, street and premises.</li></ol>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">${ext("https://www.kmcgov.in/KMCPortal/jsp/PDDemandPrint.jsp", "Open the KMC bill page")}${ext("https://www.kmcgov.in/KMCPortal/HomeAction.do", "KMC portal", "btn-ghost")}</div></div>
+        <div class="card"><b>3. Call and payment</b>
+          <p class="small" style="margin:8px 0">Three-way call with the owner${o.phone ? " (" + esc(o.phone) + ")" : ""} and ${key ? esc(key.key_contact_name || "the key holder") + " (" + esc(key.key_contact_phone) + ")" : "whoever holds the key"}. Ask the key holder who the owner is and how they know them.</p>
+          <p class="small" style="margin:0">${paid.length ? "Razorpay payment" + (paid.length > 1 ? "s" : "") + ": " + paid.map((b) => esc(b.razorpay_payment_id)).join(", ") + ". Open it in Razorpay to see the payer's name." : "No card or UPI payments for this place yet."}</p></div>
+      </div>
+      <p class="muted small">These open the government websites, which only work well from India. If a page has moved, start from the site's home page.</p>
+
+      <form class="card form-sec" id="review-form" style="margin-top:14px;max-width:760px" novalidate>
+        <h3>Your checks</h3>
+        <div class="row-2">${txt("name_on_id", "Name on the ID")}${txt("name_on_deed", "Name on the deed")}</div>
+        <div class="row-2">${txt("name_on_tax", "Name on the KMC record")}${txt("name_payer", "Payer's name (if they paid)")}</div>
+        <p class="muted small" style="margin:-6px 0 14px">Bengali spellings vary, like Chowdhury and Chaudhuri. If a name is unclear, the father's or husband's name on the papers settles it.</p>
+        ${tick("deed_found", "Deed found on the registration website", "Number, date, office and address match")}
+        ${tick("no_later_sale", "No later sale", "No later deed where this owner sold it")}
+        ${tick("kmc_match", "KMC record matches", "Premises, street and ward match, and the name matches the deed")}
+        ${tick("id_match", "ID matches", "The name on the ID matches the deed and the KMC record")}
+        ${tick("extra_ok", "Heir, will or agent papers checked", "Only when the deed isn't in their name")}
+        ${tick("call_done", "Three-way call done")}
+        ${tick("payment_match", "Payer's name matches", "Only when they paid")}
+        <label class="fld" style="margin-top:10px">Notes from the call<textarea name="call_note" rows="3" maxlength="1000" placeholder="Who you spoke to, when, and what they said">${esc(r.call_note)}</textarea></label>
+        <label class="fld">Private notes<textarea name="internal_note" rows="2" maxlength="2000" placeholder="Only admins see these">${esc(r.internal_note)}</textarea></label>
+        <button class="btn btn-accent" type="submit" value="save">Save checks</button>
+        <h3 style="margin-top:24px">Decision</h3>
+        <label class="fld">Note to the owner<textarea name="owner_note" rows="2" maxlength="600" placeholder="Needed to ask for more or to decline. They see it on their dashboard.">${esc(pl.ownership_note)}</textarea></label>
+        <p class="muted small" style="margin:-6px 0 12px">Most mismatches need more papers, not a decline. Ask for exactly what's missing, like the mutation certificate or a clearer tax bill. Approving needs the first four checks and the three names.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary" type="submit" value="verified">Approve the place</button>
+          <button class="btn btn-accent" type="submit" value="rejected">Ask for more</button>
+          <button class="btn btn-ghost" type="submit" value="declined">Decline</button></div>
+        ${r.decided_at ? `<p class="muted small" style="margin:10px 0 0">Last decision: ${esc(DECISION[r.decision] || r.decision)}, ${esc(fmtWhen(r.decided_at))} IST.</p>` : ""}
+      </form>
+      ${(bks || []).length ? `<div class="section-title"><h2>Bookings for this place</h2></div>${bks.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit"><div class="grow"><h4>${esc(b.ref)}</h4><div class="muted small">${b.free_offer ? "free" : rs(b.amount_paise)}</div></div>${tag(b.status, b)}</a>`).join("")}` : ""}`;
+    const form = document.getElementById("review-form");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.submitter, what = (btn && btn.value) || "save", fd = new FormData(form);
+      const t = (k) => String(fd.get(k) || "").trim() || null;
+      const row = { property_id: id, updated_at: new Date().toISOString() };
+      ["deed_found", "no_later_sale", "kmc_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
+      ["name_on_id", "name_on_deed", "name_on_tax", "name_payer", "call_note", "internal_note"].forEach((k) => (row[k] = t(k)));
+      if (what !== "save" && what !== "verified" && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
+      const all = form.querySelectorAll("button"); all.forEach((x) => (x.disabled = true));
+      const free = () => all.forEach((x) => (x.disabled = false));
+      const sv = await sb.from("ownership_reviews").upsert(row, { onConflict: "property_id" });
+      if (sv.error) { toast("Couldn't save: " + sv.error.message); free(); return; }
+      if (what === "save") { toast("Checks saved."); free(); return; }
+      if (what === "declined" && btn.dataset.sure !== "1") {
+        btn.dataset.sure = "1"; btn.textContent = "Yes, decline this place"; free();
+        toast("Checks saved. Press again to decline. The owner can't book this place after that.");
+        return;
+      }
+      const { error: err } = await sb.rpc("review_ownership", { p_property: id, p_decision: what, p_note: t("owner_note") });
+      if (err) { toast(err.message); free(); return; }
+      toast(what === "verified" ? "Approved. You can assign an inspector to its bookings now." : what === "rejected" ? "Sent. The owner sees your note on their dashboard." : "Declined. The owner sees your note.");
+      renderAdminPlace(id);
+    });
+  }
+
   async function renderAdminInspectors() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const [photos, links, contacts] = await Promise.all([
+    const [photos, links, contacts, vetting] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
       sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at, whatsapp").then((r) => r.data || []),
+      sb.from("inspector_vetting").select("*").then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
     const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
     const waOf = (id) => (contacts.find((c) => c.inspector_id === id) || {}).whatsapp || "";
+    const vetOf = (id) => vetting.find((v) => v.inspector_id === id) || {};
+    const vetBox = (i) => {
+      const v = vetOf(i.id), lv = vetLevel(i, v), d = (k) => `value="${esc(v[k])}"`;
+      return `<details class="vet" ${lv !== "solo" ? "open" : ""} style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Vetting</b> <span class="tag ${VET[lv][1]}">${VET[lv][0]}</span></summary>
+        <div class="row-2" style="margin-top:12px">
+          <label class="fld">1. Met in person on<input type="date" name="met_on" ${d("met_on")}></label>
+          <label class="fld">2. Aadhaar QR checked on<input type="date" name="aadhaar_checked_on" ${d("aadhaar_checked_on")}></label></div>
+        <p class="muted small" style="margin:-6px 0 12px">Meet them, take a photo, and pay only into a bank account in their own name. Scan the QR on their Aadhaar with UIDAI's free Aadhaar QR scanner and check the photo and name.</p>
+        <div class="row-2">
+          <label class="fld">Last 4 digits of the Aadhaar<input name="aadhaar_last4" inputmode="numeric" maxlength="4" ${d("aadhaar_last4")} placeholder="Only the last 4"></label>
+          <label class="fld">3. Court records searched on<input type="date" name="court_checked_on" ${d("court_checked_on")}></label></div>
+        <label class="chip" style="align-items:flex-start;text-align:left;margin-bottom:14px"><input type="checkbox" name="court_clear" ${v.court_clear ? "checked" : ""}><span>Court search is clear: no conviction for theft, fraud, violence or sexual offences, and any pending case looked at</span></label>
+        <div class="row-2">
+          <label class="fld">4. Police clearance<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+          <label class="fld">Applied on<input type="date" name="police_applied_on" ${d("police_applied_on")}></label></div>
+        <p class="muted small" style="margin:-6px 0 12px">When it's clear, put the date in "Police-verified on" above. Owners see that date.</p>
+        <div class="row-2">
+          <label class="fld">5. Supervised visits done<input type="number" name="supervised_visits" min="0" max="50" value="${esc(v.supervised_visits || 0)}"></label>
+          <label class="fld">Notes (only admins see these)<input name="vet_note" maxlength="2000" ${d("note")}></label></div>
+        <p class="muted small" style="margin:0">They can be assigned once 1 to 3 are done and the police clearance is applied for, with someone going with them. They go alone once the police result is clear and they've done 2 supervised visits.</p>
+      </details>`;
+    };
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
@@ -1366,6 +1626,7 @@
           <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="active" ${i.active ? "checked" : ""}><span>Can be assigned</span></label></div>
         <div class="row-2"><label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label>
           <p class="muted small" style="align-self:end;margin:0 0 14px">Visit messages open straight in their chat. Only you see this.</p></div>
+        ${vetBox(i)}
         <button class="btn btn-accent" type="submit">Save</button>
         <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
           <b class="small">Phone link</b>
@@ -1380,7 +1641,8 @@
         <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
         <input type="hidden" name="active" value="on">
-        <button class="btn btn-primary" type="submit">Add inspector</button></form>`;
+        <button class="btn btn-primary" type="submit">Add inspector</button>
+        <p class="muted small" style="margin:8px 0 0">Their vetting checklist shows once they're added. They can't be assigned to a visit until it's done.</p></form>`;
     view.querySelectorAll("form.insp-edit").forEach((form) => form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(form), id = form.dataset.id;
@@ -1388,10 +1650,23 @@
       if (!row.name) { toast("Add the inspector's name."); return; }
       const wa = String(fd.get("whatsapp") || "").trim().replace(/[-()]/g, " ").replace(/\s+/g, " ");
       if (wa && !/^\+?[0-9][0-9 ]{7,19}$/.test(wa)) { toast("Check the WhatsApp number: digits only, with + and the country code if it isn't Indian."); return; }
+      const vet = id ? {
+        inspector_id: id, met_on: fd.get("met_on") || null, aadhaar_checked_on: fd.get("aadhaar_checked_on") || null,
+        aadhaar_last4: String(fd.get("aadhaar_last4") || "").trim() || null, court_checked_on: fd.get("court_checked_on") || null,
+        court_clear: fd.get("court_clear") === "on", police_status: fd.get("police_status") || "not_started",
+        police_applied_on: fd.get("police_applied_on") || null, supervised_visits: Math.max(0, Math.min(50, Number(fd.get("supervised_visits")) || 0)),
+        note: String(fd.get("vet_note") || "").trim() || null, updated_at: new Date().toISOString(),
+      } : null;
+      if (vet && vet.aadhaar_last4 && !/^\d{4}$/.test(vet.aadhaar_last4)) { toast("Put only the last 4 digits of the Aadhaar."); return; }
+      if (vet && vet.police_status === "clear" && !row.police_verified_on) { toast("Add the date the police result came through, in Police-verified on."); return; }
       const btn = form.querySelector("button"); btn.disabled = true;
       try {
         const saved = id ? await sb.from("inspectors").update(row).eq("id", id).select().single() : await sb.from("inspectors").insert(row).select().single();
         if (saved.error) throw saved.error;
+        if (vet) {
+          const vs = await sb.from("inspector_vetting").upsert(vet, { onConflict: "inspector_id" });
+          if (vs.error) throw vs.error;
+        }
         if (wa || (id && waOf(id))) {
           const c = await sb.from("inspector_contacts").upsert({ inspector_id: saved.data.id, whatsapp: wa || null, updated_at: new Date().toISOString() }, { onConflict: "inspector_id" });
           if (c.error) throw c.error;
@@ -1498,7 +1773,7 @@
         <h3>Launch offer</h3>
         <label class="chip"><input type="checkbox" name="first_offer" ${st.first_offer !== false ? "checked" : ""}><span>Each owner's first inspection at a launch price</span></label>
         <div class="row-2" style="margin-top:10px">${f("first_price", "First inspection price (₹, 0 for free)", r(st.first_price_paise ?? 75000))}<span></span></div>
-        <p class="muted small" style="margin:0">Untick to end the offer: first inspections then cost the introductory price. Bookings already made keep their price. At ₹0 the owner must upload proof of ownership to book, and you can only schedule the visit once you've checked it.</p>
+        <p class="muted small" style="margin:0">Untick to end the offer: first inspections then cost the introductory price. Bookings already made keep their price. At ₹0 the owner must send the place's papers to book, and you can only schedule the visit once you've approved them.</p>
         <h3>Introductory price</h3>
         <div class="row-2">${f("intro_visits", "Introductory inspections per owner", st.intro_visits)}${f("intro_price", "Introductory price (₹)", r(st.intro_price_paise))}</div>
         <h3>After that: (base + per room + per sq ft) × value step</h3>
@@ -1579,9 +1854,9 @@
         case "book": await renderBook(arg); break;
         case "inspections": await renderInspections(); break;
         case "booking": await renderBooking(arg, extra === "paid"); break;
-        case "place": await renderPlace(arg); break;
+        case "place": extra === "papers" ? await renderPapers(arg) : await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -1624,12 +1899,8 @@
       if (url) window.open(url, "_blank", "noopener"); else toast("Couldn't open the file.");
       return;
     }
-    if (a === "proof-ok" || a === "proof-no") {
-      act.disabled = true;
-      const { error } = await sb.rpc("review_ownership", { p_property: act.dataset.place, p_ok: a === "proof-ok" });
-      if (error) { toast("Couldn't save: " + error.message); act.disabled = false; return; }
-      toast(a === "proof-ok" ? "Marked as checked." : "Marked unclear. The owner sees a request for a clearer one on their dashboard.");
-      route();
+    if (a === "copy-text") {
+      try { await navigator.clipboard.writeText(act.dataset.text); toast("Copied."); } catch (err) { toast(act.dataset.text); }
       return;
     }
     if (a === "play-walk") { await playWalk(act); return; }

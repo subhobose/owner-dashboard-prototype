@@ -6,6 +6,28 @@ const URL = "http://127.0.0.1:54321";
 const ANON = process.env.ANON, SERVICE = process.env.SERVICE;
 const admin = createClient(URL, SERVICE, { auth: { persistSession: false } });
 const ok = (c, m) => console.log((c ? "PASS " : "FAIL ") + m);
+const pdf = () => new Blob([new Uint8Array(200)], { type: "application/pdf" });
+// An owner uploads the deed, the tax bill and an ID for a place and sends the papers.
+async function sendPapers(client, uid, placeId, extra = {}) {
+  const paths = {};
+  for (const k of ["deed", "tax", "id"]) {
+    paths[k] = `${uid}/${placeId}/${Date.now()}-${k}.pdf`;
+    const up = await client.storage.from("ownership-docs").upload(paths[k], pdf(), { contentType: "application/pdf" });
+    if (up.error) throw up.error;
+  }
+  return client.rpc("submit_ownership", { p_property: placeId, p_assessee: "1101 2345 6789", p_deed_no: "I-04512", p_deed_year: 2014,
+    p_deed_office: "A.D.S.R. Alipore", p_deed_path: paths.deed, p_tax_path: paths.tax, p_id_path: paths.id, p_id_kind: "passport",
+    p_extra_path: null, p_declare: true, ...extra });
+}
+// The admin records the checks and approves the place.
+async function approve(client, placeId) {
+  await client.from("ownership_reviews").upsert({ property_id: placeId, deed_found: true, no_later_sale: true, kmc_match: true, id_match: true,
+    name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
+  return client.rpc("review_ownership", { p_property: placeId, p_decision: "verified", p_note: null });
+}
+// The admin fills in an inspector's vetting checklist.
+const vetRow = (id, more = {}) => ({ inspector_id: id, met_on: "2026-11-01", aadhaar_checked_on: "2026-11-01", aadhaar_last4: "1234",
+  court_checked_on: "2026-11-02", court_clear: true, police_status: "applied", ...more });
 
 async function userClient(email) {
   await admin.auth.admin.createUser({ email, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: email.split("@")[0] } });
@@ -235,14 +257,40 @@ ok(!!badAttach.error, "can't attach a file that wasn't uploaded");
 const bAttach = await b.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath });
 ok(!!bAttach.error, "another owner can't attach proof to someone's place");
 const att = await a.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath });
-ok(att.data === "uploaded", "owner attaches it and it waits to be checked");
+ok(!!att.error, "the old one-file proof is retired");
 ok(!!(await b.storage.from("ownership-docs").createSignedUrl(docPath, 60)).error, "another owner can't open it");
 ok(!!(await boss.storage.from("ownership-docs").createSignedUrl(docPath, 60)).data?.signedUrl, "admin can open it");
-ok(!!(await a.rpc("review_ownership", { p_property: place.data.id, p_ok: true })).error, "owner can't check their own proof");
-const rev = await boss.rpc("review_ownership", { p_property: place.data.id, p_ok: true });
-const plv = await a.from("properties").select("ownership_status").eq("id", place.data.id).single();
-ok(rev.data === "verified" && plv.data.ownership_status === "verified", "admin marks it checked");
-ok(!!(await a.rpc("attach_ownership_doc", { p_property: place.data.id, p_path: docPath })).error, "checked proof can't be swapped by the owner");
+
+// The place's papers
+const badNo = await sendPapers(a, aid, place.data.id, { p_assessee: "12345" });
+ok(!!badNo.error, "an assessee number without 12 digits is refused");
+const noDecl = await sendPapers(a, aid, place.data.id, { p_declare: false });
+ok(!!noDecl.error, "the declaration has to be ticked");
+const bPapers = await sendPapers(a, aid, place.data.id, { p_property: bPlace.data.id });
+ok(!!bPapers.error, "an owner can't send papers for someone else's place");
+const missing = await sendPapers(a, aid, place.data.id, { p_tax_path: `${aid}/${place.data.id}/missing.pdf` });
+ok(!!missing.error, "can't send a file that wasn't uploaded");
+const sent = await sendPapers(a, aid, place.data.id);
+const pls = (await a.from("properties").select("*").eq("id", place.data.id).single()).data;
+ok(sent.data === "uploaded" && pls.ownership_status === "uploaded" && pls.kmc_assessee_no === "110123456789" && pls.deed_year === 2014 && !!pls.owner_declared_at,
+  "owner sends the papers and they wait to be checked " + (sent.error?.message ?? ""));
+const selfNo = await a.from("properties").update({ kmc_assessee_no: "999999999999" }).eq("id", place.data.id).select();
+ok(!!selfNo.error || selfNo.data?.length === 0, "owner can't change the papers outside the form");
+ok(!!(await a.from("ownership_reviews").select("*")).error || (await a.from("ownership_reviews").select("*")).data.length === 0, "owners can't see the admin's checks");
+ok(!!(await a.rpc("review_ownership", { p_property: place.data.id, p_decision: "verified" })).error, "owner can't approve their own place");
+const tooSoon = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "verified" });
+ok(!!tooSoon.error, "approving needs the checks ticked first (" + (tooSoon.error?.message ?? "no error") + ")");
+const noNote = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "rejected", p_note: "" });
+ok(!!noNote.error, "asking for more needs a note to the owner");
+const more = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "rejected", p_note: "Please send the mutation certificate." });
+const plm = (await a.from("properties").select("ownership_status, ownership_note").eq("id", place.data.id).single()).data;
+ok(more.data === "rejected" && plm.ownership_status === "rejected" && plm.ownership_note === "Please send the mutation certificate.", "admin asks for more and the owner sees the note");
+const resent = await sendPapers(a, aid, place.data.id);
+ok(resent.data === "uploaded", "owner sends them again");
+const rev = await approve(boss, place.data.id);
+const plv = await a.from("properties").select("ownership_status, ownership_note").eq("id", place.data.id).single();
+ok(rev.data === "verified" && plv.data.ownership_status === "verified" && !plv.data.ownership_note, "admin ticks the checks and approves the place " + (rev.error?.message ?? ""));
+ok(!!(await sendPapers(a, aid, place.data.id)).error, "approved papers can't be swapped by the owner");
 
 // Inspectors
 ok(!!(await a.from("inspectors").insert({ name: "Fake" })).error, "owner can't add an inspector");
@@ -254,8 +302,26 @@ await boss.from("inspectors").update({ photo_path: photoPath }).eq("id", ins.dat
 ok(!ph.error, "admin uploads the inspector's photo");
 ok((await a.from("inspectors").select("*")).data?.length === 0, "owner sees no inspectors before one is assigned to them");
 const paidRef = co2.data.ref;
-const assign = await boss.from("bookings").update({ inspector_id: ins.data.id, live_link: "https://meet.google.com/abc-defg-hij", visit_at: "2027-01-10T05:00:00Z", status: "scheduled" }).eq("ref", paidRef).select();
-ok(assign.data?.length === 1, "admin assigns the inspector, the exact time and a live link");
+const unvetted = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", paidRef).select();
+ok(!!unvetted.error, "an inspector can't be assigned before their vetting is done (" + (unvetted.error?.message ?? "no error") + ")");
+ok(!!(await a.from("inspector_vetting").insert(vetRow(ins.data.id))).error, "an owner can't fill in vetting");
+await boss.from("inspector_vetting").upsert(vetRow(ins.data.id), { onConflict: "inspector_id" });
+const noSup = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", paidRef).select();
+ok(!!noSup.error, "while police clearance is pending, someone has to go with them");
+const otherPlace = await a.from("properties").insert({ label: "Unchecked", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700028" }).select().single();
+const otherCo = await a.functions.invoke("create-order", { body: { ...body, property_id: otherPlace.data.id } });
+await admin.from("bookings").update({ status: "paid" }).eq("ref", otherCo.data.ref);
+const unchecked = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: "Admin" }).eq("ref", otherCo.data.ref).select();
+ok(!!unchecked.error && /papers/.test(unchecked.error.message), "no inspector for a booking whose place isn't approved (" + (unchecked.error?.message ?? "no error") + ")");
+const sneak = await admin.from("bookings").update({ inspector_id: ins.data.id, supervised_by: "Admin" }).eq("ref", otherCo.data.ref).select();
+ok(!!sneak.error, "the database refuses it even from the server side");
+await admin.from("bookings").update({ status: "cancelled" }).eq("ref", otherCo.data.ref);
+const supOk = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: "Admin" }).eq("ref", paidRef).select();
+ok(supOk.data?.length === 1, "with someone going with them, a new inspector can be assigned " + (supOk.error?.message ?? ""));
+await boss.from("inspector_vetting").update({ police_status: "clear", supervised_visits: 2 }).eq("inspector_id", ins.data.id);
+ok((await boss.rpc("inspector_level", { p_inspector: ins.data.id })).data === "solo", "police clear and 2 supervised visits: they can go alone");
+const assign = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: null, live_link: "https://meet.google.com/abc-defg-hij", visit_at: "2027-01-10T05:00:00Z", status: "scheduled" }).eq("ref", paidRef).select();
+ok(assign.data?.length === 1, "admin assigns the inspector, the exact time and a live link " + (assign.error?.message ?? ""));
 const badLink = await boss.from("bookings").update({ live_link: "javascript:alert(1)" }).eq("ref", paidRef);
 ok(!!badLink.error, "a live link that isn't https is refused");
 const seeIns = await a.from("inspectors").select("name, police_verified_on");
@@ -361,7 +427,7 @@ const noProof = await c.functions.invoke("create-order", { body: cBody });
 ok(noProof.error?.context?.status === 400, "a free visit can't be booked before proof of ownership is uploaded");
 const cDoc = `${cid}/${cPlace.data.id}/${Date.now()}-deed.pdf`;
 await c.storage.from("ownership-docs").upload(cDoc, doc, { contentType: "application/pdf" });
-await c.rpc("attach_ownership_doc", { p_property: cPlace.data.id, p_path: cDoc });
+await sendPapers(c, cid, cPlace.data.id);
 const freeCo = await c.functions.invoke("create-order", { body: cBody });
 ok(freeCo.data?.free === true && freeCo.data.amount === 0 && !freeCo.data.order_id, "with proof uploaded, the free visit is booked with no payment " + JSON.stringify(freeCo.data ?? freeCo.error?.message));
 const fb = (await admin.from("bookings").select("*").eq("ref", freeCo.data.ref).single()).data;
@@ -374,7 +440,7 @@ const early2 = await boss.from("bookings").update({ status: "scheduled" }).eq("i
 ok(!!early2.error, "admin can't schedule a free visit before checking the proof (" + (early2.error?.message ?? "no error") + ")");
 const earlyAt = await boss.from("bookings").update({ visit_at: "2027-02-01T08:00:00Z" }).eq("id", fb.id).select();
 ok(!!earlyAt.error, "nor set its visit time");
-await boss.rpc("review_ownership", { p_property: cPlace.data.id, p_ok: true });
+await approve(boss, cPlace.data.id);
 const schedF = await boss.from("bookings").update({ status: "scheduled", visit_at: "2027-02-01T08:00:00Z" }).eq("id", fb.id).select();
 ok(!schedF.error && schedF.data?.[0]?.status === "scheduled", "once the proof is checked, the free visit can be scheduled");
 const adjF = await boss.rpc("apply_onsite_count", { p_booking: fb.id, p_bedrooms: 4, p_living: 2, p_kitchens: 1, p_bathrooms: 4, p_sqft: 2500, p_update_place: false });

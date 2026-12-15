@@ -73,7 +73,8 @@ serve(async (req) => {
     const pl = await db.one("properties", "ownership_status", { id: propertyId, owner_id: user.id });
     return pl && (pl.ownership_status === "uploaded" || pl.ownership_status === "verified");
   };
-  const NEED_PROOF = "Add your proof of ownership first: the free first inspection is only for the place's owner.";
+  const NEED_PROOF = "Add your papers for this place first: the free first inspection is only for the place's owner.";
+  const DECLINED = "We couldn't confirm this place is yours, so it can't be booked. Write to us if you think that's wrong.";
   const USED_FREE = "You've already booked your free first inspection.";
   const isDuplicate = (e: unknown) => /23505|bookings_one_free_per_owner/.test(String((e as Error)?.message ?? e));
   const freeDone = (booking: { ref: string; visit_no?: number }) =>
@@ -85,6 +86,8 @@ serve(async (req) => {
     const bk = await db.one("bookings", "id,ref,amount_paise,status,razorpay_order_id,property_id", { ref: str(b.retry_ref, 20), owner_id: user.id });
     if (!bk) return json({ error: "Booking not found." }, 404);
     if (bk.status !== "awaiting_payment") return json({ error: "This booking is already paid." }, 409);
+    const bkPlace = await db.one("properties", "ownership_status", { id: bk.property_id });
+    if (bkPlace?.ownership_status === "declined") return json({ error: DECLINED }, 400);
     const quote = await db.rpc("quote_place", { p_property: bk.property_id, p_exclude: bk.id });
     if (quote.free) {
       // It has become this owner's first inspection, so it's free.
@@ -119,8 +122,9 @@ serve(async (req) => {
   if (!service?.bookable || service.id !== "inspection") return json({ error: "That service can't be booked yet." }, 400);
 
   const propertyId = str(b.property_id, 40);
-  const place = /^[0-9a-f-]{36}$/.test(propertyId) ? await db.one("properties", "id", { id: propertyId, owner_id: user.id }) : null;
+  const place = /^[0-9a-f-]{36}$/.test(propertyId) ? await db.one("properties", "id,ownership_status", { id: propertyId, owner_id: user.id }) : null;
   if (!place) return json({ error: "Pick one of your places." }, 400);
+  if (place.ownership_status === "declined") return json({ error: DECLINED }, 400);
 
   const visitDate = str(b.visit_date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate) || visitDate < earliestDate()) {

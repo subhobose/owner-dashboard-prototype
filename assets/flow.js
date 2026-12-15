@@ -3,7 +3,7 @@
 (function () {
   const STEPS = [
     { icon: "💳", who: "You", t: "Book and pay", d: "Pick a date and pay online. Your price is shown before you pay, with any offer you qualify for already taken off." },
-    { icon: "📄", who: "You", t: "Show the place is yours", d: "Upload a property tax receipt or a page of the deed. Name who opens the door, or let us hold a spare key." },
+    { icon: "📄", who: "You", t: "Show the place is yours", d: "Add the KMC assessee and deed numbers, and upload the deed, tax bill and your ID. We check them before anyone goes. Name who opens the door, or let us hold a spare key." },
     { icon: "🪪", who: "mamaBARI", t: "We set up the visit", d: "We assign a police-verified inspector. Your dashboard shows their photo, the time in your time zone and your visit code." },
     { icon: "📱", who: "You, if you like", t: "A short call at the door", d: "At the start of the visit, join a short Google Meet call from your dashboard. The inspector shows you the door and says your code, then hangs up to record." },
     { icon: "🚪", who: "At the door", t: "Your code, said on camera", d: "The inspector says your visit code aloud on camera at your door. Only you and the inspector have it, so you know the video is your place." },
