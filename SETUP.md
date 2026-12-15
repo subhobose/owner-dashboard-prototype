@@ -19,6 +19,8 @@ video and your written summary.
   - `inspector-api` serves the inspector's phone page (`inspect.html`): their visits, and the
     upload of each walkthrough straight to video storage.
   - `video-access` plays a walkthrough for its owner or an admin, and makes inspectors' phone links.
+  - `integrations` connects the Google storage account and the Telegram bot, and sends the
+    automatic messages: emails to owners, Telegram messages to inspectors.
 - **Razorpay Checkout** opens on the booking page: UPI, cards and netbanking.
 
 ## What you set up (about 30 minutes)
@@ -64,8 +66,8 @@ an hour, so add your own email sender (SMTP) under **Authentication → Emails**
    - `RAZORPAY_KEY_SECRET`: the Razorpay key secret
    - `RAZORPAY_WEBHOOK_SECRET`: the webhook phrase from step 3
    - `SITE_ORIGIN`: `https://subhobose.github.io`
-2. Create five functions named `create-order`, `verify-payment`, `razorpay-webhook`,
-   `inspector-api` and `video-access`. In
+2. Create six functions named `create-order`, `verify-payment`, `razorpay-webhook`,
+   `inspector-api`, `video-access` and `integrations`. In
    **Edge Functions**, choose *Deploy a new function → Via editor* and paste the matching file
    from `supabase/paste-into-dashboard/`.
 3. In each function's settings, turn **off** "Enforce JWT verification". The functions check
@@ -171,6 +173,59 @@ of the dashboard back them up:
 - **Free redo.** For 7 days after you publish a report, the owner can ask for a redo and say what
   was missed. It shows on the admin list as "redo asked"; book the redo with them yourself.
 
+## Automatic messages and free video storage
+
+Nothing here needs you once it's set up. It costs nothing on top of the Google One plan you have.
+
+- **Videos** go to Google Drive, into a folder called *mamaBARI videos* in a separate Google
+  account made just for storage (add it to your Google One family group so it uses your plan's
+  space). The phone sends each video straight to Google in 8 MB pieces; if a phone can't reach
+  Google directly, the pieces go through our server instead. When it's finished, the video is
+  shared view-only with the owner's Google address, without Google emailing them, and plays on
+  their booking page. The owner has to be signed in to Google with that same address to watch.
+- **Owners get emails** from that same storage account, sent by Gmail: when the booking is paid,
+  when an inspector and time are set, when the video is in, and when the report is published.
+  Gmail lets an ordinary account send a few hundred a day.
+- **Inspectors get Telegram messages** when a visit is assigned to them or its time changes: the
+  time, the address, who has the key, and a button that opens their own phone page. Each
+  inspector links once, by pressing *Get visit alerts on Telegram* on their phone page and then
+  *Start* in Telegram. If an inspector has no Telegram, give them an email address on *Admin →
+  Inspectors* and the same message goes there.
+- Every message waits in a queue in the database and is tried again every 10 minutes if it fails.
+  **Admin → Setup and messages** shows what was sent, what wasn't and why, with a button to send
+  the unsent ones again.
+
+### Setting it up (about 20 minutes, all free)
+1. **Make the storage Google account** (a new Gmail address used only for this) and, from your
+   own account, invite it to your Google One family group.
+2. In **Google Cloud Console**, in the project that has your sign-in client: **APIs & Services →
+   Library**, turn on **Google Drive API** and **Gmail API**.
+3. **APIs & Services → Credentials**, open the OAuth client you made for sign-in, and add this
+   under *Authorized redirect URIs*:
+   `https://zjbavdmdwqxlfwsfzryu.supabase.co/functions/v1/integrations`
+4. **OAuth consent screen**: press **Publish app** so it's *In production*. (In *Testing*, Google
+   cuts the connection after 7 days.) You don't need Google's review: only the storage account
+   uses these permissions.
+5. **Edge Functions → Secrets** in Supabase: add `GOOGLE_CLIENT_ID` (the client ID, public) and
+   `GOOGLE_CLIENT_SECRET` (type it in yourself from the Credentials page).
+6. **Telegram**: message **@BotFather**, send `/newbot`, pick a name (like *mamaBARI visits*) and
+   a username ending in `bot`. Type the token it gives you into Supabase as `TELEGRAM_BOT_TOKEN`.
+7. On the site, **Admin → Setup and messages**:
+   - press **Connect Google Drive** and sign in as the *storage* account. Google warns that it
+     hasn't verified the app: choose **Advanced → Go to mamaBARI**, tick both boxes, Continue.
+   - press **Set up bot**.
+   - press **Send me a test email**.
+8. Each inspector opens their phone link once and presses **Get visit alerts on Telegram**.
+
+Optional: `PUBLIC_SITE_URL` if the site moves off `https://subhobose.github.io/owner-dashboard-prototype`.
+The database calls the `integrations` function at the address saved in `app_config.functions_url`;
+connecting Google saves it, or set it in the SQL editor.
+
+Paid options, not used: WhatsApp messages through Meta's Cloud API cost about ₹0.12 each plus
+GST (a utility message in India) and need a business number set up with Meta; SMS in India needs
+DLT registration (about ₹5,900 plus GST) before the first message. Telegram and email do the same
+job for free.
+
 ## Inspection videos
 
 ### How it works
@@ -179,7 +234,7 @@ of the dashboard back them up:
   install, no password. It's in Bengali with an English button, with big buttons and pictures.
   It shows their visits, a button to call the key holder, the map, and the visit code to say at
   the door. *Start recording* films the whole walkthrough in one take, with the phone's location
-  and time at the start and the end. Only a hash of each link is kept; a new link replaces the
+  and time at the start and the end. A new link replaces the
   old one at once, and turning off *Can be assigned* stops it too.
 - **Uploading.** The video is saved on the phone every few seconds while recording, then sent in
   8 MB pieces straight to the video storage. On Android it waits for Wi-Fi unless the inspector
@@ -196,7 +251,8 @@ of the dashboard back them up:
 - Size: recordings are about 4 Mbit/s at 1080p, so roughly **30 MB a minute** (about 360 MB for a
   12-minute walkthrough), a quarter of a phone camera's usual size and still sharp.
 
-### Video storage: Cloudflare R2 (recommended)
+### Video storage: Cloudflare R2 (paid alternative to Google Drive)
+Use this only if you'd rather not use Drive. When Google Drive is connected, it's used first.
 Prices checked on 14 December 2026, in US dollars:
 
 | | Cloudflare R2 | Supabase Pro storage | Bunny Stream |
@@ -245,5 +301,8 @@ With Docker and the Supabase command-line tool installed, run `supabase start`, 
 `http://127.0.0.1:54321` with the local anon key. The checks in `supabase/tests/` run against
 that local copy, using `mock-razorpay.js` in place of Razorpay and the local Supabase storage's
 S3 endpoint in place of R2 (`VIDEO_S3_ENDPOINT=http://host.docker.internal:54321/storage/v1/s3`,
-region `local`, and the S3 keys from `supabase status`). Run them on a fresh database in this
-order: `backend-test.mjs`, `inspect-test.mjs`, then `ui-test.mjs`.
+region `local`, and the S3 keys from `supabase status`). Google and Telegram are stood in for by
+`mock-google-telegram.js` (set `GOOGLE_OAUTH_BASE`, `GOOGLE_ACCOUNTS_BASE`, `GOOGLE_API_BASE`,
+`GOOGLE_UPLOAD_BASE`, `GOOGLE_GMAIL_BASE` and `TELEGRAM_API_BASE` to `http://host.docker.internal:9998`).
+Run them on a fresh database in this order: `backend-test.mjs`, `automation-test.mjs`,
+`inspect-test.mjs`, then `ui-test.mjs` (with `TZ=America/New_York`).

@@ -35,6 +35,7 @@ class Loader extends ResourceLoader {
 const CHUNK = 3 * 1024 * 1024;
 const puts = [];            // every part PUT: part number
 let holdPart = 0;           // a part number whose PUT never answers, to cut an upload halfway
+const net = { hideRange: false, blockGoogle: false, direct: 0, proxied: 0 };  // how the phone sees Google
 
 async function open(hash) {
   const vc = new VirtualConsole();
@@ -58,16 +59,20 @@ async function open(hash) {
       };
       // Parts go to storage with Node's own fetch; the test counts them and can hold one back.
       w.XMLHttpRequest = class {
-        constructor() { this.upload = {}; this.status = 0; this.h = {}; }
+        constructor() { this.upload = {}; this.status = 0; this.h = {}; this.rq = {}; }
         open(m, u) { this.m = m; this.u = u; }
-        getResponseHeader(n) { return this.h[n.toLowerCase()] ?? null; }
+        setRequestHeader(k, v) { this.rq[k] = v; }
+        getResponseHeader(n) { const k = n.toLowerCase(); return k === "range" && net.hideRange ? null : this.h[k] ?? null; }
         async send(body) {
-          const n = Number(new URL(this.u).searchParams.get("partNumber"));
-          puts.push(n);
-          if (n === holdPart) return;
+          const u = new URL(this.u);
+          const n = Number(u.searchParams.get("partNumber"));
+          if (n) puts.push(n);
+          if (n && n === holdPart) return;
+          if (u.pathname.startsWith("/session/")) { net.direct++; if (net.blockGoogle) return setTimeout(() => this.onerror?.(), 5); }
+          if (u.pathname.endsWith("/inspector-api")) net.proxied++;
           try {
-            const r = await fetch(this.u, { method: this.m, body: Buffer.from(await body.arrayBuffer()) });
-            this.status = r.status; r.headers.forEach((v, k) => (this.h[k] = v));
+            const r = await fetch(this.u, { method: this.m, headers: this.rq, body: Buffer.from(await body.arrayBuffer()) });
+            this.status = r.status; r.headers.forEach((v, k) => (this.h[k] = v)); this.responseText = await r.text();
             this.upload.onprogress?.({ loaded: body.size }); this.onload?.();
           } catch { this.onerror?.(); }
         }
@@ -130,6 +135,51 @@ ok((await admin.from("visit_videos").select("id").eq("booking_id", bk.id)).data.
 // 4. A link that no longer works
 const bad = await open("#k=" + "x".repeat(43));
 ok(await until(() => bad.text().includes("লিঙ্কটা আর কাজ করছে না")), "a wrong or replaced link says to ask the office for a new one");
+
+// 5. With Google Drive connected: pieces go straight to Google, or through the server when the
+//    phone can't reach Google; and the Telegram button for visit alerts.
+const M = "http://127.0.0.1:9998";
+await admin.from("google_link").upsert({ id: 1, email: "store@example.test", refresh_token: "rt1", folder_id: "folder1",
+  scopes: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send", connected_at: new Date().toISOString() });
+await admin.from("app_config").upsert({ key: "telegram_bot", value: "mamabari_test_bot" });
+await admin.from("inspector_contacts").delete().eq("inspector_id", ins.id);
+await fetch(M + "/_reset");
+const bk2 = (await admin.from("bookings").insert({ ref: "MB-INSPDR", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
+  visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id }).select().single()).data;
+const recordOn = async (pg, id) => {
+  (await until(() => pg.d.querySelector(`[data-visit="${id}"]`))).click();
+  await until(() => pg.d.querySelector(`[data-record="${id}"]`));
+  pg.d.querySelector(`[data-record="${id}"]`).click();
+  await until(() => pg.d.getElementById("stop")); await sleep(300);
+  pg.d.getElementById("stop").click(); pg.d.getElementById("really").click();
+  await until(() => pg.d.querySelector('[data-act="close-home"]')); pg.d.querySelector('[data-act="close-home"]').click();
+};
+p.close();
+p = await open("#k=" + KEY);
+const tgBtn = await until(() => p.d.querySelector('[data-act="telegram"]'));
+ok(tgBtn && p.text().includes("টেলিগ্রামে ভিজিটের খবর পান"), "the inspector sees a button for visit alerts on Telegram");
+const code = await (async () => { const r = await fetch("http://127.0.0.1:54321/functions/v1/inspector-api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action: "telegram" }) }); return r.json(); })();
+ok(/^https:\/\/t\.me\/mamabari_test_bot\?start=[\w-]+$/.test(code.url || ""), "the button opens the bot with the inspector's own start code");
+net.hideRange = true; net.direct = 0; net.proxied = 0;
+await recordOn(p, bk2.id);
+const dv = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk2.id).eq("status", "ready").maybeSingle()).data, 30000);
+const lg = await (await fetch(M + "/_log")).json();
+const pieces = lg.filter((x) => x.t === "piece");
+ok(dv && dv.storage === "drive" && dv.drive_file_id && Number(dv.bytes) > 8 * 1024 * 1024, "with Drive connected, the video lands in Drive (" + dv?.bytes + " bytes)");
+ok(pieces.length >= 2 && pieces.every((x) => x.via === "browser") && net.proxied === 0, "pieces go straight from the phone to Google, even when the phone can't read Google's progress header");
+ok(lg.some((x) => x.t === "share" && x.notify === "false"), "the finished video is shared with the owner, with no email from Google");
+ok(await until(() => p.text().includes("অফিসে পৌঁছে গেছে")), "the page says it reached the office");
+
+await fetch(M + "/_reset");
+net.blockGoogle = true; net.direct = 0; net.proxied = 0;
+await admin.from("bookings").update({ status: "scheduled" }).eq("id", bk2.id);
+await recordOn(p, bk2.id);
+const dv2 = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk2.id).eq("status", "ready")).data?.length === 2, 60000);
+const lg2 = await (await fetch(M + "/_log")).json();
+ok(dv2 && net.proxied >= 2 && lg2.filter((x) => x.t === "piece").every((x) => x.via === "server"), "when the phone can't reach Google, the pieces go through the server instead (" + net.proxied + " pieces)");
+net.blockGoogle = false; net.hideRange = false;
+await admin.from("google_link").delete().eq("id", 1);
+await admin.from("bookings").delete().eq("id", bk2.id);
 
 for (const x of [p, bad]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 await admin.from("bookings").delete().eq("id", bk.id);

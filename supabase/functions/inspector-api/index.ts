@@ -6,8 +6,17 @@
 //   sign      → { video_id, parts: [1, 2, ...] } signed URLs to PUT those parts straight to storage
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
 //   discard   → { video_id } drops an upload that won't be finished
+//   telegram  → the inspector's one-time link to the mamaBARI Telegram bot, for visit messages
+// With Google Drive as the storage (an admin connected the storage Google account), "start" answers
+// with an upload address on Google and these take over from "sign":
+//   drive_state → { video_id } how many bytes Google has, or that the file is finished
+//   drive_piece → raw bytes, with x-mb-key, x-mb-video and x-mb-offset headers: a piece sent through
+//                 here, for phones whose browser can't send it to Google directly
 import { cors, db, json, serve, storageLink } from "../_shared/common.ts";
 import { multipart, s3Ready } from "../_shared/s3.ts";
+import { drive } from "../_shared/google.ts";
+import { telegramReady } from "../_shared/notify.ts";
+import { getConfig, googleAccess, googleLinked, randomKey, sha256hex } from "../_shared/settings.ts";
 
 const PART = 8 * 1024 * 1024;   // 8 MB parts: small enough to re-send quickly on a weak connection
 const MAX_PARTS = 250;          // up to about 2 GB per recording
@@ -22,15 +31,33 @@ const when = (v: unknown) => {
   // The phone's clock: accept anything within 30 days back (a phone left offline) and a day ahead of ours.
   return Number.isFinite(t) && t > Date.now() - 30 * DAY && t < Date.now() + DAY ? new Date(t).toISOString() : null;
 };
-async function sha256hex(s: string) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const ORIGIN = Deno.env.get("SITE_ORIGIN") && Deno.env.get("SITE_ORIGIN") !== "*" ? Deno.env.get("SITE_ORIGIN")! : "https://subhobose.github.io";
+
+// Where new recordings go: the connected Google Drive first, then S3-compatible storage.
+async function storageMode(): Promise<"drive" | "s3" | null> {
+  const g = await googleLinked().catch(() => null);
+  if (g?.folder_id) return "drive";
+  return s3Ready() ? "s3" : null;
+}
+
+// Gives the videos of a visit to its owner and the admins, view only. Returns what happened.
+async function shareVideo(token: string, fileId: string, bookingId: string) {
+  const b = (await db.get(`bookings?select=owner_id,profiles(email)&id=eq.${bookingId}`))[0];
+  const ownerEmail = b?.profiles?.email ?? null;
+  let error: string | null = ownerEmail ? await drive.shareWith(token, fileId, ownerEmail) : "The owner has no email address.";
+  const admins = await db.get("profiles?select=email&is_admin=eq.true");
+  for (const a of admins) if (a.email && a.email !== ownerEmail) await drive.shareWith(token, fileId, a.email);
+  return { shared_with: error ? null : ownerEmail, share_error: error };
 }
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
-  const body = await req.json().catch(() => ({}));
+  // A piece of video sent through here comes as raw bytes, with what we need in its headers.
+  const raw = (req.headers.get("content-type") ?? "").startsWith("application/octet-stream");
+  const body = raw
+    ? { key: req.headers.get("x-mb-key"), action: "drive_piece", video_id: req.headers.get("x-mb-video"), offset: Number(req.headers.get("x-mb-offset")) }
+    : await req.json().catch(() => ({}));
   const key = typeof body.key === "string" ? body.key : "";
   if (key.length < 30 || key.length > 100) return json({ error: "BAD_LINK" }, 401);
 
@@ -62,14 +89,18 @@ serve(async (req) => {
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);
       const photo = me.photo_path ? await storageLink("inspector-photos", me.photo_path, 86400) : null;
+      const mode = await storageMode();
+      const contact = await db.one("inspector_contacts", "telegram_chat_id", { inspector_id: me.id });
       return json({
-        inspector: { name: me.name, photo }, storage_ready: s3Ready(), part_size: PART,
+        inspector: { name: me.name, photo }, storage_ready: !!mode, storage: mode, part_size: PART,
+        telegram: { ready: telegramReady() && !!(await getConfig("telegram_bot")), linked: !!contact?.telegram_chat_id },
         visits: rows.map((b: any) => ({ ...b, videos: (b.visit_videos || []).filter((v: any) => v.status !== "discarded"), visit_videos: undefined })),
       });
     }
 
     case "start": {
-      if (!s3Ready()) return json({ error: "NO_STORAGE" }, 503);
+      const mode = await storageMode();
+      if (!mode) return json({ error: "NO_STORAGE" }, 503);
       const b = await visit(body.booking_id);
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
       const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
@@ -78,17 +109,51 @@ serve(async (req) => {
       if (!started) return json({ error: "BAD_TIME" }, 400);
       const id = crypto.randomUUID();
       const objectKey = `visits/${b.id}/${started.slice(0, 10)}-${id}.${MIMES[mime]}`;
+      const where = {
+        start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6),
+      };
+      if (mode === "drive") {
+        const bytes = num(body.bytes, 1, 1e11);
+        if (!bytes) return json({ error: "NO_SIZE" }, 400);
+        const g = (await googleAccess())!;
+        const ref = (await db.one("bookings", "ref", { id: b.id }))?.ref ?? b.id;
+        const session = await drive.startUpload(g.token, {
+          name: `${ref} ${started.slice(0, 16).replace("T", " ")} UTC.${MIMES[mime]}`, folder: g.row.folder_id, mime, bytes, origin: ORIGIN,
+        });
+        await db.insert("visit_videos", {
+          id, booking_id: b.id, inspector_id: me.id, object_key: "drive/" + objectKey, mime, storage: "drive", started_at: started, bytes, ...where,
+        });
+        await db.insert("drive_uploads", { video_id: id, session_url: session, total_bytes: bytes });
+        return json({ video_id: id, mode: "drive", upload_url: session, part_size: PART });
+      }
       const uploadId = await multipart.create(objectKey, mime);
       await db.insert("visit_videos", {
-        id, booking_id: b.id, inspector_id: me.id, object_key: objectKey, mime, upload_id: uploadId, started_at: started,
-        start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6),
+        id, booking_id: b.id, inspector_id: me.id, object_key: objectKey, mime, upload_id: uploadId, started_at: started, ...where,
       });
-      return json({ video_id: id, part_size: PART });
+      return json({ video_id: id, mode: "s3", part_size: PART });
+    }
+
+    case "drive_state":
+    case "drive_piece": {
+      const v = await video(body.video_id);
+      if (!v || v.status !== "uploading" || v.storage !== "drive") return json({ error: "NO_UPLOAD" }, 404);
+      const up = await db.one("drive_uploads", "session_url,total_bytes", { video_id: v.id });
+      if (!up) return json({ error: "NO_UPLOAD" }, 404);
+      let st;
+      if (body.action === "drive_piece") {
+        const piece = new Uint8Array(await req.arrayBuffer());
+        const offset = Number(body.offset);
+        if (!piece.length || piece.length > PART || !Number.isInteger(offset) || offset < 0 || offset + piece.length > up.total_bytes)
+          return json({ error: "BAD_PIECE" }, 400);
+        st = await drive.putPiece(up.session_url, piece, offset, up.total_bytes);
+      } else st = await drive.uploadState(up.session_url, up.total_bytes);
+      if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+      return json({ offset: st.done ? up.total_bytes : st.offset, done: st.done, total: up.total_bytes });
     }
 
     case "sign": {
       const v = await video(body.video_id);
-      if (!v || v.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
+      if (!v || v.status !== "uploading" || v.storage === "drive") return json({ error: "NO_UPLOAD" }, 404);
       const parts = Array.isArray(body.parts) ? body.parts.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PARTS).slice(0, 20) : [];
       if (!parts.length) return json({ error: "NO_PARTS" }, 400);
       const urls: Record<number, string> = {};
@@ -101,6 +166,31 @@ serve(async (req) => {
       if (!v) return json({ error: "NO_UPLOAD" }, 404);
       if (v.status === "ready") return json({ ok: true, already: true });
       if (v.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
+      const finish = {
+        completed_at: new Date().toISOString(), upload_id: null,
+        duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s),
+        ended_at: when(body.ended_at),
+        end_lat: num(body.lat, -90, 90), end_lng: num(body.lng, -180, 180), end_accuracy_m: num(body.accuracy, 0, 1e6),
+      };
+      if (v.storage === "drive") {
+        const up = await db.one("drive_uploads", "session_url,total_bytes", { video_id: v.id });
+        if (!up) return json({ error: "NO_UPLOAD" }, 404);
+        const st = await drive.uploadState(up.session_url, up.total_bytes);
+        if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+        if (!st.done) return json({ error: "NOT_FINISHED", offset: st.offset }, 409);
+        const g = (await googleAccess())!;
+        const f = await drive.file(g.token, st.file.id);
+        if (Number(f.size) !== Number(up.total_bytes)) {
+          console.error("drive size mismatch", f.size, up.total_bytes);
+          return json({ error: "STORAGE_REFUSED", code: "SIZE" }, 502);
+        }
+        const share = await shareVideo(g.token, f.id, v.booking_id);
+        await db.update("visit_videos", { id: v.id }, { ...finish, status: "ready", drive_file_id: f.id, bytes: Number(f.size), ...share });
+        await db.del("drive_uploads", { video_id: v.id });
+        const bd = await db.one("bookings", "id,status", { id: v.booking_id });
+        if (bd && bd.status === "scheduled") await db.update("bookings", { id: bd.id }, { status: "visited" });
+        return json({ ok: true });
+      }
       const parts = Array.isArray(body.parts) ? body.parts : [];
       const clean = parts
         .filter((p: any) => p && Number.isInteger(p.n) && p.n >= 1 && p.n <= MAX_PARTS && typeof p.etag === "string" && /^"?[\w-]{1,100}"?$/.test(p.etag))
@@ -113,12 +203,7 @@ serve(async (req) => {
         return json({ error: "STORAGE_REFUSED", code: done.code }, 502);
       }
       const size = await multipart.head(v.object_key);
-      await db.update("visit_videos", { id: v.id }, {
-        status: "ready", upload_id: null, completed_at: new Date().toISOString(),
-        bytes: size ?? num(body.bytes, 0, 1e11), duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s),
-        ended_at: when(body.ended_at),
-        end_lat: num(body.lat, -90, 90), end_lng: num(body.lng, -180, 180), end_accuracy_m: num(body.accuracy, 0, 1e6),
-      });
+      await db.update("visit_videos", { id: v.id }, { ...finish, status: "ready", bytes: size ?? num(body.bytes, 0, 1e11) });
       const b = await db.one("bookings", "id,status", { id: v.booking_id });
       if (b && b.status === "scheduled") await db.update("bookings", { id: b.id }, { status: "visited" });
       return json({ ok: true });
@@ -127,9 +212,26 @@ serve(async (req) => {
     case "discard": {
       const v = await video(body.video_id);
       if (!v || v.status !== "uploading") return json({ ok: true });
-      await multipart.abort(v.object_key, v.upload_id);
+      if (v.storage === "drive") {
+        const up = await db.one("drive_uploads", "session_url", { video_id: v.id });
+        if (up) await fetch(up.session_url, { method: "DELETE" }).then((r) => r.body?.cancel()).catch(() => {});
+        await db.del("drive_uploads", { video_id: v.id });
+      } else await multipart.abort(v.object_key, v.upload_id);
       await db.update("visit_videos", { id: v.id }, { status: "discarded", upload_id: null });
       return json({ ok: true });
+    }
+
+    case "telegram": {
+      const bot = await getConfig("telegram_bot");
+      if (!telegramReady() || !bot) return json({ ready: false });
+      let c = await db.one("inspector_contacts", "telegram_code,telegram_chat_id", { inspector_id: me.id });
+      if (!c?.telegram_code) {
+        const code = randomKey(18);
+        if (c) await db.update("inspector_contacts", { inspector_id: me.id }, { telegram_code: code });
+        else await db.insert("inspector_contacts", { inspector_id: me.id, telegram_code: code });
+        c = { telegram_code: code, telegram_chat_id: c?.telegram_chat_id ?? null };
+      }
+      return json({ ready: true, linked: !!c.telegram_chat_id, url: `https://t.me/${bot}?start=${c.telegram_code}` });
     }
   }
   return json({ error: "Unknown action" }, 400);

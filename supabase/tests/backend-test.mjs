@@ -275,7 +275,9 @@ ok((await vidApi(a, { action: "issue_link", inspector_id: ins.data.id })).status
 const link1 = await vidApi(boss, { action: "issue_link", inspector_id: ins.data.id });
 ok(typeof link1.data?.key === "string" && link1.data.key.length >= 40, "admin makes the inspector's private phone link");
 const linkRow = (await admin.from("inspector_links").select("*").eq("inspector_id", ins.data.id).single()).data;
-ok(linkRow.key_hash === crypto.createHash("sha256").update(link1.data.key).digest("hex") && !JSON.stringify(linkRow).includes(link1.data.key), "only a hash of the key is stored");
+ok(linkRow.key_hash === crypto.createHash("sha256").update(link1.data.key).digest("hex") && linkRow.link_key === link1.data.key, "the key's hash is kept, and the key itself for the inspector's messages");
+const peek = [await boss.from("inspector_links").select("*"), await a.from("inspector_links").select("*")];
+ok(peek.every((r) => !!r.error || !r.data?.length), "no browser can read inspector links, not even an admin's");
 ok(!(await a.from("inspector_links").select("*")).data?.length && !(await boss.from("inspector_links").select("*")).data?.length, "no browser can read the link table, not even the admin's");
 const lst = await boss.rpc("inspector_link_status");
 ok(lst.data?.length === 1 && lst.data[0].inspector_id === ins.data.id && !("key_hash" in lst.data[0]), "admin sees who has a link, without the key");

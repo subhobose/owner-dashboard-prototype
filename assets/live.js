@@ -744,10 +744,18 @@
   async function playWalk(btn) {
     btn.disabled = true;
     const { data, error } = await sb.functions.invoke("video-access", { body: { action: "play", video_id: btn.dataset.id } });
-    if (error || !data || !data.url) {
+    if (error || !data || !(data.url || data.embed)) {
       let msg = "Couldn't open the video.";
       try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
       toast(msg); btn.disabled = false; return;
+    }
+    // Kept on Google Drive: it plays in Drive's own player, for the Google address it's shared with.
+    if (data.kind === "drive") {
+      const who = data.shared_with ? `signed in to Google as <b>${esc(data.shared_with)}</b>` : "signed in to Google with the address the video is shared with";
+      btn.outerHTML = `<div class="video-box drive-box" style="margin-top:8px"><iframe src="${esc(data.embed)}" allow="autoplay; fullscreen" allowfullscreen title="Walkthrough video"></iframe></div>
+        <p class="small muted" style="margin:6px 0 0">Plays in Google Drive while you're ${who}. If it asks you to sign in or request access, <a href="${esc(data.open)}" target="_blank" rel="noopener noreferrer">open it in Drive</a> and switch to that account.</p>`
+        + (data.share_error ? `<p class="small" style="margin:6px 0 0;color:var(--bad,#b3261e)">Not shared with the owner yet: ${esc(data.share_error)}</p>` : "");
+      return;
     }
     const canPlay = document.createElement("video").canPlayType(data.mime || btn.dataset.mime);
     btn.outerHTML = `<div class="video-box" style="margin-top:8px"><video controls playsinline preload="metadata" src="${esc(data.url)}"></video></div>`
@@ -925,7 +933,7 @@
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
@@ -1144,11 +1152,13 @@
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const [photos, links] = await Promise.all([
+    const [photos, links, contacts] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
+      sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at").then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
+    const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
@@ -1164,7 +1174,8 @@
           <b class="small">Phone link</b>
           <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The inspector opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
           <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" style="margin-top:8px">${linkOf(i.id) ? "Make a new link" : "Make phone link"}</button>
-          <div class="link-out"></div></div></form>`).join("")}
+          <div class="link-out"></div>
+          <div class="muted small" style="margin-top:10px"><b>Telegram:</b> ${tgOf(i.id) ? `connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits reach them there.` : "not connected yet. They press the Telegram button on their phone page once, and new visits reach them there."}</div></div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
         <h3>Add an inspector</h3>
         <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
@@ -1193,6 +1204,73 @@
         toast(id ? "Saved." : "Inspector added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
       } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
     }));
+  }
+
+  // ---------- Admin: the storage Google account, the Telegram bot and the message log ----------
+  const SETUP_NOTES = {
+    "google-ok": "The storage Google account is connected.",
+    "google-cancelled": "Connecting was cancelled at Google. Nothing changed.",
+    "google-expired": "That took too long or was already used. Press Connect again.",
+    "google-missing-permission": "Google didn't give both permissions. Press Connect again and tick both boxes: Drive files and sending email.",
+    "google-no-refresh": "Google didn't give a lasting permission. Remove mamaBARI at myaccount.google.com/connections for the storage account, then press Connect again.",
+    "google-failed": "Google refused the connection. Check the client secret in Supabase and try again.",
+  };
+  const MSG_KIND = { booking_paid: "Booking paid", visit_set: "Inspector set", visit_assigned: "Visit to inspector", video_ready: "Video ready", report_ready: "Summary ready" };
+  async function renderAdminSetup(note) {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const { data: st, error } = await sb.functions.invoke("integrations", { body: { action: "status" } });
+    if (!location.hash.startsWith("#admin/setup")) return;
+    if (error || !st) { view.innerHTML = `<a href="#admin" class="small">← All bookings</a><div class="card" style="margin-top:12px">Couldn't read the setup. The "integrations" server function may not be deployed yet.</div>`; return; }
+    const g = st.google, t = st.telegram;
+    const gBody = !g.client_secret_set
+      ? `<p class="muted small">Waiting for the Google client secret. Add <b>GOOGLE_CLIENT_ID</b> and <b>GOOGLE_CLIENT_SECRET</b> under Supabase → Edge Functions → Secrets.</p>`
+      : g.email
+        ? `<p style="margin:0 0 6px">Connected: <b>${esc(g.email)}</b>${g.connected_at ? `, since ${esc(fmtDate(g.connected_at))}` : ""}.</p>
+           ${g.ok === true ? `<p class="muted small" style="margin:0">Videos go to its "mamaBARI videos" folder, and owners' emails come from this address.</p>` : `<p class="small" style="color:var(--bad,#b3261e);margin:0">${esc(g.ok)}</p>`}
+           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-accent" data-act="setup-test-email">Send me a test email</button>
+           <button class="btn btn-ghost" data-act="setup-google">Connect a different account</button><button class="btn btn-ghost" data-act="setup-google-off">Disconnect</button></div>`
+        : `<p class="muted small" style="margin:0 0 10px">Press Connect and sign in as the storage Google account, not your own. If Google says it hasn't verified the app, choose <b>Advanced</b>, then <b>Go to mamaBARI</b>, and tick both boxes.</p>
+           <button class="btn btn-primary" data-act="setup-google">Connect Google Drive</button>
+           <p class="muted small" style="margin:10px 0 0">Google needs this address listed under the OAuth client's Authorized redirect URIs: <code style="word-break:break-all">${esc(st.redirect_uri)}</code></p>`;
+    const tBody = !t.token_set
+      ? `<p class="muted small" style="margin:0">Waiting for the bot token. Make a bot with @BotFather in Telegram, then add its token as <b>TELEGRAM_BOT_TOKEN</b> under Supabase → Edge Functions → Secrets.</p>`
+      : t.bot
+        ? `<p style="margin:0 0 6px">Bot ready: <b>@${esc(t.bot)}</b>.</p><p class="muted small" style="margin:0">Each inspector presses the Telegram button on their phone page once. After that, new and changed visits reach them there, with their link.</p>
+           <button class="btn btn-ghost" data-act="setup-telegram" style="margin-top:12px">Set up again</button>`
+        : `<p class="muted small" style="margin:0 0 10px">The token is in. Press the button so Telegram knows where to send inspectors' replies.</p><button class="btn btn-primary" data-act="setup-telegram">Set up bot</button>`;
+    const rows = st.recent || [];
+    view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">Owners get emails and inspectors get Telegram messages on their own. Both are free.</p></div></div>
+      ${note && SETUP_NOTES[note] ? `<div class="card" style="margin-bottom:14px"><b>${esc(SETUP_NOTES[note])}</b></div>` : ""}
+      <div class="card form-sec" style="max-width:720px"><h3 style="margin-top:0">Videos and owner emails: Google</h3>${gBody}</div>
+      <div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: Telegram</h3>${tBody}</div>
+      <div class="card" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Recent messages</h3>
+        ${rows.length ? rows.map((r) => `<div class="insp-row" style="padding:8px 0"><div class="grow">
+            <div class="small"><b>${esc(MSG_KIND[r.kind] || r.kind)}</b> · ${esc(r.bookings ? r.bookings.ref : "")}${r.inspectors ? " · " + esc(r.inspectors.name) : ""} · ${esc(fmtWhen(r.created_at))} IST</div>
+            <div class="muted small">${r.status === "sent" ? `Sent to ${esc(r.sent_to || r.channel || "")}` : r.status === "skipped" ? `Not sent: ${esc(r.last_error || "")}` : r.status === "failed" ? `Failed ${r.attempts} time${r.attempts === 1 ? "" : "s"}: ${esc(r.last_error || "")}` : "Waiting to send"}</div></div></div>`).join("")
+          : `<p class="muted small" style="margin:0">Nothing yet. Messages show here as bookings are paid, visits are set and videos come in.</p>`}
+        ${rows.some((r) => r.status === "failed" || r.status === "skipped") ? `<button class="btn btn-accent" data-act="setup-retry" style="margin-top:12px">Send the unsent ones again</button>` : ""}
+      </div>`;
+  }
+  async function setupAction(act) {
+    const a = act.dataset.act;
+    if (a === "setup-google-off" && act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Disconnect: new videos and emails stop"; return; }
+    act.disabled = true;
+    const action = { "setup-google": "google_start", "setup-google-off": "google_disconnect", "setup-telegram": "telegram_setup", "setup-test-email": "test_email", "setup-retry": "retry" }[a];
+    const { data, error } = await sb.functions.invoke("integrations", { body: { action } });
+    if (error || !data) {
+      let msg = "That didn't work.";
+      try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
+      toast(msg); act.disabled = false; return;
+    }
+    if (action === "google_start") { location.href = data.url; return; }
+    if (action === "test_email") toast("Sent to " + data.to + ". Check that inbox, and spam.");
+    if (action === "telegram_setup") toast("Bot @" + data.bot + " is ready.");
+    if (action === "google_disconnect") toast("Disconnected.");
+    if (action === "retry") toast(`Sent ${data.sent}, not sent ${data.skipped + data.failed}.`);
+    if (location.hash === "#admin/setup") renderAdminSetup(); else location.hash = "#admin/setup";
   }
 
   async function renderAdminPricing() {
@@ -1296,7 +1374,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -1348,6 +1426,7 @@
       return;
     }
     if (a === "play-walk") { await playWalk(act); return; }
+    if (a && a.startsWith("setup-")) { await setupAction(act); return; }
     if (a === "insp-link") {
       if (act.dataset.confirm !== "1" && act.textContent.includes("new")) {
         act.dataset.confirm = "1"; act.textContent = "Make it: the old link stops working"; return;

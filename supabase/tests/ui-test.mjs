@@ -269,5 +269,10 @@ ok(await a.until(() => a.d.querySelector('[data-pin="700028"]')), "admin adds a 
 const { data: rates } = await admin.from("area_rates").select("*").in("pincode", ["700091", "700028"]);
 ok(rates.find((x) => x.pincode === "700091").rate_per_sqft === 16000 && rates.length === 2, "rate edits are saved");
 
+// The setup page: Google, Telegram and the list of messages sent
+a.w.location.hash = "#admin/setup";
+ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Inspector messages: Telegram")), "admin opens Setup and messages");
+ok(await a.until(() => text(a.d).includes("Recent messages") && (a.d.querySelector('[data-act="setup-google"]') || text(a.d).includes("Waiting for the Google client secret"))), "the setup page shows how Google is connected, and the recent messages");
+
 for (const x of [p, a, own]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);

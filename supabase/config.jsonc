@@ -471,7 +471,8 @@
     "verify-payment": { "verify_jwt": false },
     "razorpay-webhook": { "verify_jwt": false },
     "inspector-api": { "verify_jwt": false },
-    "video-access": { "verify_jwt": false }
+    "video-access": { "verify_jwt": false },
+    "integrations": { "verify_jwt": false }
   },
 
   "analytics": {

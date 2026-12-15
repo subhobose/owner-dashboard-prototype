@@ -8,7 +8,7 @@
 const ORIGIN = Deno.env.get("SITE_ORIGIN") ?? "*";
 const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -43,6 +43,18 @@ const db = {
     rest("PATCH", `${table}?${q(filters)}`, patch),
   // Any read the REST API understands, e.g. "bookings?select=id,properties(label)&status=eq.paid".
   get: (path: string) => rest("GET", path),
+  // A change to every row a REST filter matches, e.g. "notifications?id=in.(a,b)". Returns the rows.
+  patch: (pathQuery: string, patch: Row) => rest("PATCH", pathQuery, patch),
+  del: (table: string, filters: Record<string, string>) => rest("DELETE", `${table}?${q(filters)}`),
+  upsert: async (table: string, row: Row) => {
+    const res = await fetch(`${BASE}/rest/v1/${table}`, {
+      method: "POST",
+      headers: { ...keyHeaders(), "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new Error(`Database said ${res.status}: ${await res.text()}`);
+    return (await res.json())[0];
+  },
   // Calls a database function, e.g. quote_place.
   rpc: async (fn: string, args: Row) => (await rest("POST", `rpc/${fn}`, args)) as unknown as Row,
 };

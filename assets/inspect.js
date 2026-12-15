@@ -32,12 +32,13 @@
       notSetUp: "অফিস এখনও ভিডিও পাঠানোর ব্যবস্থা চালু করেনি। ভিডিও এই ফোনেই নিরাপদে আছে।",
       failed: "পাঠানো যায়নি। একটু পরে নিজে থেকে আবার চেষ্টা করবে।", rejected: "অফিস এই ভিডিওটা নিচ্ছে না। অফিসে জানান, ভিডিও এই ফোনেই আছে।", keepOpen: "পাঠানো শেষ না হওয়া পর্যন্ত পাতাটা বন্ধ করবেন না।",
       uploadedCard: "ভিডিও অফিসে পৌঁছে গেছে ✓", onPhone: "ভিডিও ফোনে আছে, পাঠানো বাকি",
-      noLink: "আপনার লিঙ্ক নেই", noLinkSub: "অফিস থেকে আপনার নিজের লিঙ্ক চেয়ে নিন। হোয়াটসঅ্যাপে পাঠানো লিঙ্কটা খুললেই এই পাতা খুলবে।",
+      noLink: "আপনার লিঙ্ক নেই", noLinkSub: "অফিস থেকে আপনার নিজের লিঙ্ক চেয়ে নিন। অফিসের পাঠানো লিঙ্কটা খুললেই এই পাতা খুলবে।",
       badLink: "লিঙ্কটা আর কাজ করছে না", badLinkSub: "অফিসে নতুন লিঙ্ক চান।", demo: "নমুনা দেখুন",
       noCamera: "ক্যামেরা চালু হয়নি। ফোনের সেটিংসে এই ব্রাউজারকে ক্যামেরা আর মাইক্রোফোন ব্যবহার করতে দিন, তারপর আবার চেষ্টা করুন।",
       noRecorder: "এই ব্রাউজারে ভিডিও রেকর্ড হয় না। Chrome (অ্যান্ড্রয়েড) বা Safari (আইফোন) দিয়ে লিঙ্কটা খুলুন।",
       noLocation: "লোকেশন পাওয়া যায়নি। ফোনের লোকেশন চালু করুন। ভিডিও তবুও রেকর্ড হবে।",
       lowSpace: "ফোনে জায়গা কম। কিছু ছবি বা ভিডিও মুছে নিন, নইলে রেকর্ডিং মাঝপথে থেমে যেতে পারে।",
+      tg: "টেলিগ্রামে ভিজিটের খবর পান", tgSub: "নতুন ভিজিট বা সময় বদলালে টেলিগ্রামে মেসেজ আসবে। টেলিগ্রাম খুললে Start চাপুন।", tgOn: "টেলিগ্রামে ভিজিটের খবর পাবেন ✓", tgDemo: "নমুনা পাতায় টেলিগ্রাম খোলে না।",
       demoBar: "নমুনা পাতা। ভিডিও কোথাও পাঠানো হবে না।", loading: "খোলা হচ্ছে…", couldntLoad: "ভিজিটের তালিকা আনা যায়নি। আগের তালিকা দেখানো হচ্ছে।",
     },
     en: {
@@ -58,12 +59,13 @@
       notSetUp: "The office hasn't turned on video sending yet. The video is safe on this phone.",
       failed: "Couldn't send. It will try again by itself shortly.", rejected: "The office isn't taking this video. Tell the office; the video is still on this phone.", keepOpen: "Don't close this page until sending is done.",
       uploadedCard: "Video reached the office ✓", onPhone: "Video on the phone, not sent yet",
-      noLink: "You don't have your link", noLinkSub: "Ask the office for your own link. Opening the link they send on WhatsApp opens this page.",
+      noLink: "You don't have your link", noLinkSub: "Ask the office for your own link. Opening the link they send you opens this page.",
       badLink: "This link doesn't work any more", badLinkSub: "Ask the office for a new link.", demo: "See a sample",
       noCamera: "The camera didn't start. In the phone's settings, let this browser use the camera and microphone, then try again.",
       noRecorder: "This browser can't record video. Open the link in Chrome (Android) or Safari (iPhone).",
       noLocation: "Couldn't get the location. Turn on the phone's location. The video will still record.",
       lowSpace: "The phone is low on space. Delete some photos or videos, or recording may stop halfway.",
+      tg: "Get visit alerts on Telegram", tgSub: "You'll get a message when a visit is set or its time changes. When Telegram opens, press Start.", tgOn: "Visit alerts on Telegram are on ✓", tgDemo: "The sample page doesn't open Telegram.",
       demoBar: "Sample page. No video is sent anywhere.", loading: "Opening…", couldntLoad: "Couldn't fetch the visit list. Showing the last one.",
     },
   };
@@ -104,13 +106,13 @@
     if (DEMO) return demoApi(action, extra);
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action, ...extra }) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; e.data = data; throw e; }
     return data;
   }
   function demoApi(action, extra) {
     const d = new Date(Date.now() + 5.5 * 3600e3);
     if (action === "me") return {
-      inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024,
+      inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024, telegram: { ready: true, linked: false },
       visits: [{
         id: "00000000-0000-4000-8000-000000000001", ref: "MB-DEMO1", status: "scheduled", visit_date: d.toISOString().slice(0, 10),
         time_slot: "12 – 3 pm", visit_at: null, visit_code: "LAGOON 34", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",
@@ -123,7 +125,7 @@
   }
 
   // ---------- State ----------
-  let me = null, visits = [], storageReady = true, loadNote = "";
+  let me = null, visits = [], storageReady = true, loadNote = "", tg = null;
   const progress = {};                 // rec id → { sent, total, state }
   let mobileOK = false;                // the inspector chose to send on mobile data
   const cellular = () => navigator.connection?.type === "cellular" || navigator.connection?.saveData === true;
@@ -148,7 +150,7 @@
     if (!me) say(`<p class="muted">${t("loading")}</p>`);
     try {
       const d = await api("me");
-      me = d.inspector; visits = d.visits || []; storageReady = d.storage_ready !== false; loadNote = "";
+      me = d.inspector; visits = d.visits || []; storageReady = d.storage_ready !== false; tg = d.telegram || null; loadNote = "";
       if (!DEMO) localStorage.setItem("mb-insp-cache", JSON.stringify({ me, visits, storageReady }));
     } catch (e) {
       if (e.status === 401) return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`);
@@ -178,6 +180,8 @@
         <div class="hi">${t("hi")},<br>${esc(me?.name || "")}</div></div>
       ${loadNote ? `<p class="warn">${loadNote}</p>` : ""}
       <div id="uploads"></div>
+      ${tg?.ready && !tg.linked ? `<div class="card"><button class="btn ghost" data-act="telegram"><span class="ico">💬</span>${t("tg")}</button><p class="small muted" style="margin:8px 0 0">${t("tgSub")}</p></div>`
+        : tg?.linked ? `<p class="small muted">${t("tgOn")}</p>` : ""}
       <h2>${t("visits")}</h2>
       ${list || `<p class="muted">${t("none")}</p>`}`);
     drawUploads();
@@ -352,9 +356,10 @@
           if (e.code === "NO_STORAGE") { storageReady = false; continue; }
           if (e.status === 401) { setProg(r, "badlink"); break; }
           // The office won't take this one (not their visit any more, say): set it aside so the rest still go.
+          if (e.code === "NO_UPLOAD" || e.code === "NOT_FINISHED") { setProg(r, "failed"); await sleep(5000); continue; }
           if (e.status === 403 || e.status === 400) { r.status = "rejected"; r.reason = e.code; await putRec(r); setProg(r, "rejected"); continue; }
           // Storage refused to join the parts: start this upload again from the first part.
-          if (e.code === "STORAGE_REFUSED") { r.video_id = null; r.parts = {}; await putRec(r); }
+          if (e.code === "STORAGE_REFUSED") await restart(r);
           setProg(r, "failed"); await sleep(30000);
         }
       }
@@ -367,10 +372,12 @@
     const blob = new Blob(chunks, { type: r.mime });
     if (!blob.size) { r.status = "done"; await putRec(r); return; }
     if (!r.video_id) {
-      const s = await api("start", { booking_id: r.booking_id, mime: r.mime, started_at: r.started_at, ...(r.start || {}) });
+      const s = await api("start", { booking_id: r.booking_id, mime: r.mime, started_at: r.started_at, bytes: blob.size, ...(r.start || {}) });
       r.video_id = s.video_id; r.part_size = s.part_size; r.parts = {}; r.status = "uploading";
+      r.mode = s.mode === "drive" ? "drive" : "s3"; r.upload_url = s.upload_url || null; r.offset = 0; r.via = "direct";
       await putRec(r);
     }
+    if (r.mode === "drive") return sendDrive(r, blob);
     const size = r.part_size || 8 * 1024 * 1024;
     const total = Math.ceil(blob.size / size);
     const todo = []; for (let n = 1; n <= total; n++) if (!r.parts[n]) todo.push(n);
@@ -394,11 +401,94 @@
     }
     const parts = Object.entries(r.parts).map(([n, etag]) => ({ n: Number(n), etag }));
     await api("complete", { video_id: r.video_id, parts, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, ...(r.end || {}) });
+    await finished(r, blob);
+  }
+  async function finished(r, blob) {
     r.status = "done"; r.done_at = new Date().toISOString(); await putRec(r);
     await dropChunks(r.id);
     setProg(r, "done", blob.size, blob.size);
     const v = visits.find((x) => x.id === r.booking_id);
     if (v) v.videos = [...(v.videos || []), { id: r.video_id, status: "ready" }];
+  }
+
+  // Google Drive: one resumable upload. Pieces go straight to Google; if the phone's browser can't
+  // reach Google that way, they go through the office's server instead. Google keeps what it got,
+  // so after a drop the page asks how far it got and carries on from there.
+  const restart = async (r) => { r.video_id = null; r.parts = {}; r.offset = 0; r.upload_url = null; r.via = "direct"; await putRec(r); };
+  async function sendDrive(r, blob) {
+    const size = r.part_size || 8 * 1024 * 1024;
+    const state = async () => {
+      try { return await api("drive_state", { video_id: r.video_id }); }
+      catch (e) { if (e.code === "NO_UPLOAD") await restart(r); throw e; }
+    };
+    if (!DEMO && r.offset) { const st = await state(); r.offset = st.offset; await putRec(r); }
+    let misses = 0;
+    while (r.offset < blob.size) {
+      const from = r.offset, piece = blob.slice(from, Math.min(from + size, blob.size));
+      const onProg = (x) => setProg(r, "sending", from + x, blob.size);
+      setProg(r, "sending", from, blob.size);
+      let next = null;
+      if (DEMO) { await fakePut(piece, onProg); next = from + piece.size; }
+      else if (r.via !== "proxy" && r.upload_url) {
+        const a = await putDirect(r.upload_url, piece, from, blob.size, onProg);
+        if (a.gone) { await restart(r); const e = new Error("NO_UPLOAD"); e.code = "NO_UPLOAD"; throw e; }
+        next = a.offset;
+        if (next == null) next = (await state()).offset;   // no answer we could read: ask how far Google got
+        if (next <= from) { if (++misses >= 2) { r.via = "proxy"; await putRec(r); } continue; }
+      } else {
+        try { next = (await putProxy(r.video_id, piece, from, onProg)).offset; }
+        catch (e) { if (e.code === "NO_UPLOAD") await restart(r); throw e; }
+      }
+      misses = 0; r.offset = next; await putRec(r);
+    }
+    try {
+      if (!DEMO) await api("complete", { video_id: r.video_id, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, ...(r.end || {}) });
+    } catch (e) {
+      if (e.code === "NOT_FINISHED") { r.offset = Number(e.data?.offset) || 0; await putRec(r); }
+      if (e.code === "NO_UPLOAD" || e.code === "STORAGE_REFUSED") await restart(r);
+      throw e;
+    }
+    await finished(r, blob);
+  }
+  // One piece straight to Google. Answers where Google is up to, null when the answer couldn't be read.
+  function putDirect(url, piece, from, total, onProgress) {
+    return new Promise((res) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", url);
+      x.timeout = 10 * 60000;
+      x.setRequestHeader("Content-Range", `bytes ${from}-${from + piece.size - 1}/${total}`);
+      x.upload.onprogress = (e) => onProgress(e.loaded);
+      x.onload = () => {
+        if (x.status === 200 || x.status === 201) return res({ offset: total });
+        if (x.status === 308) {
+          const range = x.getResponseHeader("Range");
+          const m = range && range.match(/bytes=0-(\d+)/);
+          return res({ offset: m ? Number(m[1]) + 1 : range === null ? null : 0 });
+        }
+        if (x.status === 404 || x.status === 410) return res({ gone: true });
+        res({ offset: null });
+      };
+      x.onerror = x.ontimeout = () => res({ offset: null });
+      x.send(piece);
+    });
+  }
+  // The same piece through the office's server, for phones that can't reach Google directly.
+  function putProxy(videoId, piece, from, onProgress) {
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", API);
+      x.timeout = 10 * 60000;
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.setRequestHeader("x-mb-key", KEY); x.setRequestHeader("x-mb-video", videoId); x.setRequestHeader("x-mb-offset", String(from));
+      x.upload.onprogress = (e) => onProgress(e.loaded);
+      x.onload = () => {
+        let d = {}; try { d = JSON.parse(x.responseText); } catch { /* empty */ }
+        if (x.status >= 200 && x.status < 300) return res(d);
+        const e = new Error(d.error || String(x.status)); e.code = d.error; e.status = x.status; e.data = d; rej(e);
+      };
+      x.onerror = x.ontimeout = () => rej(new Error("network"));
+      x.send(piece);
+    });
   }
 
   // One part, straight to storage. Retries a few times with a growing pause.
@@ -472,6 +562,20 @@
     if (act === "close-home") { closeSheet(); return renderHome(); }
     if (act === "mobile") { mobileOK = true; wake?.(); pump(); }
     if (act === "retry") { wake?.(); pump(); }
+    if (act === "telegram") return openTelegram(a);
+  });
+  async function openTelegram(btn) {
+    if (DEMO) { btn.insertAdjacentHTML("afterend", `<p class="small muted">${t("tgDemo")}</p>`); btn.disabled = true; return; }
+    btn.disabled = true;
+    try {
+      const d = await api("telegram");
+      if (d.url && /^https:\/\/t\.me\/[\w]+\?start=[\w-]+$/.test(d.url)) location.href = d.url;
+    } catch { /* the button comes back below */ }
+    btn.disabled = false;
+  }
+  // Back from Telegram: see whether the link took.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && tg?.ready && !tg.linked && !DEMO && !$(".cam") && !$("[data-record]")) home();
   });
   $("#lang").onclick = () => {
     lang = lang === "bn" ? "en" : "bn";

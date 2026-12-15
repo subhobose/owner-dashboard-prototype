@@ -8,7 +8,7 @@
 const ORIGIN = Deno.env.get("SITE_ORIGIN") ?? "*";
 const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -43,6 +43,18 @@ const db = {
     rest("PATCH", `${table}?${q(filters)}`, patch),
   // Any read the REST API understands, e.g. "bookings?select=id,properties(label)&status=eq.paid".
   get: (path: string) => rest("GET", path),
+  // A change to every row a REST filter matches, e.g. "notifications?id=in.(a,b)". Returns the rows.
+  patch: (pathQuery: string, patch: Row) => rest("PATCH", pathQuery, patch),
+  del: (table: string, filters: Record<string, string>) => rest("DELETE", `${table}?${q(filters)}`),
+  upsert: async (table: string, row: Row) => {
+    const res = await fetch(`${BASE}/rest/v1/${table}`, {
+      method: "POST",
+      headers: { ...keyHeaders(), "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new Error(`Database said ${res.status}: ${await res.text()}`);
+    return (await res.json())[0];
+  },
   // Calls a database function, e.g. quote_place.
   rpc: async (fn: string, args: Row) => (await rest("POST", `rpc/${fn}`, args)) as unknown as Row,
 };
@@ -219,6 +231,325 @@ const multipart = {
   },
 };
 
+// Google Drive (walkthrough videos) and Gmail (emails to owners) through the storage Google
+// account an admin connects once. No outside packages.
+// Secrets: GOOGLE_CLIENT_ID      the same OAuth client the sign-in uses (a public value)
+//          GOOGLE_CLIENT_SECRET  that client's secret
+// Test hooks: GOOGLE_OAUTH_BASE, GOOGLE_API_BASE, GOOGLE_UPLOAD_BASE point at a mock.
+
+const G = {
+  clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
+  clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
+  oauth: Deno.env.get("GOOGLE_OAUTH_BASE") ?? "https://oauth2.googleapis.com",
+  accounts: Deno.env.get("GOOGLE_ACCOUNTS_BASE") ?? "https://accounts.google.com",
+  api: Deno.env.get("GOOGLE_API_BASE") ?? "https://www.googleapis.com",
+  upload: Deno.env.get("GOOGLE_UPLOAD_BASE") ?? "https://www.googleapis.com",
+  gmail: Deno.env.get("GOOGLE_GMAIL_BASE") ?? "https://gmail.googleapis.com",
+};
+const googleConfigured = () => !!(G.clientId && G.clientSecret);
+const GOOGLE_SCOPES = [
+  "openid", "email",
+  "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/gmail.send",
+];
+
+function googleAuthUrl(redirectUri: string, state: string) {
+  const q = new URLSearchParams({
+    client_id: G.clientId, redirect_uri: redirectUri, response_type: "code", scope: GOOGLE_SCOPES.join(" "),
+    access_type: "offline", prompt: "consent", include_granted_scopes: "false", state,
+  });
+  return `${G.accounts}/o/oauth2/v2/auth?${q}`;
+}
+
+// Swaps the one-time code from Google for tokens. Returns the account's address too.
+async function googleExchange(code: string, redirectUri: string) {
+  const res = await fetch(`${G.oauth}/token`, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code, client_id: G.clientId, client_secret: G.clientSecret, redirect_uri: redirectUri, grant_type: "authorization_code" }),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Google refused the sign-in: ${d.error ?? res.status} ${d.error_description ?? ""}`.trim());
+  let email = "";
+  try { email = JSON.parse(atob(String(d.id_token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? ""; } catch { /* below */ }
+  if (!email && d.access_token) {
+    const u = await fetch(`${G.api}/oauth2/v3/userinfo`, { headers: { Authorization: `Bearer ${d.access_token}` } });
+    if (u.ok) email = (await u.json()).email ?? "";
+  }
+  return { refresh: d.refresh_token as string | undefined, access: d.access_token as string, scopes: String(d.scope ?? ""), email };
+}
+
+// An access token for the connected account, refreshed when it runs out.
+let cached: { token: string; until: number; refresh: string } | null = null;
+async function googleToken(refresh: string): Promise<string> {
+  if (cached && cached.refresh === refresh && cached.until > Date.now() + 60_000) return cached.token;
+  const res = await fetch(`${G.oauth}/token`, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: G.clientId, client_secret: G.clientSecret, refresh_token: refresh, grant_type: "refresh_token" }),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(d.error === "invalid_grant"
+      ? "Google no longer accepts the storage account's connection. Connect it again on the admin Setup page."
+      : `Google said ${res.status}: ${d.error ?? ""}`);
+    (err as any).code = d.error === "invalid_grant" ? "GOOGLE_DISCONNECTED" : "GOOGLE_ERROR";
+    throw err;
+  }
+  cached = { token: d.access_token, until: Date.now() + (Number(d.expires_in) || 3000) * 1000, refresh };
+  return d.access_token;
+}
+
+async function gjson(res: Response) {
+  const text = await res.text();
+  let d: any = {};
+  try { d = text ? JSON.parse(text) : {}; } catch { d = { raw: text.slice(0, 300) }; }
+  if (!res.ok) throw new Error(`Google said ${res.status}: ${d.error?.message ?? d.raw ?? ""}`);
+  return d;
+}
+
+const drive = {
+  async makeFolder(token: string, name: string) {
+    const d = await gjson(await fetch(`${G.api}/drive/v3/files?fields=id`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }),
+    }));
+    return d.id as string;
+  },
+  async folderOk(token: string, id: string) {
+    const res = await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}?fields=id,trashed`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return false;
+    return !(await res.json()).trashed;
+  },
+  // Starts a resumable upload. The answer's address takes the file's bytes, in pieces.
+  // The browser's origin goes in, so the inspector's phone may send pieces straight to Google.
+  async startUpload(token: string, o: { name: string; folder: string; mime: string; bytes: number; origin: string }) {
+    const res = await fetch(`${G.upload}/upload/drive/v3/files?uploadType=resumable&fields=id,size,mimeType`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": o.mime, "X-Upload-Content-Length": String(o.bytes), Origin: o.origin,
+      },
+      body: JSON.stringify({ name: o.name, parents: [o.folder], mimeType: o.mime }),
+    });
+    const where = res.headers.get("Location");
+    if (!res.ok || !where) throw new Error(`Google wouldn't start the upload (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    await res.body?.cancel();
+    return where;
+  },
+  // Where an upload stands: how many bytes Google has, or the finished file.
+  async uploadState(session: string, total: number): Promise<{ offset: number; done: boolean; file?: any; gone?: boolean }> {
+    const res = await fetch(session, { method: "PUT", redirect: "manual", headers: { "Content-Range": `bytes */${total}`, "Content-Length": "0" } });
+    return readUploadAnswer(res);
+  },
+  // Sends one piece through the server, for phones whose browser can't reach Google directly.
+  async putPiece(session: string, body: Uint8Array, offset: number, total: number) {
+    const res = await fetch(session, {
+      method: "PUT", redirect: "manual", headers: { "Content-Range": `bytes ${offset}-${offset + body.length - 1}/${total}`, "Content-Length": String(body.length) }, body,
+    });
+    return readUploadAnswer(res);
+  },
+  async file(token: string, id: string) {
+    return gjson(await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}?fields=id,size,mimeType,parents,trashed`,
+      { headers: { Authorization: `Bearer ${token}` } }));
+  },
+  // View-only for one Google address, with no email from Google.
+  async shareWith(token: string, id: string, email: string) {
+    const res = await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}/permissions?sendNotificationEmail=false&fields=id`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "user", role: "reader", emailAddress: email }),
+    });
+    if (res.ok) { await res.body?.cancel(); return null; }
+    const d = await res.json().catch(() => ({}));
+    return String(d.error?.message ?? `Google said ${res.status}`).slice(0, 300);
+  },
+  async remove(token: string, id: string) {
+    await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.body?.cancel()).catch(() => {});
+  },
+};
+
+async function readUploadAnswer(res: Response) {
+  if (res.status === 200 || res.status === 201) return { offset: -1, done: true, file: await res.json().catch(() => ({})) };
+  if (res.status === 308) {
+    await res.body?.cancel();
+    const m = (res.headers.get("Range") ?? "").match(/bytes=0-(\d+)/);
+    return { offset: m ? Number(m[1]) + 1 : 0, done: false };
+  }
+  const text = await res.text().catch(() => "");
+  if (res.status === 404 || res.status === 410) return { offset: 0, done: false, gone: true };
+  throw new Error(`Google upload said ${res.status}: ${text.slice(0, 200)}`);
+}
+
+// An email from the connected account. Plain text with a simple HTML twin.
+async function gmailSend(token: string, o: { from: string; to: string; subject: string; text: string; html: string }) {
+  const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+  const boundary = "mb" + crypto.randomUUID().replace(/-/g, "");
+  const subject = `=?UTF-8?B?${b64(o.subject)}?=`;
+  const lines = [
+    `From: =?UTF-8?B?${b64("mamaBARI")}?= <${o.from}>`, `To: ${o.to}`, `Subject: ${subject}`, "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`, "",
+    `--${boundary}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.text)),
+    `--${boundary}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.html)),
+    `--${boundary}--`, "",
+  ];
+  const raw = b64(lines.join("\r\n")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const res = await fetch(`${G.gmail}/gmail/v1/users/me/messages/send`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ raw }),
+  });
+  await gjson(res);
+}
+const wrap = (s: string) => s.replace(/(.{76})/g, "$1\r\n");
+
+// Sends the message queue (public.notifications): emails to owners from the storage Google
+// account, and Telegram messages to inspectors from the business's bot. Both are free.
+// Secrets: TELEGRAM_BOT_TOKEN  from Telegram's @BotFather
+//          PUBLIC_SITE_URL     where the site lives (has a default)
+
+const TG = {
+  token: Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "",
+  api: Deno.env.get("TELEGRAM_API_BASE") ?? "https://api.telegram.org",
+};
+const telegramReady = () => !!TG.token;
+const SITE = (Deno.env.get("PUBLIC_SITE_URL") ?? "https://subhobose.github.io/owner-dashboard-prototype").replace(/\/+$/, "");
+
+async function telegram(method: string, body: Record<string, unknown>) {
+  const res = await fetch(`${TG.api}/bot${TG.token}/${method}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || !d.ok) {
+    const err = new Error(`Telegram said ${res.status}: ${d.description ?? ""}`);
+    (err as any).status = res.status;
+    throw err;
+  }
+  return d.result;
+}
+// The secret Telegram sends back with each update, so nobody else can pretend to be Telegram.
+async function telegramHookSecret() {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mamabari-hook:" + TG.token));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
+
+// ---------- Wording ----------
+const htmlEsc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+const rupees = (paise: number) => "₹" + Math.round(paise / 100).toLocaleString("en-IN");
+
+function visitWhen(b: any, tz: string) {
+  const zone = tz || "Asia/Kolkata";
+  if (b.visit_at) {
+    const t = new Date(b.visit_at);
+    const here = t.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: zone });
+    if (zone === "Asia/Kolkata") return here;
+    const kol = t.toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    return `${here} your time (${kol} in Kolkata)`;
+  }
+  const d = new Date(b.visit_date + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return `${d}, ${b.time_slot} (Kolkata time)`;
+}
+const placeName = (p: any) => [p?.label, p?.locality].filter(Boolean).join(", ") || "your place";
+
+function emailBody(title: string, paras: string[], button?: { text: string; url: string }) {
+  const text = [title, "", ...paras.flatMap((p) => [p, ""]), button ? `${button.text}: ${button.url}` : "", "", "mamaBARI, Kolkata"].join("\n");
+  const html = `<!doctype html><html><body style="margin:0;background:#f6f5f2;font-family:Arial,Helvetica,sans-serif;color:#1c1c1c">
+<div style="max-width:560px;margin:0 auto;padding:28px 20px">
+<p style="font-size:13px;letter-spacing:.08em;margin:0 0 18px"><b>mamaBARI</b></p>
+<h1 style="font-size:22px;line-height:1.3;margin:0 0 16px">${htmlEsc(title)}</h1>
+${paras.map((p) => `<p style="font-size:15px;line-height:1.55;margin:0 0 14px">${htmlEsc(p)}</p>`).join("")}
+${button ? `<p style="margin:22px 0"><a href="${htmlEsc(button.url)}" style="background:#f5c400;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px;display:inline-block">${htmlEsc(button.text)}</a></p>` : ""}
+<p style="font-size:12px;color:#777;margin-top:28px">mamaBARI, Kolkata. You get this email because you booked a visit to your place.</p>
+</div></body></html>`;
+  return { text, html };
+}
+
+// What to send for one queued item, or why not. `n` comes with its booking, place, owner and
+// inspector already read.
+function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz?: string; ownerEmail?: string }) {
+  const b = n.booking, p = b?.properties, owner = b?.profiles;
+  const page = `${SITE}/dashboard.html#booking/${encodeURIComponent(b?.ref ?? "")}`;
+  const tz = ctx.ownerTz || owner?.time_zone || "Asia/Kolkata";
+  switch (n.kind) {
+    case "booking_paid":
+      return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
+        `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
+        "We'll email you again when your inspector is set, with the visit code they'll say on camera at the door.",
+      ], { text: "See your booking", url: page }) };
+    case "visit_set": {
+      const who = n.inspector?.name ?? "Your inspector";
+      return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
+        `The visit is on ${visitWhen(b, tz)}.`,
+        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera before the door opens, so you know the video is from your place.` : "",
+        b.live_link ? "You can watch the visit live: the link is on your booking page." : "",
+      ].filter(Boolean), { text: "See your booking", url: page }) };
+    }
+    case "video_ready":
+      return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
+        `The inspector's video of ${placeName(p)} is on your booking page now. The one-page summary follows within 48 hours.`,
+        ctx.ownerEmail ? `It plays in Google Drive's player, so be signed in to Google as ${ctx.ownerEmail} when you open it.` : "",
+      ].filter(Boolean), { text: "Watch the video", url: page }) };
+    case "report_ready":
+      return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [
+        `What's fine, what needs watching and what needs fixing at ${placeName(p)}, with the video, is on your booking page.`,
+        "If a room was missed, you can ask for a free redo there within 7 days.",
+      ], { text: "Read the summary", url: page }) };
+    case "visit_assigned": {
+      const addr = [p?.label, p?.address, p?.locality, p?.pincode].filter(Boolean).join(", ");
+      const keys = [b.key_holder_kind, b.key_contact_name, b.key_contact_phone].filter(Boolean).join(" · ");
+      const lines = [
+        ctx.moved ? "Visit changed · ভিজিট বদলেছে" : "New visit · নতুন ভিজিট",
+        "",
+        visitWhen(b, "Asia/Kolkata"),
+        addr,
+        keys ? `Keys: ${keys}` : "",
+        "",
+        "Open your mamaBARI page to see the visit code, record the walkthrough and upload it.",
+      ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));
+      return { to: "inspector", text: lines.join("\n"), button: ctx.inspectorLink ? { text: "Open my visits · আমার ভিজিট", url: ctx.inspectorLink } : null };
+    }
+  }
+  return null;
+}
+
+// Private settings, the connected storage Google account and inspectors' phone links.
+
+async function sha256hex(s: string) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const randomKey = (bytes = 32) => {
+  const raw = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+const getConfig = async (key: string): Promise<string | null> => (await db.one("app_config", "value", { key }))?.value ?? null;
+const setConfig = (key: string, value: string | null) => db.upsert("app_config", { key, value });
+
+// The storage Google account, if one is connected and the server has the Google client secret.
+async function googleLinked() {
+  if (!googleConfigured()) return null;
+  return await db.one("google_link", "*", { id: "1" });
+}
+async function googleAccess() {
+  const row = await googleLinked();
+  if (!row) return null;
+  return { row, token: await googleToken(row.refresh_token) };
+}
+
+// Makes (or replaces) an inspector's private phone link key. The old link stops working at once.
+async function issueInspectorKey(inspectorId: string) {
+  const key = randomKey();
+  const hash = await sha256hex(key);
+  const had = await db.one("inspector_links", "inspector_id", { inspector_id: inspectorId });
+  if (had) await db.update("inspector_links", { inspector_id: inspectorId }, { key_hash: hash, link_key: key, created_at: new Date().toISOString(), last_used_at: null });
+  else await db.insert("inspector_links", { inspector_id: inspectorId, key_hash: hash, link_key: key });
+  return key;
+}
+// The inspector's link for their messages: the one they have, or a new one if it was made
+// before links were kept.
+async function inspectorLinkUrl(inspectorId: string) {
+  const l = await db.one("inspector_links", "link_key", { inspector_id: inspectorId });
+  const key = l?.link_key || await issueInspectorKey(inspectorId);
+  return `${SITE}/inspect.html#k=${key}`;
+}
+
 
 // ---------- inspector-api ----------
 // The inspector's phone page (inspect.html) talks only to this function. There's no sign-in:
@@ -229,6 +560,12 @@ const multipart = {
 //   sign      → { video_id, parts: [1, 2, ...] } signed URLs to PUT those parts straight to storage
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
 //   discard   → { video_id } drops an upload that won't be finished
+//   telegram  → the inspector's one-time link to the mamaBARI Telegram bot, for visit messages
+// With Google Drive as the storage (an admin connected the storage Google account), "start" answers
+// with an upload address on Google and these take over from "sign":
+//   drive_state → { video_id } how many bytes Google has, or that the file is finished
+//   drive_piece → raw bytes, with x-mb-key, x-mb-video and x-mb-offset headers: a piece sent through
+//                 here, for phones whose browser can't send it to Google directly
 
 const PART = 8 * 1024 * 1024;   // 8 MB parts: small enough to re-send quickly on a weak connection
 const MAX_PARTS = 250;          // up to about 2 GB per recording
@@ -243,15 +580,33 @@ const when = (v: unknown) => {
   // The phone's clock: accept anything within 30 days back (a phone left offline) and a day ahead of ours.
   return Number.isFinite(t) && t > Date.now() - 30 * DAY && t < Date.now() + DAY ? new Date(t).toISOString() : null;
 };
-async function sha256hex(s: string) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const ORIGIN = Deno.env.get("SITE_ORIGIN") && Deno.env.get("SITE_ORIGIN") !== "*" ? Deno.env.get("SITE_ORIGIN")! : "https://subhobose.github.io";
+
+// Where new recordings go: the connected Google Drive first, then S3-compatible storage.
+async function storageMode(): Promise<"drive" | "s3" | null> {
+  const g = await googleLinked().catch(() => null);
+  if (g?.folder_id) return "drive";
+  return s3Ready() ? "s3" : null;
+}
+
+// Gives the videos of a visit to its owner and the admins, view only. Returns what happened.
+async function shareVideo(token: string, fileId: string, bookingId: string) {
+  const b = (await db.get(`bookings?select=owner_id,profiles(email)&id=eq.${bookingId}`))[0];
+  const ownerEmail = b?.profiles?.email ?? null;
+  let error: string | null = ownerEmail ? await drive.shareWith(token, fileId, ownerEmail) : "The owner has no email address.";
+  const admins = await db.get("profiles?select=email&is_admin=eq.true");
+  for (const a of admins) if (a.email && a.email !== ownerEmail) await drive.shareWith(token, fileId, a.email);
+  return { shared_with: error ? null : ownerEmail, share_error: error };
 }
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
-  const body = await req.json().catch(() => ({}));
+  // A piece of video sent through here comes as raw bytes, with what we need in its headers.
+  const raw = (req.headers.get("content-type") ?? "").startsWith("application/octet-stream");
+  const body = raw
+    ? { key: req.headers.get("x-mb-key"), action: "drive_piece", video_id: req.headers.get("x-mb-video"), offset: Number(req.headers.get("x-mb-offset")) }
+    : await req.json().catch(() => ({}));
   const key = typeof body.key === "string" ? body.key : "";
   if (key.length < 30 || key.length > 100) return json({ error: "BAD_LINK" }, 401);
 
@@ -283,14 +638,18 @@ serve(async (req) => {
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);
       const photo = me.photo_path ? await storageLink("inspector-photos", me.photo_path, 86400) : null;
+      const mode = await storageMode();
+      const contact = await db.one("inspector_contacts", "telegram_chat_id", { inspector_id: me.id });
       return json({
-        inspector: { name: me.name, photo }, storage_ready: s3Ready(), part_size: PART,
+        inspector: { name: me.name, photo }, storage_ready: !!mode, storage: mode, part_size: PART,
+        telegram: { ready: telegramReady() && !!(await getConfig("telegram_bot")), linked: !!contact?.telegram_chat_id },
         visits: rows.map((b: any) => ({ ...b, videos: (b.visit_videos || []).filter((v: any) => v.status !== "discarded"), visit_videos: undefined })),
       });
     }
 
     case "start": {
-      if (!s3Ready()) return json({ error: "NO_STORAGE" }, 503);
+      const mode = await storageMode();
+      if (!mode) return json({ error: "NO_STORAGE" }, 503);
       const b = await visit(body.booking_id);
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
       const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
@@ -299,17 +658,51 @@ serve(async (req) => {
       if (!started) return json({ error: "BAD_TIME" }, 400);
       const id = crypto.randomUUID();
       const objectKey = `visits/${b.id}/${started.slice(0, 10)}-${id}.${MIMES[mime]}`;
+      const where = {
+        start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6),
+      };
+      if (mode === "drive") {
+        const bytes = num(body.bytes, 1, 1e11);
+        if (!bytes) return json({ error: "NO_SIZE" }, 400);
+        const g = (await googleAccess())!;
+        const ref = (await db.one("bookings", "ref", { id: b.id }))?.ref ?? b.id;
+        const session = await drive.startUpload(g.token, {
+          name: `${ref} ${started.slice(0, 16).replace("T", " ")} UTC.${MIMES[mime]}`, folder: g.row.folder_id, mime, bytes, origin: ORIGIN,
+        });
+        await db.insert("visit_videos", {
+          id, booking_id: b.id, inspector_id: me.id, object_key: "drive/" + objectKey, mime, storage: "drive", started_at: started, bytes, ...where,
+        });
+        await db.insert("drive_uploads", { video_id: id, session_url: session, total_bytes: bytes });
+        return json({ video_id: id, mode: "drive", upload_url: session, part_size: PART });
+      }
       const uploadId = await multipart.create(objectKey, mime);
       await db.insert("visit_videos", {
-        id, booking_id: b.id, inspector_id: me.id, object_key: objectKey, mime, upload_id: uploadId, started_at: started,
-        start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6),
+        id, booking_id: b.id, inspector_id: me.id, object_key: objectKey, mime, upload_id: uploadId, started_at: started, ...where,
       });
-      return json({ video_id: id, part_size: PART });
+      return json({ video_id: id, mode: "s3", part_size: PART });
+    }
+
+    case "drive_state":
+    case "drive_piece": {
+      const v = await video(body.video_id);
+      if (!v || v.status !== "uploading" || v.storage !== "drive") return json({ error: "NO_UPLOAD" }, 404);
+      const up = await db.one("drive_uploads", "session_url,total_bytes", { video_id: v.id });
+      if (!up) return json({ error: "NO_UPLOAD" }, 404);
+      let st;
+      if (body.action === "drive_piece") {
+        const piece = new Uint8Array(await req.arrayBuffer());
+        const offset = Number(body.offset);
+        if (!piece.length || piece.length > PART || !Number.isInteger(offset) || offset < 0 || offset + piece.length > up.total_bytes)
+          return json({ error: "BAD_PIECE" }, 400);
+        st = await drive.putPiece(up.session_url, piece, offset, up.total_bytes);
+      } else st = await drive.uploadState(up.session_url, up.total_bytes);
+      if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+      return json({ offset: st.done ? up.total_bytes : st.offset, done: st.done, total: up.total_bytes });
     }
 
     case "sign": {
       const v = await video(body.video_id);
-      if (!v || v.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
+      if (!v || v.status !== "uploading" || v.storage === "drive") return json({ error: "NO_UPLOAD" }, 404);
       const parts = Array.isArray(body.parts) ? body.parts.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PARTS).slice(0, 20) : [];
       if (!parts.length) return json({ error: "NO_PARTS" }, 400);
       const urls: Record<number, string> = {};
@@ -322,6 +715,31 @@ serve(async (req) => {
       if (!v) return json({ error: "NO_UPLOAD" }, 404);
       if (v.status === "ready") return json({ ok: true, already: true });
       if (v.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
+      const finish = {
+        completed_at: new Date().toISOString(), upload_id: null,
+        duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s),
+        ended_at: when(body.ended_at),
+        end_lat: num(body.lat, -90, 90), end_lng: num(body.lng, -180, 180), end_accuracy_m: num(body.accuracy, 0, 1e6),
+      };
+      if (v.storage === "drive") {
+        const up = await db.one("drive_uploads", "session_url,total_bytes", { video_id: v.id });
+        if (!up) return json({ error: "NO_UPLOAD" }, 404);
+        const st = await drive.uploadState(up.session_url, up.total_bytes);
+        if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+        if (!st.done) return json({ error: "NOT_FINISHED", offset: st.offset }, 409);
+        const g = (await googleAccess())!;
+        const f = await drive.file(g.token, st.file.id);
+        if (Number(f.size) !== Number(up.total_bytes)) {
+          console.error("drive size mismatch", f.size, up.total_bytes);
+          return json({ error: "STORAGE_REFUSED", code: "SIZE" }, 502);
+        }
+        const share = await shareVideo(g.token, f.id, v.booking_id);
+        await db.update("visit_videos", { id: v.id }, { ...finish, status: "ready", drive_file_id: f.id, bytes: Number(f.size), ...share });
+        await db.del("drive_uploads", { video_id: v.id });
+        const bd = await db.one("bookings", "id,status", { id: v.booking_id });
+        if (bd && bd.status === "scheduled") await db.update("bookings", { id: bd.id }, { status: "visited" });
+        return json({ ok: true });
+      }
       const parts = Array.isArray(body.parts) ? body.parts : [];
       const clean = parts
         .filter((p: any) => p && Number.isInteger(p.n) && p.n >= 1 && p.n <= MAX_PARTS && typeof p.etag === "string" && /^"?[\w-]{1,100}"?$/.test(p.etag))
@@ -334,12 +752,7 @@ serve(async (req) => {
         return json({ error: "STORAGE_REFUSED", code: done.code }, 502);
       }
       const size = await multipart.head(v.object_key);
-      await db.update("visit_videos", { id: v.id }, {
-        status: "ready", upload_id: null, completed_at: new Date().toISOString(),
-        bytes: size ?? num(body.bytes, 0, 1e11), duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s),
-        ended_at: when(body.ended_at),
-        end_lat: num(body.lat, -90, 90), end_lng: num(body.lng, -180, 180), end_accuracy_m: num(body.accuracy, 0, 1e6),
-      });
+      await db.update("visit_videos", { id: v.id }, { ...finish, status: "ready", bytes: size ?? num(body.bytes, 0, 1e11) });
       const b = await db.one("bookings", "id,status", { id: v.booking_id });
       if (b && b.status === "scheduled") await db.update("bookings", { id: b.id }, { status: "visited" });
       return json({ ok: true });
@@ -348,9 +761,26 @@ serve(async (req) => {
     case "discard": {
       const v = await video(body.video_id);
       if (!v || v.status !== "uploading") return json({ ok: true });
-      await multipart.abort(v.object_key, v.upload_id);
+      if (v.storage === "drive") {
+        const up = await db.one("drive_uploads", "session_url", { video_id: v.id });
+        if (up) await fetch(up.session_url, { method: "DELETE" }).then((r) => r.body?.cancel()).catch(() => {});
+        await db.del("drive_uploads", { video_id: v.id });
+      } else await multipart.abort(v.object_key, v.upload_id);
       await db.update("visit_videos", { id: v.id }, { status: "discarded", upload_id: null });
       return json({ ok: true });
+    }
+
+    case "telegram": {
+      const bot = await getConfig("telegram_bot");
+      if (!telegramReady() || !bot) return json({ ready: false });
+      let c = await db.one("inspector_contacts", "telegram_code,telegram_chat_id", { inspector_id: me.id });
+      if (!c?.telegram_code) {
+        const code = randomKey(18);
+        if (c) await db.update("inspector_contacts", { inspector_id: me.id }, { telegram_code: code });
+        else await db.insert("inspector_contacts", { inspector_id: me.id, telegram_code: code });
+        c = { telegram_code: code, telegram_chat_id: c?.telegram_chat_id ?? null };
+      }
+      return json({ ready: true, linked: !!c.telegram_chat_id, url: `https://t.me/${bot}?start=${c.telegram_code}` });
     }
   }
   return json({ error: "Unknown action" }, 400);
