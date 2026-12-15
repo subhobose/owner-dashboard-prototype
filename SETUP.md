@@ -93,14 +93,14 @@ submitted for you.
 
 1. **Fill in the policy pages.** `contact.html`, `terms.html`, `privacy.html`, `refunds.html`
    and `delivery.html` have yellow dashed boxes like **[Registered business name]**. Replace each
-   with your real details: business name, address, phone, support email, grievance officer, the
-   video storage provider, and whether prices include GST. Search the files for `class="ph"` to
+   with your real details: your full name as on your PAN (the pages say mamaBARI is run by you as
+   an individual, not registered for GST), address, phone, support email and grievance officer. Search the files for `class="ph"` to
    find them all. Read every page once: they are drafts for you to check, not legal advice.
 2. **Remove the prototype notes.** Take out the "Prototype · placeholder brand name" bar at the
    top of `index.html` and the "placeholder name" line in its footer, and make sure the landing
    page shows no example quotes as if they were real.
-3. **Business verification (KYC).** In Razorpay, complete account activation: business type, PAN,
-   bank account, and business proof. When it asks for your website, give
+3. **Business verification (KYC).** In Razorpay, complete account activation as an
+   **Individual / Unregistered business**: PAN, address proof and a savings account in your name. When it asks for your website, give
    `https://subhobose.github.io/owner-dashboard-prototype/` (or your own domain) and these links:
    - About us and Contact us: `contact.html`
    - Pricing: `terms.html#pricing`
@@ -110,7 +110,8 @@ submitted for you.
    - Shipping and delivery policy: `delivery.html`
    Razorpay may also ask for a sample invoice and, because owners sign in to pay, a test login.
    Create a separate Google account for their reviewer rather than sharing yours.
-4. **Request international payments.** Once activated: Account & Settings → International
+4. **Request international payments.** Ask Razorpay support first whether an unregistered
+   individual account can take international cards; their documents don't say. If yes, once activated: Account & Settings → International
    payments → Activate, and follow the steps it shows. Razorpay needs the terms, privacy, refund
    and shipping pages above before it will turn this on.
 5. **Live keys and webhook.** Generate live keys in Razorpay (Account & Settings → API keys, in
