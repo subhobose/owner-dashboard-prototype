@@ -193,6 +193,11 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
   the video. The tap opens WhatsApp with the message filled in; you press send. Add each
   inspector's WhatsApp number on *Admin → Inspectors* so it opens straight in their chat. Send it
   again if the time or the inspector changes. The visit code stays off WhatsApp: it's on their page.
+- **The key holder gets one too.** Under the inspector's card is a second one for whoever has the
+  keys, built from the key holder's name and phone on the booking: the time, the address, the
+  inspector's name and number, a polite ask to be there with the keys, and the visit code they
+  check on camera before opening the door. If the phone asks which WhatsApp to open, pick
+  WhatsApp Business so it goes from that number.
 - Every message waits in a queue in the database and is tried again every 10 minutes if it fails.
   **Admin → Setup and messages** shows what was sent, what wasn't and why, with a button to send
   the unsent ones again.
