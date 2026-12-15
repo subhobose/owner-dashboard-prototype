@@ -298,7 +298,7 @@
               <label class="fld"><span id="kc-label">Their name</span><input name="contact" placeholder="e.g. Bikash da"></label>
               <label class="fld">Their phone<input name="phone" type="tel" placeholder="+91 …"></label>
             </div>
-            <p class="muted small" style="margin:0">We send them your visit code. They open the door only after our inspector says it on camera.</p>
+            <p class="muted small" style="margin:0">We message them before the visit with the time and who's coming.</p>
           </div>
           <div class="card form-sec">
             <h3>4. Show the place is yours</h3>
@@ -387,7 +387,7 @@
       </div>
       ${b.code ? `<div class="safe-grid" style="text-align:left">
         <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.code)}</div>
-          <div class="muted small">Our inspector says this aloud on camera before the door opens. We send it to ${esc(b.access)}. Anyone who can't say it isn't from us.</div></div>
+          <div class="muted small">Our inspector says this aloud on camera at your door, so you know the video is from your place. Only you and the inspector have it, so keep it to yourself.</div></div>
         <div class="card"><div class="muted small">Your inspector</div>
           <div class="insp-card" style="margin-top:8px"><span class="ph" aria-hidden="true">🧑</span><div><b>R. Das</b> <span class="muted small">(sample)</span>
           <div class="small"><span class="ok-badge">✓ Police-verified</span></div></div></div>

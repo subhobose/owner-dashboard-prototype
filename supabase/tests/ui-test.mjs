@@ -180,7 +180,7 @@ ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
-ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Send it to Bikash"), "admin sees the visit code to send to the key holder");
+ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the key holder"), "admin sees the visit code, marked as only for the owner and inspector");
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
 a.d.querySelector('[data-act="proof-ok"]').click();
 ok(await a.until(() => a.d.querySelector(".safe-grid .tag") && a.d.querySelector(".safe-grid .tag").textContent === "Checked"), "admin marks the proof of ownership checked");
@@ -207,9 +207,25 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   ok(wl.startsWith("https://wa.me/919830012345?text=") && decodeURIComponent(wl.split("text=")[1]) === wm, "Send on WhatsApp opens their chat with that message ");
   ok(!wm.includes(code), "the visit code itself stays off the inspector's WhatsApp");
   const [, kt] = a.d.querySelectorAll('#wa-visit textarea'), kl = a.d.querySelectorAll('#wa-visit a.btn-primary')[1];
-  ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("Visit code: " + code) && kt.value.includes("with the keys"),
-    "the key holder gets their own message: when, the inspector and their number, the visit code: " + (kt && kt.value));
+  ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("with the keys"),
+    "the key holder gets their own message: when, the inspector and their number: " + (kt && kt.value));
+  ok(kt && !kt.value.includes(code) && !/visit code/i.test(kt.value), "the visit code stays out of the key holder's message");
   ok(kl && kl.getAttribute("href").startsWith("https://wa.me/919830000000?text=") && decodeURIComponent(kl.getAttribute("href").split("text=")[1]) === kt.value, "and its Send on WhatsApp opens the key holder's chat");
+  ok(!text(a.d).includes("Send it to Bikash") && !text(a.d).includes("their WhatsApp message below has it"), "the admin page no longer says to send the code to the key holder");
+  // Bengali: each card has its own English / বাংলা choice, and Send follows it.
+  const bnRadio = (id) => a.d.querySelector(`[data-wa="${id}"] input[value="bn"]`);
+  ok(bnRadio("insp") && bnRadio("kt"), "both messages offer English and বাংলা");
+  bnRadio("kt").checked = true; bnRadio("kt").dispatchEvent(new a.w.Event("change", { bubbles: true }));
+  const ktb = a.d.querySelector('[data-wa="kt"] textarea').value, klb = a.d.querySelector('[data-wa="kt"] a[data-wa-send]').getAttribute("href");
+  ok(ktb.includes("নমস্কার Bikash") && ktb.includes("রবিবার, ১০ জানুয়ারি, সকাল ১০:৩০") && ktb.includes("R. Das, 98300 12345") && ktb.includes("চাবি নিয়ে")
+    && !ktb.includes(code) && !ktb.includes("কোড"), "the key holder's Bengali message has the time in Bengali, the inspector, no code: " + ktb);
+  ok(decodeURIComponent(klb.split("text=")[1]) === ktb && klb.startsWith("https://wa.me/919830000000?text="), "and Send sends the Bengali text");
+  ok(a.d.querySelector('[data-wa="insp"] textarea').value.includes("New visit"), "the inspector's message stays in English until you switch it");
+  bnRadio("insp").checked = true; bnRadio("insp").dispatchEvent(new a.w.Event("change", { bubbles: true }));
+  const ib = a.d.querySelector('[data-wa="insp"] textarea').value;
+  ok(ib.includes("নতুন ভিজিট") && ib.includes("কবে: রবিবার") && ib.includes("কী ভিডিও করবেন") && ib.includes("inspect.html#k=") && !ib.includes(code),
+    "the inspector's Bengali message has the time, what to film and their page link, no code: " + ib);
+  ok(a.w.localStorage.getItem("mb-wa-lang-kt") === "bn", "the language choice is remembered for next time");
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");

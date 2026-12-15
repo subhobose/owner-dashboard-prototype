@@ -5,7 +5,7 @@
     { icon: "💳", who: "You", t: "Book and pay", d: "Pick a date and pay online. Your price is shown before you pay, with any offer you qualify for already taken off." },
     { icon: "📄", who: "You", t: "Show the place is yours", d: "Upload a property tax receipt or a page of the deed. Name who opens the door, or let us hold a spare key." },
     { icon: "🪪", who: "mamaBARI", t: "We set up the visit", d: "We assign a police-verified inspector. Your dashboard shows their photo, the time in your time zone and your visit code." },
-    { icon: "🚪", who: "At the door", t: "Your code, said on camera", d: "The inspector reads your visit code aloud on camera. Only then is the door opened." },
+    { icon: "🚪", who: "At the door", t: "Your code, said on camera", d: "The inspector reads your visit code aloud on camera at your door. Only you and the inspector have it, so you know the video is your place." },
     { icon: "📱", who: "You, if you like", t: "Watch live", d: "Join the video call from your dashboard and ask for a closer look at anything." },
     { icon: "🎥", who: "Inspector", t: "Every room, one take", d: "One unbroken video through every room. The door is locked again on camera." },
     { icon: "👀", who: "mamaBARI", t: "We watch all of it", d: "We go through the whole video and write your summary: what's fine, what to watch, what to fix." },

@@ -195,8 +195,8 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
   again if the time or the inspector changes. The visit code stays off WhatsApp: it's on their page.
 - **The key holder gets one too.** Under the inspector's card is a second one for whoever has the
   keys, built from the key holder's name and phone on the booking: the time, the address, the
-  inspector's name and number, a polite ask to be there with the keys, and the visit code they
-  check on camera before opening the door. It goes from whichever WhatsApp account the phone
+  inspector's name and number, and a polite ask to be there with the keys. It never has the
+  visit code: only the owner and the inspector have that. It goes from whichever WhatsApp account the phone
   opens, so pick the one you want to send from if it asks.
 - Every message waits in a queue in the database and is tried again every 10 minutes if it fails.
   **Admin → Setup and messages** shows what was sent, what wasn't and why, with a button to send

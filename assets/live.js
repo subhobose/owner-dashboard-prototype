@@ -551,7 +551,7 @@
               <label class="fld"><span id="kc-label">Their name</span><input name="key_contact_name" maxlength="80" placeholder="e.g. Bikash da"></label>
               <label class="fld">Their phone<input name="key_contact_phone" type="tel" maxlength="20" placeholder="+91 …"></label>
             </div>
-            <p class="muted small" style="margin:0">We send them your visit code. They open the door only after our inspector says it on camera.</p></div>
+            <p class="muted small" style="margin:0">We message them before the visit with the time and who's coming.</p></div>
           <div class="card form-sec" id="proof-sec"><h3>4. Show the place is yours</h3><div id="proof-body"></div></div>
           <div class="card form-sec"><h3>5. Anything to look at closely?</h3>
             <div class="chips">${FOCUS.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
@@ -819,7 +819,7 @@
         ${proofForm(pl, "proof-form")}</div>` : ""}
       ${active ? `<div class="safe-grid">
         <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Our inspector says this aloud on camera before the door opens. We send it to whoever opens the door${b.key_contact_name ? ", " + esc(b.key_contact_name) : ""}. Anyone who can't say it isn't from us.</div></div>
+          <div class="muted small">Our inspector says this aloud on camera at your door, so you know the video is from your place. Only you and the inspector have it, so keep it to yourself.</div></div>
         <div class="card"><div class="muted small">Your inspector</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small">${insp.police_verified_on ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : ""}</div></div></div>`
@@ -965,15 +965,68 @@
   }
   const waHref = (num, text) => "https://wa.me/" + waDigits(num) + "?text=" + encodeURIComponent(text);
   const FILM = "One unbroken video of every room, balcony and the stairwell, then close-ups of any damp, cracks, taps, the meter reading and the locks.";
-  function visitMessage(b, name, key) {
-    const pl = b.properties || {};
+  const FILM_BN = "প্রতিটা ঘর, বারান্দা আর সিঁড়ির একটানা একটা ভিডিও, মাঝে না থামিয়ে। তারপর কাছ থেকে দেখাবেন: স্যাঁতসেঁতে দাগ, ফাটল, কল, মিটারের রিডিং আর তালাগুলো।";
+
+  // ---------- Bengali wording for the WhatsApp messages ----------
+  const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+  const bnNum = (n) => String(n).replace(/[0-9]/g, (d) => BN_DIGITS[d]);
+  const BN_DAYS = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
+  const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+  const SLOT_H = { "9 am – 12 pm": [9, 12], "12 – 3 pm": [12, 15], "3 – 6 pm": [15, 18] };
+  const BN_KIND = { "Building caretaker": "কেয়ারটেকার", "Neighbour": "প্রতিবেশী", "Relative or friend": "আত্মীয় বা বন্ধু", "Society office": "সোসাইটি অফিস" };
+  const BN_FOCUS = {
+    "Damp or seepage": "স্যাঁতসেঁতে ভাব বা জল চুঁইয়ে পড়া", "Taps and drains": "কল আর ড্রেন",
+    "Electricals and meter": "ইলেকট্রিকের লাইন আর মিটার", "Doors and locks": "দরজা আর তালা",
+    "Windows and balcony": "জানলা আর বারান্দা", "General cleanliness": "সাধারণ পরিষ্কার-পরিচ্ছন্নতা",
+  };
+  // A Kolkata clock time in Bengali: "সকাল ৯টা", "বিকেল ৪:৩০".
+  function bnClock(d) {
+    const k = new Date(d.getTime() + 5.5 * 3600e3), h = k.getUTCHours(), m = k.getUTCMinutes();
+    const part = h < 4 ? "রাত" : h < 6 ? "ভোর" : h < 12 ? "সকাল" : h < 16 ? "দুপুর" : h < 18 ? "বিকেল" : h < 20 ? "সন্ধ্যা" : "রাত";
+    const h12 = h % 12 || 12;
+    return part + " " + (m ? bnNum(h12) + ":" + bnNum(String(m).padStart(2, "0")) : bnNum(h12) + "টা");
+  }
+  function bnDay(d) {
+    const k = new Date(d.getTime() + 5.5 * 3600e3);
+    return `${BN_DAYS[k.getUTCDay()]}, ${bnNum(k.getUTCDate())} ${BN_MONTHS[k.getUTCMonth()]}`;
+  }
+  // When the visit is, in Bengali: "শনিবার, ১৯ ডিসেম্বর, সকাল ৯টা থেকে দুপুর ১২টা".
+  function bnWhen(b) {
+    if (b.visit_at) { const d = new Date(b.visit_at); return bnDay(d) + ", " + bnClock(d); }
+    const h = SLOT_H[b.time_slot];
+    if (!b.visit_date) return F.visitWhen(b, null).ist;
+    const at = (hr) => new Date(b.visit_date + "T" + String(hr).padStart(2, "0") + ":00:00+05:30");
+    return h ? `${bnDay(at(h[0]))}, ${bnClock(at(h[0]))} থেকে ${bnClock(at(h[1]))}` : bnDay(at(12));
+  }
+  const keyTextBn = (b) => b.key_holder_kind === SPARE_KEY ? "আমাদের কাছে রাখা চাবি" + (b.key_contact_name ? ", আর " + b.key_contact_name : "")
+    : (b.key_contact_name || "—") + (BN_KIND[b.key_holder_kind] ? " (" + BN_KIND[b.key_holder_kind] + ")" : b.key_holder_kind ? " (" + b.key_holder_kind + ")" : "");
+
+  function visitMessage(b, name, key, lang) {
+    const pl = b.properties || {}, bn = lang === "bn";
     const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
+    const phone = b.key_contact_phone ? ", " + b.key_contact_phone : "";
+    if (bn) {
+      const lines = [
+        `mamaBARI · নতুন ভিজিট${name ? " · " + name : ""}`,
+        "",
+        "কবে: " + bnWhen(b),
+        "কোথায়: " + (where || "—"),
+        "চাবি: " + keyTextBn(b) + phone,
+      ];
+      if ((b.focus || []).length) lines.push("ভালো করে দেখবেন: " + b.focus.map((f) => BN_FOCUS[f] || f).join(", "));
+      if (b.notes) lines.push("মালিকের কথা: " + b.notes);
+      lines.push("", "কী ভিডিও করবেন: " + FILM_BN,
+        "দরজা খোলার আগে ক্যামেরার সামনে ভিজিট কোডটা বলবেন। কোডটা আপনার পেজে আছে।");
+      lines.push("", key ? "আপনার পেজ, যেখানে ভিজিটের খবর দেখবেন আর ভিডিও রেকর্ড করে আপলোড করবেন (লিঙ্কটা কাউকে দেবেন না): " + inspectPageUrl(key)
+        : "ভিজিটের খবর দেখতে আর ভিডিও রেকর্ড করে আপলোড করতে আপনার mamaBARI পেজটা খুলুন।");
+      return lines.join("\n");
+    }
     const lines = [
-      `mamaBARI · New visit · নতুন ভিজিট${name ? " for " + name : ""}`,
+      `mamaBARI · New visit${name ? " for " + name : ""}`,
       "",
       "When: " + F.visitWhen(b, null).ist,
       "Where: " + (where || "—"),
-      "Keys: " + keyText(b) + (b.key_contact_phone ? ", " + b.key_contact_phone : ""),
+      "Keys: " + keyText(b) + phone,
     ];
     if ((b.focus || []).length) lines.push("Look closely at: " + b.focus.join(", "));
     if (b.notes) lines.push("Owner's note: " + b.notes);
@@ -983,13 +1036,27 @@
       : "Open your mamaBARI page to see the visit and record and upload the video.");
     return lines.join("\n");
   }
-  // What the person opening the door gets: when, who's coming, the visit code to check on camera.
-  function caretakerMessage(b, insp, inspNum) {
+  // What the person opening the door gets: when and who's coming. Never the visit code: only the owner and inspector have it.
+  function caretakerMessage(b, insp, inspNum, lang) {
     const pl = b.properties || {}, o = b.profiles || {};
     const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
     const first = (b.key_contact_name || "").trim();
+    if (lang === "bn") {
+      const lines = [
+        "mamaBARI · পরিদর্শন",
+        "",
+        `নমস্কার${first ? " " + first : ""}, ${o.full_name ? "মালিক " + o.full_name + "-এর হয়ে " : ""}আমাদের ইন্সপেক্টর ${insp.name} ${pl.label || "বাড়িটা"} দেখতে আসছেন।`,
+        "",
+        "কবে: " + bnWhen(b),
+        "কোথায়: " + (where || "—"),
+      ];
+      if (inspNum) lines.push(`ইন্সপেক্টর: ${insp.name}, ${inspNum}`);
+      lines.push("", "অনুগ্রহ করে ওই সময়ে চাবি নিয়ে থাকবেন। সময়টায় অসুবিধা থাকলে আমাদের জানাবেন।");
+      lines.push("ইন্সপেক্টর মালিকের জন্য প্রতিটা ঘরের ভিডিও করবেন, কোনো জিনিস সরাবেন না বা নেবেন না। ধন্যবাদ!");
+      return lines.join("\n");
+    }
     const lines = [
-      "mamaBARI · Inspection visit · পরিদর্শন",
+      "mamaBARI · Inspection visit",
       "",
       `Hello${first ? " " + first : ""}, our inspector ${insp.name} is coming to check ${pl.label || "the place"}${o.full_name ? " for its owner, " + o.full_name : ""}.`,
       "",
@@ -998,17 +1065,23 @@
     ];
     if (inspNum) lines.push(`Inspector: ${insp.name}, ${inspNum}`);
     lines.push("", "Please be there with the keys, or let us know if this time doesn't suit you.");
-    if (b.visit_code) lines.push(`Visit code: ${b.visit_code}. Open the door only after the inspector says this code on camera.`);
     lines.push("The inspector films each room for the owner and doesn't move or take anything. Thank you!");
     return lines.join("\n");
   }
-  function waCard(title, intro, msg, num, extra) {
-    return `<div class="card form-sec" style="margin-top:14px">
+  // A ready WhatsApp message with an English / Bengali choice. msgs = { en, bn }; the choice is remembered per card.
+  const waLangOf = (id) => { try { return localStorage.getItem("mb-wa-lang-" + id) === "bn" ? "bn" : "en"; } catch (e) { return "en"; } };
+  function waCard(id, title, intro, msgs, num, extra) {
+    const lang = waLangOf(id), msg = msgs[lang];
+    return `<div class="card form-sec" style="margin-top:14px" data-wa="${id}">
       <h3>${title}</h3>
       <p class="muted small" style="margin:0 0 10px">${intro}</p>
+      <div class="chips" role="radiogroup" aria-label="Language" style="margin-bottom:10px">
+        <label class="chip"><input type="radio" name="wa-lang-${id}" value="en" ${lang === "en" ? "checked" : ""}><span>English</span></label>
+        <label class="chip"><input type="radio" name="wa-lang-${id}" value="bn" ${lang === "bn" ? "checked" : ""}><span>বাংলা</span></label>
+      </div>
       <textarea readonly rows="9" style="width:100%;font-size:13px" onfocus="this.select()">${esc(msg)}</textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <a class="btn btn-primary" href="${esc(waHref(num, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+        <a class="btn btn-primary" data-wa-send href="${esc(waHref(num, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
         <button class="btn btn-accent" type="button" data-act="copy-wa">Copy message</button>${extra ? extra.button : ""}</div>
       ${extra ? extra.note : ""}</div>`;
   }
@@ -1021,19 +1094,32 @@
     ]);
     if (!document.body.contains(slot)) return;
     const num = contact && contact.whatsapp;
-    const msg = visitMessage(b, insp.name, key);
-    const inspCard = waCard(`Send the visit to ${esc(insp.name)} on WhatsApp`,
+    const msgs = { insp: { num, en: visitMessage(b, insp.name, key, "en"), bn: visitMessage(b, insp.name, key, "bn") } };
+    const inspCard = waCard("insp", `Send the visit to ${esc(insp.name)} on WhatsApp`,
       `The time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Inspectors page so it opens straight in it"}.`,
-      msg, num, key ? null : {
+      msgs.insp, num, key ? null : {
         button: `<button class="btn btn-ghost" type="button" data-act="wa-make-link" data-id="${esc(insp.id)}">Add their phone link</button>`,
         note: `<p class="muted small" style="margin:8px 0 0">${esc(insp.name)} has no phone link I can put in the message. Adding one makes a new link, and any old link of theirs stops working.</p>`,
       });
     const ktNum = b.key_contact_phone && waDigits(b.key_contact_phone).length >= 10 ? b.key_contact_phone : "";
-    const ktCard = b.key_contact_name || ktNum ? waCard(`Tell ${esc(b.key_contact_name || "the key holder")} on WhatsApp`,
-      `When, who's coming${num ? " with their number" : ""}, a polite ask to be there with the keys, and the visit code to check on camera before opening the door.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
-      caretakerMessage(b, insp, num), ktNum) : "";
-    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
-    slot._booking = b; slot._insp = insp;
+    let ktCard = "";
+    if (b.key_contact_name || ktNum) {
+      msgs.kt = { num: ktNum, en: caretakerMessage(b, insp, num, "en"), bn: caretakerMessage(b, insp, num, "bn") };
+      ktCard = waCard("kt", `Tell ${esc(b.key_contact_name || "the key holder")} on WhatsApp`,
+        `When, who's coming${num ? " with their number" : ""} and a polite ask to be there with the keys. The visit code stays out: only the owner and the inspector have it.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
+        msgs.kt, ktNum);
+    }
+    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Pick English or বাংলা on each message before you tap Send. Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
+    slot._booking = b; slot._insp = insp; slot._msgs = msgs;
+    slot.onchange = (e) => {
+      const r = e.target;
+      if (!r.name || !r.name.startsWith("wa-lang-")) return;
+      const card = r.closest("[data-wa]"), m = slot._msgs[card.dataset.wa];
+      if (!m) return;
+      card.querySelector("textarea").value = m[r.value];
+      card.querySelector("[data-wa-send]").href = waHref(m.num, m[r.value]);
+      try { localStorage.setItem("mb-wa-lang-" + card.dataset.wa, r.value); } catch (err) {}
+    };
   }
 
   async function renderAdminBooking(ref) {
@@ -1066,7 +1152,7 @@
 
       <div class="safe-grid">
         <div class="card"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Send it to ${b.key_contact_name ? esc(b.key_contact_name) : "whoever opens the door"}: their WhatsApp message below has it. The inspector sees it on their page and says it on camera before the door opens.</div></div>
+          <div class="muted small">Only the owner and the inspector have this. The inspector sees it on their page and says it on camera at the door. Don't send it to the key holder.</div></div>
         <div class="card"><div class="muted small">Proof of ownership</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
           ${pl.ownership_doc_path ? `<a class="small" href="#" data-act="proof-view" data-path="${esc(pl.ownership_doc_path)}">Open the file</a>
