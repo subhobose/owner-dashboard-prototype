@@ -75,8 +75,8 @@ export function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; 
       const who = n.inspector?.name ?? "Your inspector";
       return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
         `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera before the door opens, so you know the video is from your place.` : "",
-        b.live_link ? "You can watch the visit live: the link is on your booking page." : "",
+        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera at the door, so you know the video is from your place. Only you and ${who === "Your inspector" ? "your inspector" : who} have it.` : "",
+        b.live_link ? `Join the short call at the door at the start of the visit. ${who} shows you the door and says your code, then hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
@@ -98,6 +98,7 @@ export function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; 
         visitWhen(b, "Asia/Kolkata"),
         addr,
         keys ? `Keys: ${keys}` : "",
+        b.live_link ? `Call at the door (Google Meet): ${b.live_link}\nJoin at the door, show the owner the door and say the code, then hang up and record.` : "",
         "",
         "Open your mamaBARI page to see the visit code, record the walkthrough and upload it.",
       ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));

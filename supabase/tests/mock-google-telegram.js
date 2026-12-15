@@ -2,6 +2,7 @@
 const http = require("http");
 const log = [];
 const sessions = {}; const files = {}; let n = 0;
+const set = { meetScope: false, meetMode: "ok" };   // /_set?meetScope=1&meetMode=off|noopen|ok
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT, OPTIONS, DELETE", "Access-Control-Allow-Headers": "content-range, content-type" };
 const send = (res, code, obj, h = {}) => { res.writeHead(code, { "Content-Type": "application/json", ...cors, ...h }); res.end(obj === undefined ? "" : JSON.stringify(obj)); };
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -13,11 +14,20 @@ http.createServer((req, res) => {
     if (req.method === "OPTIONS") return send(res, 204);
     if (p === "/_log") return send(res, 200, log);
     if (p === "/_reset") { log.length = 0; return send(res, 200, {}); }
+    if (p === "/_set") { if (u.searchParams.has("meetScope")) set.meetScope = u.searchParams.get("meetScope") === "1"; if (u.searchParams.has("meetMode")) set.meetMode = u.searchParams.get("meetMode"); return send(res, 200, set); }
+    if (p === "/v2/spaces" && req.method === "POST") {
+      const b = body ? JSON.parse(body) : {};
+      log.push({ t: "meet", auth: req.headers.authorization, body: b });
+      if (set.meetMode === "off") return send(res, 403, { error: { code: 403, message: "Google Meet REST API has not been used in project 123 before or it is disabled.", status: "PERMISSION_DENIED" } });
+      if (set.meetMode === "noopen" && b.config?.accessType) return send(res, 400, { error: { code: 400, message: "Invalid access type.", status: "INVALID_ARGUMENT" } });
+      const code = "abc-" + String(++n).padStart(4, "0") + "-xyz";
+      return send(res, 200, { name: "spaces/" + code, meetingUri: "https://meet.google.com/" + code, meetingCode: code, config: b.config || {} });
+    }
     if (p === "/token") {
       const f = new URLSearchParams(body);
       log.push({ t: "token", grant: f.get("grant_type") });
       if (f.get("grant_type") === "authorization_code") return send(res, 200, { access_token: "at1", refresh_token: "rt1", expires_in: 3600,
-        scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send",
+        scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send" + (set.meetScope ? " https://www.googleapis.com/auth/meetings.space.created" : ""),
         id_token: "x." + b64u({ email: "store@example.test" }) + ".y" });
       if (f.get("refresh_token") === "rt1") return send(res, 200, { access_token: "at2", expires_in: 3600 });
       return send(res, 400, { error: "invalid_grant" });

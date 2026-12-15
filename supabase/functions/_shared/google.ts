@@ -12,13 +12,19 @@ const G = {
   api: Deno.env.get("GOOGLE_API_BASE") ?? "https://www.googleapis.com",
   upload: Deno.env.get("GOOGLE_UPLOAD_BASE") ?? "https://www.googleapis.com",
   gmail: Deno.env.get("GOOGLE_GMAIL_BASE") ?? "https://gmail.googleapis.com",
+  meet: Deno.env.get("GOOGLE_MEET_BASE") ?? "https://meet.googleapis.com",
 };
 export const googleConfigured = () => !!(G.clientId && G.clientSecret);
 export const GOOGLE_SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/meetings.space.created",
 ];
+// Meet came later: an account connected before it still works for videos and emails, and the
+// Setup page asks to connect again to turn on Meet links.
+export const MEET_SCOPE = "https://www.googleapis.com/auth/meetings.space.created";
+export const REQUIRED_SCOPES = GOOGLE_SCOPES.filter((s) => s.startsWith("https://") && s !== MEET_SCOPE);
 
 export function googleAuthUrl(redirectUri: string, state: string) {
   const q = new URLSearchParams({
@@ -165,3 +171,28 @@ export async function gmailSend(token: string, o: { from: string; to: string; su
   await gjson(res);
 }
 const wrap = (s: string) => s.replace(/(.{76})/g, "$1\r\n");
+
+// A Google Meet room for one visit. Open access, so the owner and the inspector join straight
+// from the link without knocking: the storage account that owns the room is never in the call.
+// Some accounts can't choose open access; then the room uses Google's default.
+export async function meetCreate(token: string): Promise<string> {
+  const make = (config?: unknown) => fetch(`${G.meet}/v2/spaces`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(config ? { config } : {}),
+  });
+  let res = await make({ accessType: "OPEN" });
+  if (res.status === 400) res = await make();
+  const text = await res.text();
+  let d: any = {};
+  try { d = text ? JSON.parse(text) : {}; } catch { /* below */ }
+  if (!res.ok) {
+    const msg = String(d.error?.message ?? text).slice(0, 300);
+    const err = new Error(`Google Meet said ${res.status}: ${msg}`);
+    (err as any).code = /has not been used|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(text) ? "MEET_API_OFF"
+      : res.status === 403 || res.status === 401 ? "MEET_NO_PERMISSION" : "MEET_ERROR";
+    throw err;
+  }
+  if (typeof d.meetingUri !== "string" || !/^https:\/\/meet\.google\.com\/[\w-]+$/.test(d.meetingUri)) throw new Error("Google Meet sent back no link.");
+  return d.meetingUri;
+}
+

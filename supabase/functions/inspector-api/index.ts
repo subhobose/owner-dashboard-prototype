@@ -84,7 +84,7 @@ serve(async (req) => {
       const from = new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10);
       const to = new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10);
       const rows = await db.get(
-        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,visit_code,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
+        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,visit_code,live_link,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
         "properties(label,kind,address,locality,pincode,floor_no,floors,bedrooms,living_rooms,kitchens,bathrooms,has_terrace,has_garden,occupancy)," +
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);

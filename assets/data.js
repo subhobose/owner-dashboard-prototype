@@ -25,7 +25,7 @@ window.SERVICES = [
       "Doors, locks, windows and grilles checked",
       "One-page summary: what's fine, what needs watching, what needs fixing",
       "A private visit code your inspector says on camera, so you know the video is from your place",
-      "Watch live by video call if you like",
+      "Join a short call at the door if you like",
       "A free redo if a room was missed and you tell us within 7 days",
     ],
     notIncluded: "Repairs, cleaning or paying bills. We'll flag what needs doing and you decide.",

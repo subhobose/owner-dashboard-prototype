@@ -167,10 +167,14 @@ of the dashboard back them up:
 - **Inspectors.** Add them under **Admin → Inspectors** with a photo and the date their police
   verification came through. Assign one on the booking's admin page; the owner sees the name,
   photo and date. Photos are private: an owner only sees the inspector on their own booking.
-- **Time and live call.** The owner's time zone is taken from their browser when they first sign
-  in (they can change it under Account). Set an exact time in Kolkata time on the booking's admin
-  page if you have one, and paste a WhatsApp or Google Meet link: the owner sees the time in IST
-  and in their own time, and a **Join live** button.
+- **Time and the call at the door.** The owner's time zone is taken from their browser when they
+  first sign in (they can change it under Account). Set an exact time in Kolkata time on the
+  booking's admin page if you have one. When you save a visit with an inspector, the storage
+  Google account makes a Google Meet link for it (free), or press **Make a Meet link now**. The
+  owner sees the time in IST and in their own time, and a **Join the call at the door** button.
+  It's a short call: the inspector joins at the door, shows the owner the door and says the visit
+  code, then hangs up and records on their phone page as usual (one phone can't do both). The
+  link is in the inspector's WhatsApp message and on their page, never in the key holder's.
 - **Free redo.** For 7 days after you publish a report, the owner can ask for a redo and say what
   was missed. It shows on the admin list as "redo asked"; book the redo with them yourself.
 
@@ -207,7 +211,7 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
 1. **Make the storage Google account** (a new Gmail address used only for this) and, from your
    own account, invite it to your Google One family group.
 2. In **Google Cloud Console**, in the project that has your sign-in client: **APIs & Services →
-   Library**, turn on **Google Drive API** and **Gmail API**.
+   Library**, turn on **Google Drive API**, **Gmail API** and **Google Meet REST API**.
 3. **APIs & Services → Credentials**, open the OAuth client you made for sign-in, and add this
    under *Authorized redirect URIs*:
    `https://zjbavdmdwqxlfwsfzryu.supabase.co/functions/v1/integrations`
@@ -218,7 +222,9 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
    `GOOGLE_CLIENT_SECRET` (type it in yourself from the Credentials page).
 6. On the site, **Admin → Setup and messages**:
    - press **Connect Google Drive** and sign in as the *storage* account. Google warns that it
-     hasn't verified the app: choose **Advanced → Go to mamaBARI**, tick both boxes, Continue.
+     hasn't verified the app: choose **Advanced → Go to mamaBARI**, tick every box (Drive files,
+     sending email, Google Meet), Continue. An account connected before Meet links were added
+     still works; the Setup page shows **Connect again** to turn Meet links on.
    - press **Send me a test email**.
 7. On **Admin → Inspectors**, add each inspector's WhatsApp number and make their phone link.
 

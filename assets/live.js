@@ -826,8 +826,9 @@
             : `<p class="small" style="margin:8px 0 0">We'll show your inspector's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
-          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin-top:12px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join live</a>`
-            : b.status !== "visited" ? `<p class="muted small" style="margin:10px 0 0">A link to watch live shows here before the visit, if you'd like to join.</p>` : ""}</div>
+          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin-top:12px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join the call at the door</a>
+              <p class="muted small" style="margin:8px 0 0">Join at the start of the visit. Your inspector shows you the door and says your code, then hangs up and records the walkthrough.</p>`
+            : b.status !== "visited" ? `<p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see the inspector arrive.</p>` : ""}</div>
       </div>` : ""}
       <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
@@ -1001,6 +1002,14 @@
   const keyTextBn = (b) => b.key_holder_kind === SPARE_KEY ? "আমাদের কাছে রাখা চাবি" + (b.key_contact_name ? ", আর " + b.key_contact_name : "")
     : (b.key_contact_name || "—") + (BN_KIND[b.key_holder_kind] ? " (" + BN_KIND[b.key_holder_kind] + ")" : b.key_holder_kind ? " (" + b.key_holder_kind + ")" : "");
 
+  // A Google Meet room for the call at the door, made by the storage Google account.
+  async function makeMeet(bookingId) {
+    const { data, error } = await sb.functions.invoke("integrations", { body: { action: "meet_link", booking_id: bookingId } });
+    if (data && data.url) return { url: data.url };
+    let msg = data && data.error;
+    if (!msg && error && error.context && typeof error.context.json === "function") { try { msg = (await error.context.json()).error; } catch (e) { /* below */ } }
+    return { error: msg || "Google Meet didn't answer. Try Make a Meet link again." };
+  }
   function visitMessage(b, name, key, lang) {
     const pl = b.properties || {}, bn = lang === "bn";
     const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
@@ -1017,6 +1026,8 @@
       if (b.notes) lines.push("মালিকের কথা: " + b.notes);
       lines.push("", "কী ভিডিও করবেন: " + FILM_BN,
         "দরজা খোলার আগে ক্যামেরার সামনে ভিজিট কোডটা বলবেন। কোডটা আপনার পেজে আছে।");
+      if (b.live_link) lines.push("", "দরজায় ছোট্ট কল (Google Meet): " + b.live_link,
+        "দরজায় পৌঁছে কলে ঢুকবেন, মালিককে দরজাটা দেখাবেন আর ভিজিট কোডটা বলবেন। তারপর কল কেটে পেজ থেকে রেকর্ডিং শুরু করবেন।");
       lines.push("", key ? "আপনার পেজ, যেখানে ভিজিটের খবর দেখবেন আর ভিডিও রেকর্ড করে আপলোড করবেন (লিঙ্কটা কাউকে দেবেন না): " + inspectPageUrl(key)
         : "ভিজিটের খবর দেখতে আর ভিডিও রেকর্ড করে আপলোড করতে আপনার mamaBARI পেজটা খুলুন।");
       return lines.join("\n");
@@ -1032,6 +1043,8 @@
     if (b.notes) lines.push("Owner's note: " + b.notes);
     lines.push("", "What to film: " + FILM,
       "Before the door is opened, say the visit code on camera. The code is on your page.");
+    if (b.live_link) lines.push("", "Call at the door (Google Meet): " + b.live_link,
+      "When you reach the door, join the call, show the owner the door and say the visit code. Then hang up and start recording on your page.");
     lines.push("", key ? "Your page, to see the visit and record and upload the video (keep it private): " + inspectPageUrl(key)
       : "Open your mamaBARI page to see the visit and record and upload the video.");
     return lines.join("\n");
@@ -1178,10 +1191,11 @@
         </div>
         <div class="row-2">
           <label class="fld">Exact time, Kolkata (optional)<input type="datetime-local" name="visit_at" value="${esc(F.istInputValue(b.visit_at))}"></label>
-          <label class="fld">Live call link (WhatsApp or Google Meet)<input type="url" name="live_link" maxlength="500" value="${esc(b.live_link)}" placeholder="https://meet.google.com/…"></label>
+          <div class="fld">Call at the door (Google Meet)<input type="url" name="live_link" maxlength="500" value="${esc(b.live_link)}" placeholder="Made for you when you save" aria-label="Call at the door (Google Meet)">
+            <button class="btn btn-ghost" type="button" data-act="meet-make" data-id="${esc(b.id)}" style="margin-top:6px">${b.live_link ? "Make a new Meet link" : "Make a Meet link now"}</button></div>
         </div>
         <button class="btn btn-accent" type="submit">Save visit</button>
-        <p class="muted small" style="margin:8px 0 0">The owner sees the inspector, the time in their own time zone and a Join live button.</p>
+        <p class="muted small" style="margin:8px 0 0">When you save with an inspector, a Google Meet link is made for the call at the door if there isn't one. The owner sees the inspector, the time in their own time zone and a Join the call at the door button.</p>
       </form>
       <div id="wa-visit"></div>
 
@@ -1221,14 +1235,19 @@
       e.preventDefault();
       const fd = new FormData(e.target);
       const live = String(fd.get("live_link") || "").trim();
-      if (live && !/^https:\/\/[^\s<>"]+$/.test(live)) { toast("The live call link should start with https://"); return; }
+      if (live && !/^https:\/\/[^\s<>"]+$/.test(live)) { toast("The Meet link should start with https://"); return; }
       const patch = { status: fd.get("status"), inspector_id: fd.get("inspector_id") || null, visit_date: fd.get("visit_date"),
         time_slot: fd.get("time_slot"), visit_at: F.fromIstInput(fd.get("visit_at")), live_link: live || null };
+      let meetNote = "";
+      if (!patch.live_link && patch.inspector_id && ["paid", "scheduled"].includes(patch.status)) {
+        const m = await makeMeet(b.id);
+        if (m.url) patch.live_link = m.url; else meetNote = " No Meet link: " + m.error;
+      }
       const { error: err } = await sb.from("bookings").update(patch).eq("id", b.id);
       if (err) { toast("Couldn't save: " + err.message); return; }
       const changed = patch.inspector_id && ["paid", "scheduled"].includes(patch.status) && (patch.inspector_id !== b.inspector_id
         || patch.visit_date !== b.visit_date || patch.time_slot !== b.time_slot || (patch.visit_at || null) !== (b.visit_at ? new Date(b.visit_at).toISOString() : null));
-      toast(changed ? "Visit saved. Send it to the inspector with the WhatsApp button below." : "Visit saved.");
+      toast((changed ? "Visit saved. Send it to the inspector with the WhatsApp button below." : "Visit saved.") + meetNote);
       await renderAdminBooking(ref);
       if (changed) { const c = document.getElementById("wa-visit"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
     });
@@ -1396,7 +1415,7 @@
     "google-ok": "The storage Google account is connected.",
     "google-cancelled": "Connecting was cancelled at Google. Nothing changed.",
     "google-expired": "That took too long or was already used. Press Connect again.",
-    "google-missing-permission": "Google didn't give both permissions. Press Connect again and tick both boxes: Drive files and sending email.",
+    "google-missing-permission": "Google didn't give the permissions it needs. Press Connect again and tick every box: Drive files, sending email and Google Meet.",
     "google-no-refresh": "Google didn't give a lasting permission. Remove mamaBARI at myaccount.google.com/connections for the storage account, then press Connect again.",
     "google-failed": "Google refused the connection. Check the client secret in Supabase and try again.",
   };
@@ -1414,9 +1433,12 @@
       : g.email
         ? `<p style="margin:0 0 6px">Connected: <b>${esc(g.email)}</b>${g.connected_at ? `, since ${esc(fmtDate(g.connected_at))}` : ""}.</p>
            ${g.ok === true ? `<p class="muted small" style="margin:0">Videos go to its "mamaBARI videos" folder, and owners' emails come from this address.</p>` : `<p class="small" style="color:var(--bad,#b3261e);margin:0">${esc(g.ok)}</p>`}
+           ${g.meet ? `<p class="muted small" style="margin:6px 0 0">Google Meet links for the call at the door come from this account too.</p>`
+             : `<p class="small" style="margin:8px 0 0"><b>Google Meet links are off.</b> To make a Meet link for each visit: turn on the Google Meet REST API in Google Cloud, then press <b>Connect again</b> and tick the Google Meet box.</p>
+                <button class="btn btn-primary" data-act="setup-google" style="margin-top:8px">Connect again</button>`}
            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-accent" data-act="setup-test-email">Send me a test email</button>
            <button class="btn btn-ghost" data-act="setup-google">Connect a different account</button><button class="btn btn-ghost" data-act="setup-google-off">Disconnect</button></div>`
-        : `<p class="muted small" style="margin:0 0 10px">Press Connect and sign in as the storage Google account, not your own. If Google says it hasn't verified the app, choose <b>Advanced</b>, then <b>Go to mamaBARI</b>, and tick both boxes.</p>
+        : `<p class="muted small" style="margin:0 0 10px">Press Connect and sign in as the storage Google account, not your own. If Google says it hasn't verified the app, choose <b>Advanced</b>, then <b>Go to mamaBARI</b>, and tick every box.</p>
            <button class="btn btn-primary" data-act="setup-google">Connect Google Drive</button>
            <p class="muted small" style="margin:10px 0 0">Google needs this address listed under the OAuth client's Authorized redirect URIs: <code style="word-break:break-all">${esc(st.redirect_uri)}</code></p>`;
     const tBody = t.bot
@@ -1629,6 +1651,18 @@
           <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>
         <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this inspector's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
       act.remove();
+      return;
+    }
+    if (a === "meet-make") {
+      const form = act.closest("form"), slot = document.getElementById("wa-visit"), bk = slot && slot._booking, id = act.dataset.id;
+      act.disabled = true; act.textContent = "Making…";
+      const m = await makeMeet(id);
+      act.disabled = false;
+      if (!m.url) { act.textContent = "Make a Meet link now"; toast(m.error); return; }
+      form.querySelector('[name="live_link"]').value = m.url;
+      act.textContent = "Make a new Meet link";
+      toast("Meet link made and saved. It's on the owner's page and in the inspector's message.");
+      if (bk) { bk.live_link = m.url; await waVisitCard(bk, slot._insp); }
       return;
     }
     if (a === "copy-wa") {

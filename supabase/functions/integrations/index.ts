@@ -5,9 +5,10 @@
 //   POST x-notify-secret           { action: "send_queue" } from the database: send what's queued
 //   POST x-telegram-bot-api-secret-token   an update from Telegram (an inspector pressed Start)
 //   POST signed-in admin           { action: "status" | "google_start" | "google_disconnect"
-//                                    | "telegram_setup" | "test_email" | "retry" }
+//                                    | "telegram_setup" | "test_email" | "retry"
+//                                    | "meet_link" { booking_id } }  a Google Meet room for the call at the door
 import { cors, db, json, requestUser, safeEqual, serve } from "../_shared/common.ts";
-import { drive, gmailSend, googleAuthUrl, googleConfigured, googleExchange, GOOGLE_SCOPES } from "../_shared/google.ts";
+import { drive, gmailSend, googleAuthUrl, googleConfigured, googleExchange, MEET_SCOPE, meetCreate, REQUIRED_SCOPES } from "../_shared/google.ts";
 import { compose, SITE, telegram, telegramHookSecret, telegramReady } from "../_shared/notify.ts";
 import { getConfig, googleAccess, googleLinked, inspectorLinkUrl, randomKey, setConfig } from "../_shared/settings.ts";
 
@@ -35,7 +36,7 @@ serve(async (req) => {
     try {
       const t = await googleExchange(code, SELF);
       const granted = t.scopes.split(/\s+/);
-      const missing = GOOGLE_SCOPES.filter((s) => s.startsWith("https://") && !granted.includes(s));
+      const missing = REQUIRED_SCOPES.filter((s) => !granted.includes(s));
       if (missing.length) return back("google-missing-permission");
       const old = await db.one("google_link", "email,refresh_token,folder_id", { id: "1" });
       const refresh = t.refresh ?? (old && old.email === t.email ? old.refresh_token : null);
@@ -103,7 +104,8 @@ serve(async (req) => {
       if (g) { try { await googleAccess(); } catch (e) { googleOk = (e as Error).message; } }
       const bot = await getConfig("telegram_bot");
       return json({
-        google: { client_secret_set: googleConfigured(), email: g?.email ?? null, connected_at: g?.connected_at ?? null, ok: googleOk },
+        google: { client_secret_set: googleConfigured(), email: g?.email ?? null, connected_at: g?.connected_at ?? null, ok: googleOk,
+                  meet: !!g && String(g.scopes ?? "").split(/\s+/).includes(MEET_SCOPE) },
         telegram: { token_set: telegramReady(), bot },
         redirect_uri: SELF,
         recent: await db.get("notifications?select=id,kind,status,channel,sent_to,attempts,last_error,created_at,sent_at,bookings(ref),inspectors(name)&order=created_at.desc&limit=25"),
@@ -135,6 +137,31 @@ serve(async (req) => {
         html: "<p>This is a test from your mamaBARI site. Owners' emails will come from this address.</p>",
       });
       return json({ ok: true, to: prof.email || user.email });
+    }
+    case "meet_link": {
+      const id = String(body.booking_id ?? "");
+      if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "No such booking" }, 404);
+      const b = await db.one("bookings", "id,status", { id });
+      if (!b) return json({ error: "No such booking" }, 404);
+      const g = await googleAccess();
+      if (!g) return json({ error: "Connect the storage Google account on this Setup page first.", code: "GOOGLE_OFF" }, 400);
+      if (!String(g.row.scopes ?? "").split(/\s+/).includes(MEET_SCOPE)) {
+        return json({ error: "Connect the storage Google account again on Admin → Setup and tick the Google Meet box.", code: "MEET_NO_PERMISSION" }, 400);
+      }
+      try {
+        const url = await meetCreate(g.token);
+        await db.update("bookings", { id }, { live_link: url });
+        return json({ url });
+      } catch (e) {
+        const code = (e as any).code;
+        console.error(e);
+        return json({
+          code,
+          error: code === "MEET_API_OFF" ? "Turn on the Google Meet REST API in Google Cloud for the mamaBARI project, then try again."
+            : code === "MEET_NO_PERMISSION" ? "Connect the storage Google account again on Admin → Setup and tick the Google Meet box."
+            : (e as Error).message,
+        }, 502);
+      }
     }
     case "retry": {
       // Puts failed and skipped messages back in the queue, for after something gets set up.

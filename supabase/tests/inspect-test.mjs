@@ -19,7 +19,7 @@ const place = (await admin.from("properties").select("id, owner_id").eq("label",
 const tomorrow = new Date(Date.now() + 29.5 * 3600e3).toISOString().slice(0, 10);
 const bk = (await admin.from("bookings").insert({ ref: "MB-INSPUI", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
   visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id,
-  key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000" }).select().single()).data;
+  key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", live_link: "https://meet.google.com/abc-defg-hij" }).select().single()).data;
 const KEY = crypto.randomBytes(32).toString("base64url");
 await admin.from("inspector_links").upsert({ inspector_id: ins.id, key_hash: crypto.createHash("sha256").update(KEY).digest("hex") });
 
@@ -91,9 +91,11 @@ ok(p.d.documentElement.lang === "en" && p.text().includes("Your visits") && p.te
 p.d.querySelector(`[data-visit="${bk.id}"]`).click();
 ok(p.d.querySelector(".code .val")?.textContent === bk.visit_code, "the visit page shows the code to say at the door: " + bk.visit_code);
 ok(p.d.querySelector('a[href^="tel:+919830000000"]') && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "one tap to call the key holder or open the map");
-ok(p.d.querySelectorAll(".steps li").length === 6, "the picture checklist of what to show");
+ok(p.d.querySelectorAll(".steps li").length === 7 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+ok(p.d.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.textContent.includes("Join the call at the door") && p.text().includes("Then hang up and start recording"),
+  "one tap joins the call at the door, with what to do on it");
 p.d.getElementById("lang").click();
-ok(p.text().includes("রেকর্ডিং শুরু করুন") && p.text().includes("দরজায় ভিজিট কোড বলুন"), "Bengali at one tap");
+ok(p.text().includes("রেকর্ডিং শুরু করুন") && p.text().includes("দরজায় ভিজিট কোড বলুন") && p.text().includes("দরজায় কলে ঢুকুন"), "Bengali at one tap");
 p.d.getElementById("lang").click();
 
 // 2. Record, stop, and it uploads by itself

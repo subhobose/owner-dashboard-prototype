@@ -206,10 +206,13 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
     && wm.includes("http://127.0.0.1:8000/inspect.html#k="), "the message has the time, keys, what to film and their page link: " + wm);
   ok(wl.startsWith("https://wa.me/919830012345?text=") && decodeURIComponent(wl.split("text=")[1]) === wm, "Send on WhatsApp opens their chat with that message ");
   ok(!wm.includes(code), "the visit code itself stays off the inspector's WhatsApp");
+  ok(wm.includes("Call at the door (Google Meet): https://meet.google.com/abc-defg-hij") && wm.includes("show the owner the door and say the visit code. Then hang up"),
+    "the inspector's message has the call at the door and its Meet link");
   const [, kt] = a.d.querySelectorAll('#wa-visit textarea'), kl = a.d.querySelectorAll('#wa-visit a.btn-primary')[1];
   ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("with the keys"),
     "the key holder gets their own message: when, the inspector and their number: " + (kt && kt.value));
   ok(kt && !kt.value.includes(code) && !/visit code/i.test(kt.value), "the visit code stays out of the key holder's message");
+  ok(!kt.value.includes("meet.google.com"), "the Meet link stays out of the key holder's message");
   ok(kl && kl.getAttribute("href").startsWith("https://wa.me/919830000000?text=") && decodeURIComponent(kl.getAttribute("href").split("text=")[1]) === kt.value, "and its Send on WhatsApp opens the key holder's chat");
   ok(!text(a.d).includes("Send it to Bikash") && !text(a.d).includes("their WhatsApp message below has it"), "the admin page no longer says to send the code to the key holder");
   // Bengali: each card has its own English / বাংলা choice, and Send follows it.
@@ -225,11 +228,12 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   const ib = a.d.querySelector('[data-wa="insp"] textarea').value;
   ok(ib.includes("নতুন ভিজিট") && ib.includes("কবে: রবিবার") && ib.includes("কী ভিডিও করবেন") && ib.includes("inspect.html#k=") && !ib.includes(code),
     "the inspector's Bengali message has the time, what to film and their page link, no code: " + ib);
+  ok(ib.includes("দরজায় ছোট্ট কল (Google Meet): https://meet.google.com/abc-defg-hij"), "the Bengali message has the call at the door too");
   ok(a.w.localStorage.getItem("mb-wa-lang-kt") === "bn", "the language choice is remembered for next time");
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
-ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join live", "owner sees the time in IST and New York, and a Join live button: " + text(sch.d).slice(0, 400));
+ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join the call at the door" && text(sch.d).includes("Join at the start of the visit"), "owner sees the time in IST and New York, and a Join the call at the door button: " + text(sch.d).slice(0, 400));
 ok(!text(sch.d).includes("Add proof that the place is yours"), "no proof reminder once it's checked");
 const sf2 = a.d.getElementById("sched-form");
 sf2.querySelector('[name=status]').value = "visited";

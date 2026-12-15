@@ -19,7 +19,7 @@
       open: "খুলুন", back: "← ফিরে যান", code: "ভিজিট কোড", sayCode: "দরজায় ক্যামেরার সামনে এই কোডটা জোরে বলুন",
       keyHolder: "চাবি যাঁর কাছে", call: "ফোন করুন", map: "ম্যাপ খুলুন", floor: "তলা", ground: "একতলা",
       rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
-      show: "যা যা দেখাতে হবে",
+      show: "যা যা দেখাতে হবে", joinCall: "দরজায় কলে ঢুকুন", callHint: "দরজায় পৌঁছে কলে ঢুকুন, মালিককে দরজাটা দেখান আর কোডটা বলুন। তারপর কল কেটে রেকর্ডিং শুরু করুন।", callStep: "দরজায় কলে ঢুকে মালিককে দরজা দেখান, কোড বলুন, তারপর কল কাটুন",
       steps: ["দরজায় ভিজিট কোড বলুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
       tips: "ফোনটা আড়াআড়ি ধরুন, ধীরে হাঁটুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
       start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
@@ -46,7 +46,7 @@
       open: "Open", back: "← Back", code: "Visit code", sayCode: "Say this code out loud at the door, on camera",
       keyHolder: "Who has the key", call: "Call", map: "Open map", floor: "floor", ground: "Ground floor",
       rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
-      show: "What to show",
+      show: "What to show", joinCall: "Join the call at the door", callHint: "At the door, join the call, show the owner the door and say the code. Then hang up and start recording.", callStep: "At the door, join the call: show the owner the door, say the code, hang up",
       steps: ["Say the visit code at the door", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
       tips: "Hold the phone sideways and walk slowly. Record everything in one go, without stopping.",
       start: "Start recording", again: "Record again", stop: "Stop",
@@ -202,7 +202,7 @@
     const where = [p.address, p.locality, p.pincode && "Kolkata " + p.pincode].filter(Boolean).join(", ");
     const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
-    const icons = ["🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
+    const icons = v.live_link ? ["📹", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
     say(`<button class="back" data-act="home">${t("back")}</button>
       <h1>${esc(f.day)} · ${esc(f.time)}</h1>
       <div class="card facts">
@@ -214,11 +214,12 @@
         ${phone ? `<a class="btn" href="tel:${esc(phone)}"><span class="ico">📞</span>${t("call")}</a>` : "<span></span>"}
         <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}"><span class="ico">🗺️</span>${t("map")}</a>
       </div>
+      ${v.live_link ? `<div class="card"><a class="btn" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinCall")}</a><p class="small" style="margin:8px 0 0">${t("callHint")}</p></div>` : ""}
       <div class="code"><div class="lbl">${t("code")}</div><div class="val">${esc(v.visit_code || "—")}</div><div class="say">📣 ${t("sayCode")}</div></div>
       ${v.notes ? `<div class="card"><b>${t("ownerNote")}:</b> ${esc(v.notes)}</div>` : ""}
       ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map(esc).join(", ")}</div>` : ""}
       <h2>${t("show")}</h2>
-      <ol class="steps">${T[lang].steps.map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
+      <ol class="steps">${(v.live_link ? [t("callStep"), ...T[lang].steps] : T[lang].steps).map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
       <p class="tip">📱 ${t("tips")}</p>
       ${sent ? `<p><span class="pill ok">${t("uploadedCard")}</span></p>` : ""}
       <div id="rec-warn"></div>

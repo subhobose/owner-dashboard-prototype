@@ -120,13 +120,19 @@ const G = {
   api: Deno.env.get("GOOGLE_API_BASE") ?? "https://www.googleapis.com",
   upload: Deno.env.get("GOOGLE_UPLOAD_BASE") ?? "https://www.googleapis.com",
   gmail: Deno.env.get("GOOGLE_GMAIL_BASE") ?? "https://gmail.googleapis.com",
+  meet: Deno.env.get("GOOGLE_MEET_BASE") ?? "https://meet.googleapis.com",
 };
 const googleConfigured = () => !!(G.clientId && G.clientSecret);
 const GOOGLE_SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/meetings.space.created",
 ];
+// Meet came later: an account connected before it still works for videos and emails, and the
+// Setup page asks to connect again to turn on Meet links.
+const MEET_SCOPE = "https://www.googleapis.com/auth/meetings.space.created";
+const REQUIRED_SCOPES = GOOGLE_SCOPES.filter((s) => s.startsWith("https://") && s !== MEET_SCOPE);
 
 function googleAuthUrl(redirectUri: string, state: string) {
   const q = new URLSearchParams({
@@ -274,6 +280,31 @@ async function gmailSend(token: string, o: { from: string; to: string; subject: 
 }
 const wrap = (s: string) => s.replace(/(.{76})/g, "$1\r\n");
 
+// A Google Meet room for one visit. Open access, so the owner and the inspector join straight
+// from the link without knocking: the storage account that owns the room is never in the call.
+// Some accounts can't choose open access; then the room uses Google's default.
+async function meetCreate(token: string): Promise<string> {
+  const make = (config?: unknown) => fetch(`${G.meet}/v2/spaces`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(config ? { config } : {}),
+  });
+  let res = await make({ accessType: "OPEN" });
+  if (res.status === 400) res = await make();
+  const text = await res.text();
+  let d: any = {};
+  try { d = text ? JSON.parse(text) : {}; } catch { /* below */ }
+  if (!res.ok) {
+    const msg = String(d.error?.message ?? text).slice(0, 300);
+    const err = new Error(`Google Meet said ${res.status}: ${msg}`);
+    (err as any).code = /has not been used|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(text) ? "MEET_API_OFF"
+      : res.status === 403 || res.status === 401 ? "MEET_NO_PERMISSION" : "MEET_ERROR";
+    throw err;
+  }
+  if (typeof d.meetingUri !== "string" || !/^https:\/\/meet\.google\.com\/[\w-]+$/.test(d.meetingUri)) throw new Error("Google Meet sent back no link.");
+  return d.meetingUri;
+}
+
+
 // Sends the message queue (public.notifications): emails to owners from the storage Google
 // account, and Telegram messages to inspectors from the business's bot. Both are free.
 // Secrets: TELEGRAM_BOT_TOKEN  from Telegram's @BotFather
@@ -351,8 +382,8 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
       const who = n.inspector?.name ?? "Your inspector";
       return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
         `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera before the door opens, so you know the video is from your place.` : "",
-        b.live_link ? "You can watch the visit live: the link is on your booking page." : "",
+        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera at the door, so you know the video is from your place. Only you and ${who === "Your inspector" ? "your inspector" : who} have it.` : "",
+        b.live_link ? `Join the short call at the door at the start of the visit. ${who} shows you the door and says your code, then hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
@@ -374,6 +405,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
         visitWhen(b, "Asia/Kolkata"),
         addr,
         keys ? `Keys: ${keys}` : "",
+        b.live_link ? `Call at the door (Google Meet): ${b.live_link}\nJoin at the door, show the owner the door and say the code, then hang up and record.` : "",
         "",
         "Open your mamaBARI page to see the visit code, record the walkthrough and upload it.",
       ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));
@@ -434,7 +466,8 @@ async function inspectorLinkUrl(inspectorId: string) {
 //   POST x-notify-secret           { action: "send_queue" } from the database: send what's queued
 //   POST x-telegram-bot-api-secret-token   an update from Telegram (an inspector pressed Start)
 //   POST signed-in admin           { action: "status" | "google_start" | "google_disconnect"
-//                                    | "telegram_setup" | "test_email" | "retry" }
+//                                    | "telegram_setup" | "test_email" | "retry"
+//                                    | "meet_link" { booking_id } }  a Google Meet room for the call at the door
 
 const FUNCTIONS = (Deno.env.get("PUBLIC_FUNCTIONS_URL") ?? `${Deno.env.get("SUPABASE_URL")}/functions/v1`).replace(/\/+$/, "");
 const SELF = `${FUNCTIONS}/integrations`;
@@ -460,7 +493,7 @@ serve(async (req) => {
     try {
       const t = await googleExchange(code, SELF);
       const granted = t.scopes.split(/\s+/);
-      const missing = GOOGLE_SCOPES.filter((s) => s.startsWith("https://") && !granted.includes(s));
+      const missing = REQUIRED_SCOPES.filter((s) => !granted.includes(s));
       if (missing.length) return back("google-missing-permission");
       const old = await db.one("google_link", "email,refresh_token,folder_id", { id: "1" });
       const refresh = t.refresh ?? (old && old.email === t.email ? old.refresh_token : null);
@@ -528,7 +561,8 @@ serve(async (req) => {
       if (g) { try { await googleAccess(); } catch (e) { googleOk = (e as Error).message; } }
       const bot = await getConfig("telegram_bot");
       return json({
-        google: { client_secret_set: googleConfigured(), email: g?.email ?? null, connected_at: g?.connected_at ?? null, ok: googleOk },
+        google: { client_secret_set: googleConfigured(), email: g?.email ?? null, connected_at: g?.connected_at ?? null, ok: googleOk,
+                  meet: !!g && String(g.scopes ?? "").split(/\s+/).includes(MEET_SCOPE) },
         telegram: { token_set: telegramReady(), bot },
         redirect_uri: SELF,
         recent: await db.get("notifications?select=id,kind,status,channel,sent_to,attempts,last_error,created_at,sent_at,bookings(ref),inspectors(name)&order=created_at.desc&limit=25"),
@@ -560,6 +594,31 @@ serve(async (req) => {
         html: "<p>This is a test from your mamaBARI site. Owners' emails will come from this address.</p>",
       });
       return json({ ok: true, to: prof.email || user.email });
+    }
+    case "meet_link": {
+      const id = String(body.booking_id ?? "");
+      if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "No such booking" }, 404);
+      const b = await db.one("bookings", "id,status", { id });
+      if (!b) return json({ error: "No such booking" }, 404);
+      const g = await googleAccess();
+      if (!g) return json({ error: "Connect the storage Google account on this Setup page first.", code: "GOOGLE_OFF" }, 400);
+      if (!String(g.row.scopes ?? "").split(/\s+/).includes(MEET_SCOPE)) {
+        return json({ error: "Connect the storage Google account again on Admin → Setup and tick the Google Meet box.", code: "MEET_NO_PERMISSION" }, 400);
+      }
+      try {
+        const url = await meetCreate(g.token);
+        await db.update("bookings", { id }, { live_link: url });
+        return json({ url });
+      } catch (e) {
+        const code = (e as any).code;
+        console.error(e);
+        return json({
+          code,
+          error: code === "MEET_API_OFF" ? "Turn on the Google Meet REST API in Google Cloud for the mamaBARI project, then try again."
+            : code === "MEET_NO_PERMISSION" ? "Connect the storage Google account again on Admin → Setup and tick the Google Meet box."
+            : (e as Error).message,
+        }, 502);
+      }
     }
     case "retry": {
       // Puts failed and skipped messages back in the queue, for after something gets set up.

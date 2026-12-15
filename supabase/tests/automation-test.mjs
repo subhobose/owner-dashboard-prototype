@@ -15,7 +15,7 @@ const ok = (c, m) => console.log((c ? "PASS " : "FAIL ") + m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 20000) => { for (let i = 0; i < ms / 200; i++) { const v = await fn().catch(() => null); if (v) return v; await sleep(200); } return null; };
 const mockLog = async () => (await fetch(`${MOCK}/_log`)).json();
-await fetch(`${MOCK}/_reset`);
+await fetch(`${MOCK}/_reset`); await fetch(`${MOCK}/_set?meetScope=0&meetMode=ok`);
 
 async function signIn(email) {
   const c = createClient(URL, process.env.ANON, { auth: { persistSession: false } });
@@ -101,6 +101,35 @@ const day = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
 const bk = (await admin.from("bookings").insert({ ref: "MB-AUTO1", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
   visit_date: day, time_slot: "12 – 3 pm", amount_paise: 75000, status: "paid", paid_at: new Date().toISOString(),
   key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000" }).select().single()).data;
+
+// ---------- A Google Meet link for the call at the door ----------
+ok((await call(owner, { action: "meet_link", booking_id: bk.id })).status === 403, "an owner can't make a Meet link");
+st = await call(boss, { action: "status" });
+ok(st.data.google.meet === false, "an account connected before Meet shows Meet links as off");
+let mk = await call(boss, { action: "meet_link", booking_id: bk.id });
+ok(mk.status === 400 && mk.data.code === "MEET_NO_PERMISSION" && /Connect the storage Google account again/.test(mk.data.error), "without the Meet permission it says to connect again");
+ok(/meetings\.space\.created/.test(new globalThis.URL((await call(boss, { action: "google_start" })).data.url).searchParams.get("scope")),
+  "Connect asks for the Meet permission (rooms it creates only)");
+await fetch(`${MOCK}/_set?meetScope=1&meetMode=off`);
+const st2 = new globalThis.URL((await call(boss, { action: "google_start" })).data.url).searchParams.get("state");
+const cb2 = await fetch(`${FN}/integrations?code=abc&state=${st2}`, { redirect: "manual" });
+ok(/google-ok$/.test(cb2.headers.get("location")) && (await call(boss, { action: "status" })).data.google.meet === true, "connecting again with the Meet box ticked turns Meet links on");
+mk = await call(boss, { action: "meet_link", booking_id: bk.id });
+ok(mk.status === 502 && mk.data.code === "MEET_API_OFF" && /Turn on the Google Meet REST API/.test(mk.data.error), "if the Meet API is off in Google Cloud it says to turn it on");
+await fetch(`${MOCK}/_set?meetMode=noopen`); await fetch(`${MOCK}/_reset`);
+mk = await call(boss, { action: "meet_link", booking_id: bk.id });
+log = await mockLog();
+ok(mk.status === 200 && /^https:\/\/meet\.google\.com\//.test(mk.data.url) && log.filter((e) => e.t === "meet").length === 2, "if open access is refused it makes a room with Google's default");
+await fetch(`${MOCK}/_set?meetMode=ok`); await fetch(`${MOCK}/_reset`);
+mk = await call(boss, { action: "meet_link", booking_id: bk.id });
+log = await mockLog();
+const meetCall = log.find((e) => e.t === "meet");
+const saved = (await admin.from("bookings").select("live_link").eq("id", bk.id).single()).data.live_link;
+ok(mk.status === 200 && meetCall?.body?.config?.accessType === "OPEN" && meetCall.auth === "Bearer at2" && saved === mk.data.url,
+  "a Meet room with open access is made by the storage account and saved on the booking: " + mk.data.url);
+const MEET = mk.data.url;
+await fetch(`${MOCK}/_reset`);
+
 await admin.from("bookings").update({ inspector_id: ins.id, status: "scheduled" }).eq("id", bk.id);
 const sentAll = await until(async () => {
   const r = (await admin.from("notifications").select("kind,status,channel,sent_to,last_error").eq("booking_id", bk.id)).data;
@@ -119,6 +148,10 @@ const paidMail = log.find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.
 ok(paidMail?.to === "owner.a@example.test" && /₹750/.test(paidMail.text) && /dashboard\.html#booking\/MB-AUTO1/.test(paidMail.text), "booking email has the amount and a link to the booking");
 const setMail = log.find((e) => e.t === "email" && /Your inspector/.test(e.subject));
 ok(/R\. Das will visit/.test(setMail?.text) && new RegExp(bk.visit_code).test(setMail.text), "inspector-set email names the inspector and gives the visit code");
+ok(setMail?.text.includes("Join the short call at the door at the start of the visit") && setMail.text.includes(MEET), "the email gives the call at the door and its Meet link");
+ok(tgMsg?.body.text.includes("Call at the door (Google Meet): " + MEET), "the inspector's Telegram message has the call at the door");
+const meMeet = await insp({ key: KEY, action: "me" });
+ok(meMeet.data.visits.find((v) => v.id === bk.id)?.live_link === MEET, "the inspector page gets the Meet link");
 
 // Moving the visit sends the inspector a "changed" message; the same change twice sends nothing new.
 await fetch(`${MOCK}/_reset`);

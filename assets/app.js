@@ -394,7 +394,7 @@
           <p class="muted small" style="margin:8px 0 0">The real name and photo show here before the visit.</p></div>
         <div class="card"><div class="muted small">Visit window</div>
           ${(() => { const w = F.visitWhen({ visit_date: b.date, time_slot: b.slot }, DEMO_TZ); return `<div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>`; })()}
-          <p class="muted small" style="margin:10px 0 0">A Join live button shows here before the visit, if you'd like to watch.</p></div>
+          <p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see the inspector arrive.</p></div>
       </div>` : ""}
       ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add proof that the place is yours</b><div class="muted small">We set up the visit once we've seen a property tax receipt or a page of the deed with your name.</div></div>` : ""}
       <div style="margin-top:14px">${F.flowHtml({ done: 1, current: true })}</div>
