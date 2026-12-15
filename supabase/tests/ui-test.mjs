@@ -167,13 +167,15 @@ const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";
 nf.querySelector("[name=police_verified_on]").value = "2026-11-02";
+nf.querySelector("[name=whatsapp]").value = "98300 12345";
 nf.requestSubmit();
 ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === before + 1), "admin adds an inspector");
 const lb = [...a.d.querySelectorAll('[data-act="insp-link"]')].find((x) => x.textContent === "Make phone link");
 ok(lb && lb.textContent === "Make phone link" && text(a.d).includes("No link yet"), "each inspector has a Make phone link button");
 lb.click();
 ok(await a.until(() => (a.d.querySelector(".link-out input") || {}).value?.startsWith("http://127.0.0.1:8000/inspect.html#k=")), "admin makes the phone link, shown once");
-ok(!!a.d.querySelector('.link-out a[href^="https://wa.me/?text="]'), "with a Send on WhatsApp button");
+ok(!!a.d.querySelector('.link-out a[href^="https://wa.me/919830012345?text="]'), "with a Send on WhatsApp button straight to their number");
+ok(!text(a.d).includes("Telegram:"), "no Telegram line for an inspector who hasn't linked it");
 ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for admins");
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
@@ -191,12 +193,20 @@ ok(await a.until(() => text(a.d).includes("After the on-site count") && text(a.d
 const sf = a.d.getElementById("sched-form");
 sf.querySelector('[name=status]').value = "visited";
 const isel = sf.querySelector('[name=inspector_id]');
-isel.value = [...isel.options].find((x) => x.textContent.includes("R. Das")).value;
+isel.value = (await admin.from("inspector_contacts").select("inspector_id").eq("whatsapp", "98300 12345").single()).data.inspector_id;
 sf.querySelector('[name=status]').value = "scheduled";
 sf.querySelector('[name=visit_at]').value = "2027-01-10T10:30";
 sf.querySelector('[name=live_link]').value = "https://meet.google.com/abc-defg-hij";
 sf.requestSubmit();
 ok(await a.until(() => text(a.d).includes("Visit scheduled") && a.d.querySelector('#sched-form [name=visit_at]').value === "2027-01-10T10:30"), "admin assigns the inspector, the exact time and a live link");
+ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking page shows the WhatsApp message for the inspector");
+{
+  const wm = a.d.querySelector('#wa-visit textarea').value, wl = a.d.querySelector('#wa-visit a.btn-primary').getAttribute("href");
+  ok(wm.includes("New visit") && wm.includes("IST") && wm.includes("Bikash") && wm.includes("What to film") && wm.includes("visit code on camera")
+    && wm.includes("http://127.0.0.1:8000/inspect.html#k="), "the message has the time, keys, what to film and their page link: " + wm);
+  ok(wl.startsWith("https://wa.me/919830012345?text=") && decodeURIComponent(wl.split("text=")[1]) === wm, "Send on WhatsApp opens their chat with that message ");
+  ok(!wm.includes(code), "the visit code itself stays off WhatsApp");
+}
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
 ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join live", "owner sees the time in IST and New York, and a Join live button: " + text(sch.d).slice(0, 400));
