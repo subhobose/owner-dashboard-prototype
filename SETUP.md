@@ -134,8 +134,18 @@ the going rate per sq ft for the place's pin code: ×1.0 under ₹50 lakh, ×1.2
 ₹1,499, and the owner's price breakdown shows both figures. The database works the price out, so
 the browser can't change it.
 
-**Launch offer.** While it's on, each owner's first inspection costs ₹750, paid through Razorpay like
-any other; their next 4 cost ₹1,499. The inspector still gets their share of ₹1,499 for it. Change the
+**Free first inspection codes.** On the Prices page, add a code (letters and numbers), with an
+optional last day and an optional most uses. An owner types it when booking (or on an unpaid
+booking) and their first inspection is free: no payment, the owner must send the place's papers,
+and the visit can only be set up once you've approved them. A code works only on the owner's first
+inspection, once per owner account and once per place; the database checks all of this again when
+the booking is saved, so the browser can't get round it. Switch a code off at any time; bookings
+already made with it stay free. Codes live only in the database, never in this repo, so keep them
+out of anything public you don't want them in.
+
+**Launch price (off).** The older launch offer is switched off: without a code a first inspection
+costs ₹1,499 like the next four. If you switch it back on, each owner's first inspection costs the
+price you set, paid through Razorpay like any other; their next 4 cost ₹1,499. The inspector still gets their share of ₹1,499 for it. Change the
 price, or untick the offer to end it, on the Prices page: bookings already made keep their price, and
 the landing page and dashboard wording follow the setting by themselves. If you set the price to ₹0,
 the first inspection is free: no payment, the owner must send the place's papers to book it, the

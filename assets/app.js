@@ -28,8 +28,8 @@
       <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${inr(MIN)}, so this place is charged that.</span></span><span>${inr(MIN)}</span></div>` : ""}`;
     return `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
       <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>
-      <div class="offer-badge">Launch offer: first inspection ₹750</div>
-      <p class="muted small" style="margin:0 0 8px">New owners pay ₹750 for their first inspection. This sample owner has had theirs.</p>
+      <div class="offer-badge">Launch code: first inspection free</div>
+      <p class="muted small" style="margin:0 0 8px">New owners with a launch code get their first inspection free. This sample owner has had theirs.</p>
       ${intro ? `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first 5</span></span><span>${inr(price)}</span></div>
         <div class="line total"><span>Total</span><span>${inr(price)}</span></div>
         <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>
@@ -145,7 +145,7 @@
       <div class="body">
         <h3>${esc(s.name)}</h3>
         <p>${esc(s.short)}</p>
-        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : (s.offerNote ? "From ₹750" : inr(s.price))}</span><span style="color:var(--teal)">View →</span></div>
+        <div class="foot"><span>${soon ? '<span class="muted small" style="font-weight:600">Join the waitlist</span>' : inr(s.price)}</span><span style="color:var(--teal)">View →</span></div>
       </div>
     </button>`;
   }
@@ -227,7 +227,7 @@
         <div class="cta">
           ${soon
             ? `<button class="btn btn-primary btn-block" data-act="waitlist" data-id="${s.id}">Join the waitlist (demo)</button>`
-            : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${s.offerNote ? "from ₹750" : inr(s.price)}</a>`}
+            : `<a class="btn btn-primary btn-block" href="#book/${s.id}">Book · ${inr(s.price)}</a>`}
         </div>
       </div>`);
   }

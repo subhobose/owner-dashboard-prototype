@@ -9,7 +9,7 @@ window.SERVICES = [
     emoji: "🎥",
     status: "available",
     price: 1499,
-    offerNote: "Launch offer: your first inspection is ₹750. Then ₹1,499 for each of your next 4.",
+    offerNote: "₹1,499 for each of your first 5 inspections. Have a launch code? Enter it when you book and your first inspection is free.",
     priceNote: "From your 6th inspection, the price depends on your place's rooms, carpet area and pin code, and you see exactly how it's worked out before you pay. No inspection ever costs less than ₹1,499.",
     duration: "Video in 48 hours",
     short: "A local inspector walks through every room on video and sends you a short written summary.",

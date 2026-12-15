@@ -112,7 +112,10 @@ const serve = (fn: (req: Request) => Promise<Response>) =>
 // The price is worked out in the database (quote_place), never taken from the browser.
 // The visit code is made by the database when the booking is saved.
 // Body: { service_id, property_id, visit_date, time_slot, key_holder_kind, key_contact_name,
-//         key_contact_phone, focus[], notes, summary_language }  or  { retry_ref } to pay an unpaid booking.
+//         key_contact_phone, focus[], notes, summary_language, offer_code? }
+//       or  { retry_ref, offer_code? } to pay an unpaid booking.
+// Free first inspection codes: with a working offer_code (see offer_codes in the database), the
+// owner's first inspection is free. The code is checked here and again by a database trigger.
 // Launch offer: an owner's first inspection has its own price (pricing_settings.first_price_paise).
 // If that price is set to ₹0, the booking needs no payment, but the place's proof of ownership must be
 // uploaded first, the visit is set up only once an admin has checked it, and each owner account gets
@@ -188,6 +191,22 @@ serve(async (req) => {
   const isDuplicate = (e: unknown) => /23505|bookings_one_free_per_owner/.test(String((e as Error)?.message ?? e));
   const freeDone = (booking: { ref: string; visit_no?: number }) =>
     json({ free: true, ref: booking.ref, amount: 0, visit_no: booking.visit_no ?? 1 });
+  const codeError = (e: unknown) => {
+    const m = String((e as Error)?.message ?? e);
+    const known = ["That code", "This code", "already had your free", "already had a free"].find((t) => m.includes(t));
+    if (known) { const hit = m.match(/"message":"([^"]+)"/); return hit ? hit[1] : "That code can't be used now."; }
+    if (/bookings_one_free_per_place/.test(m)) return "This place has already had a free inspection.";
+    return null;
+  };
+  // A code the owner typed, checked against their account and place. Returns the code or an error.
+  const offerCode = str(b.offer_code, 40).toUpperCase().replace(/\s+/g, "");
+  const checkCode = async (propertyId: string, exclude?: string) => {
+    const r = await db.rpc("offer_code_check", { p_code: offerCode, p_owner: user.id, p_property: propertyId, p_exclude: exclude ?? null });
+    return r?.ok ? { code: r.code as string } : { error: (r?.error as string) ?? "That code doesn't work." };
+  };
+  // The price record for a code booking: the usual first-visit quote, marked free with the code.
+  const codeQuote = (quote: Record<string, unknown>, code: string) =>
+    ({ ...quote, free: true, by_code: code, list_price_paise: quote.amount_paise, amount_paise: 0, visit_no: 1 });
 
   // Paying for a booking that was started but not paid. The price is checked again, since the
   // owner may have paid for other inspections since (which changes which visit this is).
@@ -198,6 +217,22 @@ serve(async (req) => {
     const bkPlace = await db.one("properties", "ownership_status", { id: bk.property_id });
     if (bkPlace?.ownership_status === "declined") return json({ error: DECLINED }, 400);
     const quote = await db.rpc("quote_place", { p_property: bk.property_id, p_exclude: bk.id });
+    if (offerCode) {
+      const c = await checkCode(bk.property_id, bk.id);
+      if (c.error) return json({ error: c.error }, 400);
+      if (!(await proofReady(bk.property_id))) return json({ error: NEED_PROOF }, 400);
+      try {
+        await db.update("bookings", { id: bk.id, status: "awaiting_payment" }, {
+          amount_paise: 0, visit_no: 1, inspector_paise: quote.inspector_paise, price_detail: codeQuote(quote, c.code!),
+          free_offer: true, offer_code: c.code, status: "paid", razorpay_order_id: null,
+        });
+      } catch (e) {
+        const m = codeError(e) ?? (isDuplicate(e) ? USED_FREE : null);
+        if (m) return json({ error: m }, 409);
+        throw e;
+      }
+      return freeDone({ ref: bk.ref, visit_no: 1 });
+    }
     if (quote.free) {
       // It has become this owner's first inspection, so it's free.
       if (!(await proofReady(bk.property_id))) return json({ error: NEED_PROOF }, 400);
@@ -206,7 +241,7 @@ serve(async (req) => {
           amount_paise: 0, visit_no: quote.visit_no, inspector_paise: quote.inspector_paise, price_detail: quote,
           free_offer: true, status: "paid", razorpay_order_id: null,
         });
-      } catch (e) { if (isDuplicate(e)) return json({ error: USED_FREE }, 409); throw e; }
+      } catch (e) { if (isDuplicate(e)) return json({ error: codeError(e) ?? USED_FREE }, 409); throw e; }
       return freeDone({ ref: bk.ref, visit_no: quote.visit_no });
     }
     if (!paymentsReady) return noPayments();
@@ -252,7 +287,14 @@ serve(async (req) => {
   const focus = Array.isArray(b.focus) ? (b.focus as unknown[]).filter((f): f is string => typeof f === "string" && FOCUS.includes(f)) : [];
   const lang = LANGS.includes(str(b.summary_language, 20)) ? str(b.summary_language, 20) : "English";
 
-  const quote = await db.rpc("quote_place", { p_property: place.id });
+  let quote = await db.rpc("quote_place", { p_property: place.id });
+  let code: string | null = null;
+  if (offerCode) {
+    const c = await checkCode(place.id);
+    if (c.error) return json({ error: c.error }, 400);
+    code = c.code!;
+    quote = codeQuote(quote, code);
+  }
   const free = quote.free === true;
   if (free && !(await proofReady(place.id))) return json({ error: NEED_PROOF }, 400);
   if (!free && !paymentsReady) return noPayments();
@@ -273,9 +315,12 @@ serve(async (req) => {
       amount_paise: quote.amount_paise, visit_no: quote.visit_no,
       inspector_paise: quote.inspector_paise, price_detail: quote,
       ...(free ? { free_offer: true, status: "paid" } : {}),
+      ...(code ? { offer_code: code } : {}),
     });
   } catch (e) {
-    if (free && isDuplicate(e)) return json({ error: USED_FREE }, 409);
+    const m = code ? codeError(e) : null;
+    if (m) return json({ error: m }, 409);
+    if (free && isDuplicate(e)) return json({ error: codeError(e) ?? USED_FREE }, 409);
     console.error(e); return json({ error: "Couldn't save the booking." }, 500);
   }
   if (free) return freeDone(booking);

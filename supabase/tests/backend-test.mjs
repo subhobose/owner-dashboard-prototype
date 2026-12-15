@@ -40,6 +40,11 @@ const a = await userClient("owner.a@example.test");
 const b = await userClient("owner.b@example.test");
 const boss = await userClient("admin@example.test");
 await admin.from("profiles").update({ is_admin: true }).eq("email", "admin@example.test");
+// The ₹750 launch price starts switched off (free first inspections go by code). The older checks below
+// switch it on to test it; the code checks at the end switch it off again.
+const st0 = (await admin.from("pricing_settings").select("first_offer").eq("id", 1).single()).data;
+ok(st0?.first_offer === false, "the ₹750 launch price is switched off to start");
+await admin.from("pricing_settings").update({ first_offer: true }).eq("id", 1);
 
 // Profiles
 const pa = await a.from("profiles").select("*");
@@ -450,3 +455,88 @@ ok(adjO.data?.adjustment_paise === 0, "a ₹750 launch-offer visit keeps its pri
 const ownerFree = await c.from("bookings").update({ free_offer: false }).eq("id", fb.id).select();
 ok(!ownerFree.data?.length, "owner can't change the free flag");
 await boss.from("pricing_settings").update({ first_offer: true, first_price_paise: 75000 }).eq("id", 1);
+
+// ---------- Codes for a free first inspection ----------
+await boss.from("pricing_settings").update({ first_offer: false }).eq("id", 1);
+const istDay = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+const ownCodes = await a.from("offer_codes").select("*");
+ok(!ownCodes.error && ownCodes.data.length === 0, "owners can't see the codes");
+ok(!!(await a.from("offer_codes").insert({ code: "MINE1" })).error, "owners can't add a code");
+const addCodes = [await boss.from("offer_codes").insert({ code: "FREEFIRST", ends_on: istDay(1), max_uses: 2, note: "test" }),
+  await boss.from("offer_codes").insert({ code: "OLDCODE", ends_on: istDay(-1) }),
+  await boss.from("offer_codes").insert({ code: "OFFCODE", active: false })].find((r) => r.error) ?? {};
+ok(!addCodes.error, "admin adds codes " + (addCodes.error?.message ?? ""));
+ok(!!(await boss.from("offer_codes").insert({ code: "bad code!" })).error, "a code has to be letters, numbers or dashes");
+
+async function ownerWithPlace(email, papers, assessee) {
+  const cl = await userClient(email);
+  const id = (await cl.auth.getUser()).data.user.id;
+  const pl = (await cl.from("properties").insert({ label: email, bedrooms: 2, bathrooms: 1, carpet_sqft: 800, pincode: "700028" }).select().single()).data;
+  // Each place gets its own KMC number unless one is given (the same number means the same place).
+  const kmc = assessee ?? String(100000000000 + Math.floor(Math.random() * 8e11));
+  if (papers) await sendPapers(cl, id, pl.id, { p_assessee: kmc });
+  return { cl, id, pl, kmc, body: { ...body, property_id: pl.id } };
+}
+const D = await ownerWithPlace("owner.d@example.test", false);
+const qD = await D.cl.rpc("quote_inspection", { p_property: D.pl.id });
+ok(qD.data?.free === false && qD.data.amount_paise === 149900 && qD.data.visit_no === 1, "without a code the first inspection is ₹1,499");
+const chk = await D.cl.rpc("check_offer_code", { p_code: " freefirst ", p_property: D.pl.id });
+ok(chk.data?.ok === true && chk.data.code === "FREEFIRST", "a working code checks out, whatever the case and spaces " + JSON.stringify(chk.data ?? chk.error?.message));
+ok((await D.cl.rpc("check_offer_code", { p_code: "NOPE", p_property: D.pl.id })).data?.ok === false, "a made-up code doesn't");
+ok(/ended/.test((await D.cl.rpc("check_offer_code", { p_code: "OLDCODE", p_property: D.pl.id })).data?.error), "a code past its last day has ended");
+ok((await D.cl.rpc("check_offer_code", { p_code: "OFFCODE", p_property: D.pl.id })).data?.ok === false, "a switched-off code doesn't work");
+ok(!!(await D.cl.rpc("check_offer_code", { p_code: "FREEFIRST", p_property: cPlace.data.id })).error, "can't check a code against someone else's place");
+ok(!!(await D.cl.rpc("offer_code_check", { p_code: "FREEFIRST", p_owner: D.id, p_property: D.pl.id })).error, "owners can't call the inner check");
+const dNoPapers = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } });
+ok(dNoPapers.error?.context?.status === 400, "a code booking needs the place's papers first");
+await sendPapers(D.cl, D.id, D.pl.id, { p_assessee: D.kmc });
+const dFree = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "freefirst" } });
+ok(dFree.data?.free === true && dFree.data.amount === 0 && !dFree.data.order_id, "with papers sent, the code books the first inspection free " + JSON.stringify(dFree.data ?? dFree.error?.message));
+const dRow = (await admin.from("bookings").select("*").eq("ref", dFree.data?.ref).single()).data;
+ok(dRow?.status === "paid" && dRow.free_offer && dRow.amount_paise === 0 && dRow.offer_code === "FREEFIRST" && dRow.visit_no === 1
+   && dRow.inspector_paise === 45000 && dRow.price_detail.by_code === "FREEFIRST" && dRow.price_detail.list_price_paise === 149900,
+   "the booking is free, carries the code, and the inspector still gets their share");
+const dAgain = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } });
+let dAgainMsg = ""; try { dAgainMsg = (await dAgain.error.context.json()).error; } catch (e) {}
+ok(dAgain.error?.context?.status === 400 && /first inspection only/.test(dAgainMsg), "the same owner can't use a code again: " + dAgainMsg);
+ok(!(await D.cl.from("bookings").update({ offer_code: null }).eq("id", dRow.id).select()).data?.length, "owner can't change the code on a booking");
+
+// Paying an unpaid booking with a code
+const E = await ownerWithPlace("owner.e@example.test", false);
+const eCo = await E.cl.functions.invoke("create-order", { body: E.body });
+ok(eCo.data?.amount === 149900 && eCo.data.order_id, "without a code it's a ₹1,499 payment");
+const eNo = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
+ok(eNo.error?.context?.status === 400, "a code on an unpaid booking also needs the papers");
+await sendPapers(E.cl, E.id, E.pl.id, { p_assessee: E.kmc });
+const eOld = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "OLDCODE" } });
+ok(eOld.error?.context?.status === 400, "an ended code is refused on an unpaid booking");
+const eFree = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
+ok(eFree.data?.free === true && eFree.data.ref === eCo.data.ref, "the unpaid booking becomes free with the code " + JSON.stringify(eFree.data ?? eFree.error?.message));
+const eRow = (await admin.from("bookings").select("*").eq("ref", eCo.data.ref).single()).data;
+ok(eRow.status === "paid" && eRow.offer_code === "FREEFIRST" && eRow.amount_paise === 0 && !eRow.razorpay_order_id, "it's marked free with no Razorpay order");
+
+// Uses run out, and a cancelled booking gives its use back
+const F2 = await ownerWithPlace("owner.f@example.test", true, "2202 3456 7890");
+const fUsed = await F2.cl.functions.invoke("create-order", { body: { ...F2.body, offer_code: "FREEFIRST" } });
+let fMsg = ""; try { fMsg = (await fUsed.error.context.json()).error; } catch (e) {}
+ok(/used up/.test(fMsg), "after 2 uses the code is used up: " + fMsg);
+await admin.from("bookings").update({ status: "cancelled" }).eq("id", dRow.id);
+const fOk = await F2.cl.functions.invoke("create-order", { body: { ...F2.body, offer_code: "FREEFIRST" } });
+ok(fOk.data?.free === true, "a cancelled booking gives its use back " + JSON.stringify(fOk.data ?? fOk.error?.message));
+
+// The same place added by another account (same KMC assessee number) can't get a second free one
+const G = await ownerWithPlace("owner.g@example.test", true, "220234567890");
+await boss.from("offer_codes").insert({ code: "SECOND-CODE" });
+const gChk = await G.cl.rpc("check_offer_code", { p_code: "SECOND-CODE", p_property: G.pl.id });
+ok(gChk.data?.ok === false && /already had a free/.test(gChk.data.error), "a place with the same KMC number has already had its free inspection");
+
+// The database checks the code again, whatever writes the booking
+const gBk = await admin.from("bookings").insert({ ref: "MB-OLDCODE", owner_id: G.id, property_id: G.pl.id, service_id: "inspection", visit_date: "2027-02-01", time_slot: "12 – 3 pm", amount_paise: 0, free_offer: true, status: "paid", offer_code: "OLDCODE" });
+ok(!!gBk.error && /ended/.test(gBk.error.message), "the database refuses an ended code even from the server (" + (gBk.error?.message ?? "no error") + ")");
+const H = await ownerWithPlace("owner.h@example.test", true, "330345678901");
+const hPaid = await admin.from("bookings").insert({ ref: "MB-CODEPAY", owner_id: H.id, property_id: H.pl.id, service_id: "inspection", visit_date: "2027-02-01", time_slot: "12 – 3 pm", amount_paise: 149900, status: "awaiting_payment", offer_code: "SECOND-CODE" });
+ok(!!hPaid.error, "a booking with a code has to be free");
+// Switching a code off stops it; bookings made with it stay free
+await boss.from("offer_codes").update({ active: false }).eq("code", "SECOND-CODE");
+ok((await H.cl.rpc("check_offer_code", { p_code: "SECOND-CODE", p_property: H.pl.id })).data?.ok === false, "a code switched off stops working");
+ok((await admin.from("bookings").select("amount_paise").eq("id", eRow.id).single()).data.amount_paise === 0, "bookings already made with a code stay free");

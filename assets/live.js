@@ -332,7 +332,7 @@
           <div><b>Who's there</b>${esc(OCCUPANCY[pl.occupancy] || "")}</div>
           ${pl.key_holder ? `<div><b>Key with</b>${esc(pl.key_holder)}</div>` : ""}
           <div><b>Last checked</b>${booking && report ? esc(fmtDate(booking.visit_date)) : "Not yet"}</div>
-          ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
+          ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : q.visit_no === 1 && !q.offer ? rs(q.amount_paise) + " (free with a launch code)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
           <div><b>Papers</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
         <a class="small" href="#place/${pl.id}">Edit details</a>${papersOpen(pl) ? ` · <a class="small" href="#place/${pl.id}/papers">${pl.ownership_status === "rejected" ? "Send what's needed" : "Add papers"}</a>` : ""}
@@ -548,14 +548,14 @@
   // Headline price for a service: the launch-offer price for an inspection while it runs.
   function headPrice(s) {
     if (s.id !== "inspection") return inr(s.price);
-    const on = offerNow ? offerNow.on : true, p = offerNow ? offerNow.price : 75000;
+    const on = offerNow ? offerNow.on : false, p = offerNow ? offerNow.price : 149900;
     return on ? (p ? `From ${rs(p)}` : "First one free") : inr(s.price);
   }
 
   // The launch offer in one line, from the current settings (or the sample wording before they load).
   function offerNote() {
     if (!offerNow) return svc("inspection") && svc("inspection").offerNote;
-    if (!offerNow.on) return "₹1,499 for each of your first 5 inspections.";
+    if (!offerNow.on) return "₹1,499 for each of your first 5 inspections. Have a launch code? Enter it when you book and your first inspection is free.";
     return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your papers for the place"}. Then ₹1,499 for each of your next 4.`;
   }
 
@@ -576,6 +576,19 @@
       <div class="line"><span>Comes to</span><span class="muted">${rs(q.formula_paise)}</span></div>
       <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${rs(q.min_price_paise)}, so this place is charged that.</span></span><span>${rs(q.min_price_paise)}</span></div>`;
   }
+  // A code that makes the first inspection free: only offered on a first inspection.
+  function codeBox(q) {
+    if (q.by_code) return `<p class="small" style="margin:10px 0 0">Code <b>${esc(q.by_code)}</b> applied. <a href="#" id="code-remove">Remove</a></p>`;
+    if (q.visit_no !== 1 || q.free) return "";
+    return `<details class="small" id="code-box" style="margin-top:10px"><summary>Have a code?</summary>
+      <div style="margin-top:8px;gap:8px;display:flex">
+        <input id="code-in" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" style="flex:1;text-transform:uppercase">
+        <button type="button" class="btn" id="code-apply">Apply</button></div>
+      <p class="muted small" id="code-msg" style="margin:6px 0 0"></p></details>`;
+  }
+  // The quote as it is with a working code: the same visit, free.
+  const withCode = (q, code) => ({ ...q, free: true, by_code: code, list_price_paise: q.amount_paise, amount_paise: 0 });
+
   function priceBox(s, q) {
     const n = q.visit_no;
     const head = `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
@@ -584,15 +597,15 @@
     if (q.free) {
       const left = q.intro_left_after;
       body = `
-        <div class="offer-badge">Launch offer: first inspection free</div>
-        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection is on us</span></span><span><s class="muted">${rs(q.intro_price_paise)}</s> ₹0</span></div>
+        <div class="offer-badge">${q.by_code ? "Code " + esc(q.by_code) + ": first inspection free" : "Launch offer: first inspection free"}</div>
+        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection is on us</span></span><span><s class="muted">${rs(q.list_price_paise || q.intro_price_paise)}</s> ₹0</span></div>
         <div class="line total"><span>Total</span><span>Free</span></div>
         <p class="small" style="margin:10px 0 0">We set up a free inspection once we've checked your papers for the place. One free inspection per account.</p>
         <p class="small" style="margin:8px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
           From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
         <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
           <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
-      return `${head}${body}
+      return `${head}${body}${codeBox(q)}
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Book free inspection</button>
       <p class="muted small" style="margin:10px 0 0">No payment needed. Our inspector checks your rooms and area on the visit, and those set the later price.</p>`;
     } else if (q.offer) {
@@ -620,7 +633,7 @@
         <p class="muted small" style="margin:10px 0 0">${q.intro_visits === 1 ? "Your introductory inspection" : `Your ${q.intro_visits} introductory inspections`} at ${rs(q.intro_price_paise)} ${q.intro_visits === 1 ? "is" : "are"} used up.</p>`;
     }
     return `${head}${body}
-      <div class="line"><span>Taxes</span><span class="muted">included</span></div>
+      <div class="line"><span>Taxes</span><span class="muted">included</span></div>${codeBox(q)}
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>
       <p class="muted small" style="margin:10px 0 0">${q.offer ? "Our inspector checks your rooms and area on the visit, and those set the later price."
         : q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our inspector checks your rooms and area on the visit, and those set the later price."
@@ -678,7 +691,33 @@
       </form>`;
     const form = document.getElementById("book-form");
     const box = document.getElementById("price-box");
-    let current = null;
+    let current = null, base = null;
+    // Shows the price box for the quote, with the code box wired up.
+    const showBox = () => {
+      box.innerHTML = priceBox(s, current);
+      const later = document.getElementById("papers-later");
+      if (later) later.textContent = current.free ? "Needed now for the free first inspection." : "You can pay now and add them before the visit.";
+      const inp = document.getElementById("code-in"), apply = document.getElementById("code-apply"), rm = document.getElementById("code-remove");
+      if (rm) rm.addEventListener("click", (e) => { e.preventDefault(); current = base; showBox(); });
+      if (!inp) return;
+      const msg = document.getElementById("code-msg");
+      const go = async () => {
+        const code = inp.value.toUpperCase().replace(/\s+/g, "");
+        if (!code) { inp.focus(); return; }
+        apply.disabled = true; msg.textContent = "Checking…";
+        const placeId = form.querySelector("[name=property_id]").value;
+        const { data, error } = await sb.rpc("check_offer_code", { p_code: code, p_property: placeId });
+        apply.disabled = false;
+        if (error) { msg.textContent = "Couldn't check the code: " + error.message; return; }
+        if (!data || !data.ok) { msg.textContent = (data && data.error) || "That code doesn't work."; return; }
+        if (!base || placeId !== base.property_id) return;
+        current = withCode(base, data.code);
+        showBox();
+        toast("Code applied: your first inspection is free.");
+      };
+      apply.addEventListener("click", go);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    };
     const showPrice = async () => {
       const sel = form.querySelector("[name=property_id]"), id = sel.value, pl = cache.places.find((p) => p.id === id);
       document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
@@ -687,14 +726,13 @@
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${st === "rejected" ? "Send what's needed" : "Add your papers"}</a>.</p>
             <p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number, the deed number, and photos or PDFs of the deed, the tax bill and your ID.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>` : "</p>"}`;
-      current = null;
+      current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
-      try { current = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
+      let q;
+      try { q = await quote(id); } catch (e) { box.innerHTML = `<p class="muted small" style="margin:0">Couldn't work out the price: ${esc(e.message)}</p>`; return; }
       if (sel.value !== id) return;
-      box.innerHTML = priceBox(s, current);
-      // The free first inspection needs the papers sent first.
-      const later = document.getElementById("papers-later");
-      if (later) later.textContent = current.free ? "Needed now for the free first inspection." : "You can pay now and add them before the visit.";
+      current = base = q;
+      showBox();   // a free first inspection says the papers are needed now
     };
     form.querySelector("[name=property_id]").addEventListener("change", showPrice);
     showPrice();
@@ -710,6 +748,7 @@
     syncWhen();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (e.submitter && e.submitter.id === "code-apply") return;
       const fd = new FormData(form);
       const body = {
         service_id: s.id, property_id: fd.get("property_id"), visit_date: fd.get("visit_date"), time_slot: fd.get("time_slot"),
@@ -717,6 +756,7 @@
         key_contact_phone: String(fd.get("key_contact_phone") || "").trim(), focus: fd.getAll("focus"),
         notes: String(fd.get("notes") || "").trim(), summary_language: fd.get("summary_language"),
       };
+      if (current && current.by_code) body.offer_code = current.by_code;
       const spare = body.key_holder_kind === SPARE_KEY;
       if ((!spare || body.key_contact_name || body.key_contact_phone) && (!body.key_contact_name || !body.key_contact_phone)) {
         toast(spare ? "Add both the name and phone of the person nearby, or leave both empty." : "Please add the key holder's name and phone.");
@@ -893,7 +933,7 @@
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
     const steps = [
-      b.free_offer ? ["Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
+      b.free_offer ? [b.offer_code ? "Booked free with code " + b.offer_code : "Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
         : ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
       ["Papers for your place checked", proofSt === "verified", proofSt === "verified" ? "" : "We send an inspector once they're checked"],
       ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
@@ -926,7 +966,12 @@
       <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
         <div><b>Not paid yet.</b><div class="muted small">We'll set up the visit once it's paid.</div></div>
-        <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button></div>` : ""}
+        <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button>
+        ${b.visit_no === 1 ? `<details class="small" style="flex-basis:100%"><summary>Have a code?</summary>
+          <div style="margin-top:8px;gap:8px;display:flex;max-width:360px">
+            <input id="retry-code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" style="flex:1;text-transform:uppercase">
+            <button class="btn" data-act="pay-code" data-ref="${esc(b.ref)}">Use code</button></div>
+          <p class="muted small" style="margin:6px 0 0">A launch code makes your first inspection free. We need your papers for the place first.</p></details>` : ""}</div>` : ""}
       ${rep ? `<div class="card report-card">
           <div id="vid-slot"></div>
           <h2 style="font-size:1.5rem;margin:16px 0 6px">${esc(rep.headline || "Inspection summary")}</h2>
@@ -944,7 +989,7 @@
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
         <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
-        <div><b>Price</b>${b.free_offer ? "Free" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.free_offer || (b.price_detail && b.price_detail.offer) ? ", launch offer" : b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
+        <div><b>Price</b>${b.free_offer ? "Free" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.offer_code ? ", free with code " + esc(b.offer_code) : b.free_offer || (b.price_detail && b.price_detail.offer) ? ", launch offer" : b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}</div>
         <div><b>Their phone</b>${esc(b.key_contact_phone || "—")}</div>
         <div><b>Papers</b>${esc(PROOF[proofSt][0])}</div>
@@ -1010,7 +1055,7 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("bookings")
-      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
+      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, offer_code, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
@@ -1033,7 +1078,7 @@
 
   function adminFlags(b) {
     const f = [], st = b.properties && b.properties.ownership_status;
-    if (b.free_offer && b.status !== "cancelled") f.push("free first inspection");
+    if (b.free_offer && b.status !== "cancelled") f.push(b.offer_code ? "free with code " + b.offer_code : "free first inspection");
     if (st === "uploaded") f.push("papers to check");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "rejected") f.push("waiting on the owner's papers");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "declined") f.push("place declined");
@@ -1420,7 +1465,7 @@
     const opt = (a, z, cur) => Array.from({ length: z - a + 1 }, (_, i) => `<option ${a + i === Number(cur) ? "selected" : ""}>${a + i}</option>`).join("");
     return `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Price</h3>
       <div class="kv" style="margin-top:0">
-        <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? ", launch offer. Check the place's papers before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
+        <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? (b.offer_code ? ", free with code " + esc(b.offer_code) : ", launch offer") + ". Check the place's papers before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
         <div><b>Inspector's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
         ${q.rooms != null ? `<div><b>Worked out from</b>${esc(q.rooms)} rooms, ${esc(Number(q.sqft).toLocaleString("en-IN"))} sq ft, ${inr(q.rate_per_sqft)}/sq ft (${q.rate_source === "pincode" ? esc(q.rate_locality || q.pincode) : "citywide"}), ×${Number(q.multiplier).toFixed(1)}</div>` : ""}
         ${b.adjusted_amount_paise != null ? `<div><b>After the on-site count</b>${rs(b.adjusted_amount_paise)}<br><span class="small">${b.adjustment_paise > 0 ? "Owner owes " + rs(b.adjustment_paise) : b.adjustment_paise < 0 ? "Refund " + rs(-b.adjustment_paise) : "No difference"}</span></div>` : ""}
@@ -1759,21 +1804,45 @@
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
-    const [{ data: st, error: e1 }, { data: rates, error: e2 }] = await Promise.all([
+    const [{ data: st, error: e1 }, { data: rates, error: e2 }, { data: codes, error: e3 }, { data: used }] = await Promise.all([
       sb.from("pricing_settings").select("*").eq("id", 1).single(),
       sb.from("area_rates").select("*").order("pincode"),
+      sb.from("offer_codes").select("*").order("created_at", { ascending: false }),
+      sb.from("bookings").select("offer_code").not("offer_code", "is", null).neq("status", "cancelled"),
     ]);
-    if (e1 || e2) { view.innerHTML = `<div class="card">${esc((e1 || e2).message)}</div>`; return; }
+    if (e1 || e2 || e3) { view.innerHTML = `<div class="card">${esc((e1 || e2 || e3).message)}</div>`; return; }
+    const uses = {};
+    (used || []).forEach((x) => { uses[x.offer_code] = (uses[x.offer_code] || 0) + 1; });
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // Kolkata date
+    const codeState = (c) => !c.active ? ["Off", "grey"] : c.ends_on && c.ends_on < today ? ["Ended", "grey"]
+      : c.max_uses && (uses[c.code] || 0) >= c.max_uses ? ["Used up", "grey"] : ["Working", "green"];
     const r = (p) => p / 100;
     const f = (name, label, val, step) => `<label class="fld">${label}<input type="number" name="${name}" step="${step || 1}" min="0" value="${esc(val)}"></label>`;
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Prices and area rates</h1><p class="muted" style="margin:0">Changes apply to new bookings. Booked ones keep their price.</p></div></div>
-      <form class="card form-sec" id="settings-form" style="max-width:720px" novalidate>
-        <h3>Launch offer</h3>
-        <label class="chip"><input type="checkbox" name="first_offer" ${st.first_offer !== false ? "checked" : ""}><span>Each owner's first inspection at a launch price</span></label>
+      <div class="card form-sec" style="max-width:720px">
+        <h3>Codes for a free first inspection</h3>
+        <p class="muted small" style="margin-top:0">An owner types a code when booking and their first inspection is free. Each owner account and each place gets one free inspection, and you still approve the place's papers before anyone goes. A cancelled booking gives its use back.</p>
+        <div id="codes">${(codes || []).length ? codes.map((c) => { const [t, tone] = codeState(c); return `<div class="insp-row" data-code="${esc(c.code)}"><div class="grow"><h4>${esc(c.code)}</h4>
+          <div class="muted small">Used ${uses[c.code] || 0}${c.max_uses ? " of " + c.max_uses : ""} · ${c.ends_on ? "last day " + fmtDate(c.ends_on) : "no end date"}${c.note ? " · " + esc(c.note) : ""}</div></div>
+          <span class="tag ${tone}">${t}</span>
+          <button class="btn" data-act="code-toggle" data-code="${esc(c.code)}" data-on="${c.active ? 1 : 0}">${c.active ? "Switch off" : "Switch on"}</button></div>`; }).join("") : `<p class="muted small">No codes yet.</p>`}</div>
+        <form id="code-add" novalidate style="margin-top:12px">
+          <div class="row-2">
+            <label class="fld">Code (letters and numbers)<input name="code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase" placeholder="e.g. FIRSTFREE"></label>
+            <label class="fld">Last day it works (optional)<input name="ends_on" type="date" min="${today}"></label></div>
+          <div class="row-2">
+            <label class="fld">Most uses in total (optional)<input name="max_uses" type="number" min="1" max="100000" placeholder="No limit"></label>
+            <label class="fld">Note for you (optional)<input name="note" maxlength="200" placeholder="e.g. Facebook group, Dec"></label></div>
+          <button class="btn btn-accent" type="submit">Add code</button>
+        </form>
+      </div>
+      <form class="card form-sec" id="settings-form" style="max-width:720px;margin-top:14px" novalidate>
+        <h3>Launch price for everyone's first inspection</h3>
+        <label class="chip"><input type="checkbox" name="first_offer" ${st.first_offer !== false ? "checked" : ""}><span>Each owner's first inspection at a launch price, no code needed</span></label>
         <div class="row-2" style="margin-top:10px">${f("first_price", "First inspection price (₹, 0 for free)", r(st.first_price_paise ?? 75000))}<span></span></div>
-        <p class="muted small" style="margin:0">Untick to end the offer: first inspections then cost the introductory price. Bookings already made keep their price. At ₹0 the owner must send the place's papers to book, and you can only schedule the visit once you've approved them.</p>
+        <p class="muted small" style="margin:0">Off for now: free first inspections go by code instead. Untick to end the offer: first inspections then cost the introductory price. Bookings already made keep their price. At ₹0 the owner must send the place's papers to book, and you can only schedule the visit once you've approved them.</p>
         <h3>Introductory price</h3>
         <div class="row-2">${f("intro_visits", "Introductory inspections per owner", st.intro_visits)}${f("intro_price", "Introductory price (₹)", r(st.intro_price_paise))}</div>
         <h3>After that: (base + per room + per sq ft) × value step</h3>
@@ -1812,6 +1881,18 @@
       if (patch.band2_upto_rupees < patch.band1_upto_rupees) { toast("The middle step has to end above the lower step."); return; }
       const { error } = await sb.from("pricing_settings").update({ ...patch, first_offer: fd.get("first_offer") === "on" }).eq("id", 1);
       toast(error ? "Couldn't save: " + error.message : "Prices saved. New bookings use them.");
+    });
+    document.getElementById("code-add").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const row = { code: String(fd.get("code") || "").toUpperCase().replace(/\s+/g, ""), ends_on: fd.get("ends_on") || null,
+        max_uses: fd.get("max_uses") ? Number(fd.get("max_uses")) : null, note: String(fd.get("note") || "").trim() || null };
+      if (!/^[A-Z0-9-]{4,24}$/.test(row.code)) { toast("Use 4 to 24 letters, numbers or dashes for the code."); return; }
+      if (row.ends_on && row.ends_on < today) { toast("Pick a last day from today on."); return; }
+      if (row.max_uses != null && !(Number.isInteger(row.max_uses) && row.max_uses >= 1)) { toast("Most uses has to be a whole number, 1 or more."); return; }
+      const { error } = await sb.from("offer_codes").insert(row);
+      if (error) { toast(/duplicate|23505/.test(error.message) ? "That code already exists." : "Couldn't save: " + error.message); return; }
+      toast("Code " + row.code + " added."); renderAdminPricing();
     });
     document.getElementById("rate-add").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1884,6 +1965,17 @@
     if (a === "signout") { await sb.auth.signOut(); location.hash = ""; location.reload(); }
     if (a === "reload") { cache = null; route(); }
     if (a === "pay") { act.disabled = true; await pay({ retry_ref: act.dataset.ref }, () => (act.disabled = false)); }
+    if (a === "code-toggle") {
+      act.disabled = true;
+      const { error } = await sb.from("offer_codes").update({ active: act.dataset.on !== "1" }).eq("code", act.dataset.code);
+      if (error) { toast("Couldn't change it: " + error.message); act.disabled = false; return; }
+      toast(act.dataset.on === "1" ? "Code switched off." : "Code switched on."); renderAdminPricing(); return;
+    }
+    if (a === "pay-code") {
+      const inp = document.getElementById("retry-code"), code = inp ? inp.value.toUpperCase().replace(/\s+/g, "") : "";
+      if (!code) { toast("Type the code first."); inp && inp.focus(); return; }
+      act.disabled = true; await pay({ retry_ref: act.dataset.ref, offer_code: code }, () => (act.disabled = false));
+    }
     if (a === "rate-save" || a === "rate-del") {
       const row = act.closest("[data-pin]"), pin = row.dataset.pin;
       const res = a === "rate-del" ? await sb.from("area_rates").delete().eq("pincode", pin)

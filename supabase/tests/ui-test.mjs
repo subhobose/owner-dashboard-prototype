@@ -20,7 +20,7 @@ class Loader extends ResourceLoader {
   }
 }
 
-async function page(hash = "", signedIn = false) {
+async function page(hash = "", signedIn = false, session = null) {
   const vc = new VirtualConsole();
   const errors = [];
   vc.on("jsdomError", (e) => { if (!/Not implemented|Could not load (link|img|video|iframe)/.test(e.message)) errors.push(e.message); });
@@ -37,7 +37,8 @@ async function page(hash = "", signedIn = false) {
   const w = dom.window;
   if (signedIn) {
     for (let i = 0; i < 50 && !w.mbSupabase; i++) await sleep(100);
-    await w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, refresh_token: sess.session.refresh_token });
+    const ss = session || sess;
+    await w.mbSupabase.auth.setSession({ access_token: ss.session.access_token, refresh_token: ss.session.refresh_token });
   }
   const until = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (fn()) return true; } catch (e) {} await sleep(100); } return false; };
   return { w, d: w.document, until, errors };
@@ -62,6 +63,8 @@ const email = "ui.owner@example.test";
 await admin.auth.admin.createUser({ email, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Ananya Sen" } });
 const nodeClient = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
 const { data: sess } = await nodeClient.auth.signInWithPassword({ email, password: "Test-pass-12345" });
+// The ₹750 launch price is off as shipped; these older checks switch it on, and part 7 switches it off.
+await admin.from("pricing_settings").update({ first_offer: true }).eq("id", 1);
 
 // 1. Signed out: sign-in screen, test-mode bar, services still browsable.
 let p = await page();
@@ -70,7 +73,7 @@ ok(p.d.querySelector(".demo-bar").textContent.includes("Test mode"), "bar says t
 ok(!!p.d.querySelector('[data-act="google"]'), "Continue with Google button is there");
 p.w.location.hash = "#services";
 ok(await p.until(() => text(p.d).includes("Available now")), "services page works signed out");
-ok(text(p.d).includes("From ₹750") && !text(p.d).includes("₹1,499 for each of your first 5"), "services card shows the launch-offer price");
+ok(text(p.d).includes("₹1,499") && !text(p.d).includes("₹750"), "signed out, the services card shows ₹1,499 (the launch price is off as shipped)");
 
 // 2. Sign in (session handed in, as Google would), first visit asks for the place.
 await p.w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, refresh_token: sess.session.refresh_token });
@@ -372,5 +375,51 @@ a.w.location.hash = "#admin/setup";
 ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Inspector messages: Telegram")), "admin opens Setup and messages");
 ok(await a.until(() => text(a.d).includes("Recent messages") && (a.d.querySelector('[data-act="setup-google"]') || text(a.d).includes("Waiting for the Google client secret"))), "the setup page shows how Google is connected, and the recent messages");
 
-for (const x of [p, a, own]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
+// 7. Codes for a free first inspection, with the launch price off as it is live.
+await admin.from("pricing_settings").update({ first_offer: false }).eq("id", 1);
+a.w.location.hash = "#admin/pricing";
+ok(await a.until(() => a.d.getElementById("code-add")), "the Prices page has the codes card");
+const ca = a.d.getElementById("code-add");
+ca.querySelector("[name=code]").value = "launch ui";
+ca.querySelector("[name=max_uses]").value = "5";
+ca.requestSubmit();
+ok(await a.until(() => a.d.querySelector('[data-code="LAUNCHUI"]') && text(a.d).includes("Used 0 of 5")), "admin adds a code and sees its uses");
+const email2 = "ui.owner2@example.test";
+await admin.auth.admin.createUser({ email: email2, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Rina Das" } });
+const c2 = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
+const { data: sess2 } = await c2.auth.signInWithPassword({ email: email2, password: "Test-pass-12345" });
+const pl2 = (await c2.from("properties").insert({ label: "Rina's flat", bedrooms: 2, bathrooms: 1, carpet_sqft: 800, pincode: "700028" }).select().single()).data;
+const paths2 = {};
+for (const k of ["deed", "tax", "id"]) {
+  paths2[k] = `${sess2.user.id}/${pl2.id}/${Date.now()}-${k}.pdf`;
+  await c2.storage.from("ownership-docs").upload(paths2[k], new Blob([new Uint8Array(200)], { type: "application/pdf" }), { contentType: "application/pdf" });
+}
+await c2.rpc("submit_ownership", { p_property: pl2.id, p_assessee: "4404 5678 9012", p_deed_no: "I-1", p_deed_year: 2015, p_deed_office: "A.D.S.R. Alipore",
+  p_deed_path: paths2.deed, p_tax_path: paths2.tax, p_id_path: paths2.id, p_id_kind: "passport", p_extra_path: null, p_declare: true });
+const q2 = await page("#book/inspection", true, sess2);
+const pb2 = () => q2.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
+ok(await q2.until(() => q2.d.getElementById("book-form") && pb2().includes("Pay ₹1,499")), "with the launch price off, a first inspection is ₹1,499: " + (q2.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ").slice(0, 160) ?? ""));
+ok(pb2().includes("Have a code?") && !pb2().includes("₹750"), "the price box offers a code box and no ₹750");
+q2.d.getElementById("code-in").value = "nope";
+q2.d.getElementById("code-apply").click();
+ok(await q2.until(() => q2.d.getElementById("code-msg").textContent.includes("doesn't work")), "a wrong code says so");
+q2.d.getElementById("code-in").value = "launchui";
+q2.d.getElementById("code-apply").click();
+ok(await q2.until(() => pb2().includes("Code LAUNCHUI: first inspection free") && pb2().includes("Book free inspection") && pb2().includes("TotalFree")), "a working code makes the first inspection free: " + pb2().slice(0, 200));
+const bf3 = q2.d.getElementById("book-form");
+bf3.querySelector("[name=key_contact_name]").value = "Bikash";
+bf3.querySelector("[name=key_contact_phone]").value = "+91 98300 00000";
+bf3.requestSubmit();
+ok(await q2.until(() => text(q2.d).includes("Booked: your first inspection is free") && text(q2.d).includes("free with code LAUNCHUI")), "booked free, and the booking shows the code");
+const b2 = (await admin.from("bookings").select("offer_code, amount_paise, status").eq("owner_id", sess2.user.id).single()).data;
+ok(b2.offer_code === "LAUNCHUI" && b2.amount_paise === 0 && b2.status === "paid", "the booking is saved free with the code");
+a.w.location.hash = "#admin/setup";
+await a.until(() => text(a.d).includes("Setup and messages"));
+a.w.location.hash = "#admin/pricing";
+ok(await a.until(() => text(a.d).includes("Used 1 of 5")), "the codes card counts the use");
+a.d.querySelector('[data-act="code-toggle"][data-code="LAUNCHUI"]').click();
+ok(await a.until(() => a.d.querySelector('[data-code="LAUNCHUI"] .tag')?.textContent === "Off"), "admin switches the code off");
+ok((await admin.from("offer_codes").select("active").eq("code", "LAUNCHUI").single()).data.active === false, "and it's saved off");
+
+for (const x of [p, a, own, q2]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);
