@@ -233,7 +233,7 @@ own phone and email do the job for free.
 ## Inspection videos
 
 ### How it works
-- **The inspector's phone page.** On **Admin → Inspectors**, press *Make phone link* and send it
+- **The inspector's phone page.** On **Admin → Inspectors**, press *Create phone link* and send it
   to the inspector on WhatsApp. It opens `inspect.html` in their phone's browser: nothing to
   install, no password. It's in Bengali with an English button, with big buttons and pictures.
   It shows their visits, a button to call the key holder, the map, and the visit code to say at

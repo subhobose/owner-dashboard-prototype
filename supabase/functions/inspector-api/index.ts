@@ -31,7 +31,7 @@ const when = (v: unknown) => {
   // The phone's clock: accept anything within 30 days back (a phone left offline) and a day ahead of ours.
   return Number.isFinite(t) && t > Date.now() - 30 * DAY && t < Date.now() + DAY ? new Date(t).toISOString() : null;
 };
-const ORIGIN = Deno.env.get("SITE_ORIGIN") && Deno.env.get("SITE_ORIGIN") !== "*" ? Deno.env.get("SITE_ORIGIN")! : "https://subhobose.github.io";
+const UPLOAD_ORIGIN = Deno.env.get("SITE_ORIGIN") && Deno.env.get("SITE_ORIGIN") !== "*" ? Deno.env.get("SITE_ORIGIN")! : "https://subhobose.github.io";
 
 // Where new recordings go: the connected Google Drive first, then S3-compatible storage.
 async function storageMode(): Promise<"drive" | "s3" | null> {
@@ -118,7 +118,7 @@ serve(async (req) => {
         const g = (await googleAccess())!;
         const ref = (await db.one("bookings", "ref", { id: b.id }))?.ref ?? b.id;
         const session = await drive.startUpload(g.token, {
-          name: `${ref} ${started.slice(0, 16).replace("T", " ")} UTC.${MIMES[mime]}`, folder: g.row.folder_id, mime, bytes, origin: ORIGIN,
+          name: `${ref} ${started.slice(0, 16).replace("T", " ")} UTC.${MIMES[mime]}`, folder: g.row.folder_id, mime, bytes, origin: UPLOAD_ORIGIN,
         });
         await db.insert("visit_videos", {
           id, booking_id: b.id, inspector_id: me.id, object_key: "drive/" + objectKey, mime, storage: "drive", started_at: started, bytes, ...where,

@@ -39,7 +39,7 @@
       noLocation: "লোকেশন পাওয়া যায়নি। ফোনের লোকেশন চালু করুন। ভিডিও তবুও রেকর্ড হবে।",
       lowSpace: "ফোনে জায়গা কম। কিছু ছবি বা ভিডিও মুছে নিন, নইলে রেকর্ডিং মাঝপথে থেমে যেতে পারে।",
       tg: "টেলিগ্রামে ভিজিটের খবর পান", tgSub: "নতুন ভিজিট বা সময় বদলালে টেলিগ্রামে মেসেজ আসবে। টেলিগ্রাম খুললে Start চাপুন।", tgOn: "টেলিগ্রামে ভিজিটের খবর পাবেন ✓", tgDemo: "নমুনা পাতায় টেলিগ্রাম খোলে না।",
-      demoBar: "নমুনা পাতা। ভিডিও কোথাও পাঠানো হবে না।", loading: "খোলা হচ্ছে…", couldntLoad: "ভিজিটের তালিকা আনা যায়নি। আগের তালিকা দেখানো হচ্ছে।",
+      demoBar: "নমুনা পাতা। ভিডিও কোথাও পাঠানো হবে না।", loading: "খোলা হচ্ছে…", serverDown: "অফিসের সার্ভারের সঙ্গে এখন যোগাযোগ করা গেল না। কয়েক মিনিট পরে আবার চেষ্টা করুন, বারবার হলে অফিসকে জানান।", serverErr: "অফিসের সার্ভারে সমস্যা হয়েছে, তাই ভিজিটের তালিকা আনা গেল না। কয়েক মিনিট পরে আবার চেষ্টা করুন, বারবার হলে অফিসকে জানান।", couldntLoad: "ভিজিটের তালিকা আনা যায়নি। আগের তালিকা দেখানো হচ্ছে।",
     },
     en: {
       lang: "বাংলা", hi: "Hello", visits: "Your visits", none: "No visits right now.", today: "Today", tomorrow: "Tomorrow",
@@ -66,16 +66,22 @@
       noLocation: "Couldn't get the location. Turn on the phone's location. The video will still record.",
       lowSpace: "The phone is low on space. Delete some photos or videos, or recording may stop halfway.",
       tg: "Get visit alerts on Telegram", tgSub: "You'll get a message when a visit is set or its time changes. When Telegram opens, press Start.", tgOn: "Visit alerts on Telegram are on ✓", tgDemo: "The sample page doesn't open Telegram.",
-      demoBar: "Sample page. No video is sent anywhere.", loading: "Opening…", couldntLoad: "Couldn't fetch the visit list. Showing the last one.",
+      demoBar: "Sample page. No video is sent anywhere.", loading: "Opening…", serverDown: "Couldn't reach the office server just now. Try again in a few minutes, and tell the office if it keeps happening.", serverErr: "Something went wrong on the office server, so your visits couldn't load. Try again in a few minutes, and tell the office if it keeps happening.", couldntLoad: "Couldn't fetch the visit list. Showing the last one.",
     },
   };
-  let lang = localStorage.getItem("mb-insp-lang") || "bn";
+  let lang = "en";                     // opens in English every time; the button switches to Bengali
   const t = (k) => T[lang][k];
 
   // ---------- The key from the link ----------
   const DEMO = /(^|[#&])demo\b/.test(location.hash) || CFG.mode === "demo";
   const m = location.hash.match(/[#&]k=([\w-]{30,100})/);
   if (m) { localStorage.setItem("mb-insp-key", m[1]); history.replaceState(null, "", location.pathname + location.search); }
+  // A new link opened while this page is already open only changes the #part, which doesn't
+  // reload the page: take the new key and start again.
+  window.addEventListener("hashchange", () => {
+    const n = location.hash.match(/[#&]k=([\w-]{30,100})/);
+    if (n) { localStorage.setItem("mb-insp-key", n[1]); history.replaceState(null, "", location.pathname + location.search); location.reload(); }
+  });
   const KEY = localStorage.getItem("mb-insp-key");
 
   // ---------- A small IndexedDB store: recordings, and their pieces ----------
@@ -156,7 +162,7 @@
       if (e.status === 401) return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`);
       const c = JSON.parse(localStorage.getItem("mb-insp-cache") || "null");
       if (c) { ({ me, visits, storageReady } = c); loadNote = t("couldntLoad"); }
-      else return say(`<p class="warn">${navigator.onLine ? t("failed") : t("offline")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
+      else return say(`<p class="warn">${!navigator.onLine ? t("offline") : e.status ? t("serverErr") : t("serverDown")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
     }
     renderHome();
   }
@@ -579,7 +585,6 @@
   });
   $("#lang").onclick = () => {
     lang = lang === "bn" ? "en" : "bn";
-    localStorage.setItem("mb-insp-lang", lang);
     document.documentElement.lang = lang;
     $("#lang").textContent = t("lang");
     const open = $("[data-record]")?.dataset.record;

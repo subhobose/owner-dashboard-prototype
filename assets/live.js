@@ -1351,7 +1351,7 @@
         <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
           <b class="small">Phone link</b>
           <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The inspector opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
-          <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Make a new link" : "Make phone link"}</button>
+          <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Create a new link" : "Create phone link"}</button>
           <div class="link-out"></div>
           ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
@@ -1614,7 +1614,9 @@
     if (a && a.startsWith("setup-")) { await setupAction(act); return; }
     if (a === "insp-link") {
       if (act.dataset.confirm !== "1" && act.textContent.includes("new")) {
-        act.dataset.confirm = "1"; act.textContent = "Make it: the old link stops working"; return;
+        act.dataset.confirm = "1"; act.textContent = "Yes, create a new link";
+        act.insertAdjacentHTML("beforebegin", `<p class="muted small" style="margin:8px 0 0">A new link replaces the old one, which stops working at once. Then send the new link to the inspector on WhatsApp.</p>`);
+        return;
       }
       act.disabled = true;
       const { data, error } = await sb.functions.invoke("video-access", { body: { action: "issue_link", inspector_id: act.dataset.id } });
@@ -1635,7 +1637,7 @@
       return;
     }
     if (a === "wa-make-link") {
-      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Make it: their old link stops working"; return; }
+      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Yes, create a new link"; return; }
       act.disabled = true;
       const { data, error } = await sb.functions.invoke("video-access", { body: { action: "issue_link", inspector_id: act.dataset.id } });
       if (error || !data || !data.key) { toast("Couldn't make the link."); act.disabled = false; return; }

@@ -87,13 +87,13 @@ async function open(hash) {
 let p = await open("#k=" + KEY);
 ok(await until(() => p.text().includes("R. Das") && p.d.querySelector(`[data-visit="${bk.id}"]`)), "inspector opens their link and sees their visit");
 ok(p.w.location.hash === "", "the key is taken out of the address bar");
-ok(p.d.documentElement.lang === "bn" && p.text().includes("আপনার ভিজিট") && p.text().includes("কাল"), "the page is in Bengali, with tomorrow's visit marked");
+ok(p.d.documentElement.lang === "en" && p.text().includes("Your visits") && p.text().includes("Tomorrow") && p.d.getElementById("lang").textContent === "বাংলা", "the page opens in English, with tomorrow's visit marked");
 p.d.querySelector(`[data-visit="${bk.id}"]`).click();
 ok(p.d.querySelector(".code .val")?.textContent === bk.visit_code, "the visit page shows the code to say at the door: " + bk.visit_code);
 ok(p.d.querySelector('a[href^="tel:+919830000000"]') && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "one tap to call the key holder or open the map");
 ok(p.d.querySelectorAll(".steps li").length === 6, "the picture checklist of what to show");
 p.d.getElementById("lang").click();
-ok(p.text().includes("Start recording") && p.text().includes("Say the visit code at the door"), "English at one tap");
+ok(p.text().includes("রেকর্ডিং শুরু করুন") && p.text().includes("দরজায় ভিজিট কোড বলুন"), "Bengali at one tap");
 p.d.getElementById("lang").click();
 
 // 2. Record, stop, and it uploads by itself
@@ -104,13 +104,13 @@ await sleep(300);
 p.d.getElementById("stop").click();
 ok(!!p.d.getElementById("really"), "stopping asks to confirm");
 p.d.getElementById("really").click();
-ok(await until(() => p.text().includes("ভিডিও ফোনে সেভ হয়েছে")), "the video is saved on the phone");
+ok(await until(() => p.text().includes("Video saved on the phone")), "the video is saved on the phone");
 p.d.querySelector('[data-act="close-home"]').click();
 const row = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk.id).eq("status", "ready").maybeSingle()).data, 30000);
 ok(row && row.mime === "video/mp4" && row.start_lat === 22.6 && row.end_lng === 88.4 && row.duration_s >= 0, "it uploads by itself, with type, location and times");
 const file = row && (await admin.storage.from("visit-videos").download(row.object_key)).data;
 ok(file && file.size === Number(row.bytes) && file.size > 8 * 1024 * 1024 && file.size % CHUNK === 1234, "the whole recording reached storage, in more than one part (" + file?.size + " bytes)");
-ok(await until(() => p.text().includes("অফিসে পৌঁছে গেছে")), "the page says it reached the office");
+ok(await until(() => p.text().includes("eached the office")), "the page says it reached the office");
 const left = await new Promise((res) => { const r = indexedDB.open("mamabari-inspect"); r.onsuccess = () => { const c = r.result.transaction("chunks").objectStore("chunks").count(); c.onsuccess = () => res(c.result); }; });
 ok(left === 0, "the phone's copy is cleared once it's safely sent");
 ok((await admin.from("bookings").select("status").eq("id", bk.id).single()).data.status === "visited", "the visit is marked visited");
@@ -134,7 +134,7 @@ ok((await admin.from("visit_videos").select("id").eq("booking_id", bk.id)).data.
 
 // 4. A link that no longer works
 const bad = await open("#k=" + "x".repeat(43));
-ok(await until(() => bad.text().includes("লিঙ্কটা আর কাজ করছে না")), "a wrong or replaced link says to ask the office for a new one");
+ok(await until(() => bad.text().includes("This link doesn't work any more")), "a wrong or replaced link says to ask the office for a new one");
 
 // 5. With Google Drive connected: pieces go straight to Google, or through the server when the
 //    phone can't reach Google; and the Telegram button for visit alerts.
@@ -157,7 +157,7 @@ const recordOn = async (pg, id) => {
 p.close();
 p = await open("#k=" + KEY);
 const tgBtn = await until(() => p.d.querySelector('[data-act="telegram"]'));
-ok(tgBtn && p.text().includes("টেলিগ্রামে ভিজিটের খবর পান"), "the inspector sees a button for visit alerts on Telegram");
+ok(tgBtn && p.text().includes("Get visit alerts on Telegram"), "the inspector sees a button for visit alerts on Telegram");
 const code = await (async () => { const r = await fetch("http://127.0.0.1:54321/functions/v1/inspector-api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action: "telegram" }) }); return r.json(); })();
 ok(/^https:\/\/t\.me\/mamabari_test_bot\?start=[\w-]+$/.test(code.url || ""), "the button opens the bot with the inspector's own start code");
 net.hideRange = true; net.direct = 0; net.proxied = 0;
@@ -168,7 +168,7 @@ const pieces = lg.filter((x) => x.t === "piece");
 ok(dv && dv.storage === "drive" && dv.drive_file_id && Number(dv.bytes) > 8 * 1024 * 1024, "with Drive connected, the video lands in Drive (" + dv?.bytes + " bytes)");
 ok(pieces.length >= 2 && pieces.every((x) => x.via === "browser") && net.proxied === 0, "pieces go straight from the phone to Google, even when the phone can't read Google's progress header");
 ok(lg.some((x) => x.t === "share" && x.notify === "false"), "the finished video is shared with the owner, with no email from Google");
-ok(await until(() => p.text().includes("অফিসে পৌঁছে গেছে")), "the page says it reached the office");
+ok(await until(() => p.text().includes("eached the office")), "the page says it reached the office");
 
 await fetch(M + "/_reset");
 net.blockGoogle = true; net.direct = 0; net.proxied = 0;
