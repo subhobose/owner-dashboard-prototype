@@ -154,9 +154,10 @@ Collect a top-up or send a refund from the Razorpay dashboard.
 Owners see the 8 steps on the booking page before they pay, and on the landing page. These parts
 of the dashboard back them up:
 
-- **Visit code.** Every booking gets a word and two digits, like `LOTUS 48`, made by the database.
-  The owner sees it once they've paid. Send it to whoever opens the door and to the inspector;
-  the inspector says it on camera before the door opens.
+- **Visit code.** Every booking gets its own 8-digit PIN, like `4821 7730`, made by the database
+  from a secure random source; no two bookings ever share one. Only the owner and the inspector
+  see it: the owner once they've paid, the inspector on their phone page. The inspector says it
+  on camera at the door. It never goes to the key holder.
 - **Proof of ownership.** At booking the owner uploads a property tax receipt or a deed page, or
   ticks that they'll add it before the visit (their booking page keeps asking until they do).
   Files are private: only that owner and admins can open them. On the booking's admin page, open

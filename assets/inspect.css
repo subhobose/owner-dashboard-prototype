@@ -51,7 +51,7 @@ p { margin: 0 0 12px; }
 
 .code { text-align: center; background: var(--yellow); color: #0a0a0b; border-radius: 22px; padding: 18px 14px; margin: 14px 0; }
 .code .lbl { font-weight: 700; font-size: 1rem; }
-.code .val { font-family: "Anton", Impact, sans-serif; font-size: clamp(2.4rem, 13vw, 3.6rem); line-height: 1.1; letter-spacing: .02em; }
+.code .val { font-family: "Anton", Impact, sans-serif; font-size: clamp(2.4rem, 13vw, 3.6rem); line-height: 1.1; letter-spacing: .04em; white-space: nowrap; }
 .code .say { font-weight: 600; font-size: .95rem; }
 
 .facts { display: grid; gap: 8px; }

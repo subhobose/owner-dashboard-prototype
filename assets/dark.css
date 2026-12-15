@@ -154,7 +154,7 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 }
 
 /* Visit code, inspector, joining live */
-.visit-code { display: inline-block; font-family: var(--display); font-size: 2rem; letter-spacing: .06em; color: var(--teal); line-height: 1; margin: 6px 0 4px; }
+.visit-code { display: inline-block; white-space: nowrap; font-family: var(--display); font-size: 2rem; letter-spacing: .06em; color: var(--teal); line-height: 1; margin: 6px 0 4px; }
 .safe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
 .safe-grid > .card { margin: 0; }
 @media (max-width: 900px) { .safe-grid { grid-template-columns: 1fr; } }

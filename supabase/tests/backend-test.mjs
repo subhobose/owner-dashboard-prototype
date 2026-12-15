@@ -203,8 +203,9 @@ ok(!!selfOk.error || selfOk.data?.length === 0, "owner can't mark their own proo
 const selfIns = await a.from("properties").insert({ label: "y", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700001", ownership_status: "verified" });
 ok(!!selfIns.error, "owner can't add a place already marked checked");
 const codes = await a.from("bookings").select("visit_code");
-ok(codes.data.length > 3 && codes.data.every((x) => /^[A-Z]+ \d{2}$/.test(x.visit_code)), "every booking gets a visit code like " + codes.data[0]?.visit_code);
-const setCode = await a.from("bookings").update({ visit_code: "MINE 11", live_link: "https://x.test" }).eq("ref", co.data.ref).select();
+ok(codes.data.length > 3 && codes.data.every((x) => /^\d{4} \d{4}$/.test(x.visit_code)) && new Set(codes.data.map((x) => x.visit_code)).size === codes.data.length,
+  "every booking gets its own 8-digit PIN like " + codes.data[0]?.visit_code);
+const setCode = await a.from("bookings").update({ visit_code: "1111 2222", live_link: "https://x.test" }).eq("ref", co.data.ref).select();
 ok(!!setCode.error || setCode.data?.length === 0, "owner can't change the visit code or live link");
 const fake = await a.functions.invoke("create-order", { body: { ...body, visit_code: "FAKE 00" } });
 const fakeB = await admin.from("bookings").select("visit_code").eq("ref", fake.data.ref).single();

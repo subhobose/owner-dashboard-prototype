@@ -362,7 +362,7 @@
         dateLabel: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }),
         slot: fd.get("slot"),
         date: fd.get("date"),
-        code: ["LOTUS", "MANGO", "RIVER", "TIGER", "MONSOON", "JASMINE", "BANYAN", "SAFFRON"][Math.floor(Math.random() * 8)] + " " + (10 + Math.floor(Math.random() * 90)),
+        code: String(Math.floor(Math.random() * 1e8)).padStart(8, "0").replace(/^(\d{4})/, "$1 "),
         proof: proof ? "uploaded" : "later",
         access: spare ? "our spare key" + (fd.get("contact") ? ", and " + fd.get("contact") : "") : fd.get("contact") + " (" + fd.get("access").toLowerCase() + ")",
         focus: fd.getAll("focus"),
