@@ -983,6 +983,35 @@
       : "Open your mamaBARI page to see the visit and record and upload the video.");
     return lines.join("\n");
   }
+  // What the person opening the door gets: when, who's coming, the visit code to check on camera.
+  function caretakerMessage(b, insp, inspNum) {
+    const pl = b.properties || {}, o = b.profiles || {};
+    const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
+    const first = (b.key_contact_name || "").trim();
+    const lines = [
+      "mamaBARI · Inspection visit · পরিদর্শন",
+      "",
+      `Hello${first ? " " + first : ""}, our inspector ${insp.name} is coming to check ${pl.label || "the place"}${o.full_name ? " for its owner, " + o.full_name : ""}.`,
+      "",
+      "When: " + F.visitWhen(b, null).ist,
+      "Where: " + (where || "—"),
+    ];
+    if (inspNum) lines.push(`Inspector: ${insp.name}, ${inspNum}`);
+    lines.push("", "Please be there with the keys, or let us know if this time doesn't suit you.");
+    if (b.visit_code) lines.push(`Visit code: ${b.visit_code}. Open the door only after the inspector says this code on camera.`);
+    lines.push("The inspector films each room for the owner and doesn't move or take anything. Thank you!");
+    return lines.join("\n");
+  }
+  function waCard(title, intro, msg, num, extra) {
+    return `<div class="card form-sec" style="margin-top:14px">
+      <h3>${title}</h3>
+      <p class="muted small" style="margin:0 0 10px">${intro}</p>
+      <textarea readonly rows="9" style="width:100%;font-size:13px" onfocus="this.select()">${esc(msg)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <a class="btn btn-primary" href="${esc(waHref(num, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+        <button class="btn btn-accent" type="button" data-act="copy-wa">Copy message</button>${extra ? extra.button : ""}</div>
+      ${extra ? extra.note : ""}</div>`;
+  }
   async function waVisitCard(b, insp) {
     const slot = document.getElementById("wa-visit");
     if (!slot) return;
@@ -993,16 +1022,17 @@
     if (!document.body.contains(slot)) return;
     const num = contact && contact.whatsapp;
     const msg = visitMessage(b, insp.name, key);
-    slot.innerHTML = `<div class="card form-sec" style="margin-top:14px">
-      <h3>Send the visit to ${esc(insp.name)} on WhatsApp</h3>
-      <p class="muted small" style="margin:0 0 10px">The message is ready: the time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Inspectors page so it opens straight in it"}.</p>
-      <textarea readonly rows="9" style="width:100%;font-size:13px" onfocus="this.select()">${esc(msg)}</textarea>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <a class="btn btn-primary" href="${esc(waHref(num, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
-        <button class="btn btn-accent" type="button" data-act="copy-wa">Copy message</button>
-        ${key ? "" : `<button class="btn btn-ghost" type="button" data-act="wa-make-link" data-id="${esc(insp.id)}">Add their phone link</button>`}</div>
-      ${key ? "" : `<p class="muted small" style="margin:8px 0 0">${esc(insp.name)} has no phone link I can put in the message. Adding one makes a new link, and any old link of theirs stops working.</p>`}
-      <p class="muted small" style="margin:8px 0 0">Send it again whenever the time or the inspector changes. The owner's emails go out on their own.</p></div>`;
+    const inspCard = waCard(`Send the visit to ${esc(insp.name)} on WhatsApp`,
+      `The time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Inspectors page so it opens straight in it"}.`,
+      msg, num, key ? null : {
+        button: `<button class="btn btn-ghost" type="button" data-act="wa-make-link" data-id="${esc(insp.id)}">Add their phone link</button>`,
+        note: `<p class="muted small" style="margin:8px 0 0">${esc(insp.name)} has no phone link I can put in the message. Adding one makes a new link, and any old link of theirs stops working.</p>`,
+      });
+    const ktNum = b.key_contact_phone && waDigits(b.key_contact_phone).length >= 10 ? b.key_contact_phone : "";
+    const ktCard = b.key_contact_name || ktNum ? waCard(`Tell ${esc(b.key_contact_name || "the key holder")} on WhatsApp`,
+      `When, who's coming${num ? " with their number" : ""}, a polite ask to be there with the keys, and the visit code to check on camera before opening the door.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
+      caretakerMessage(b, insp, num), ktNum) : "";
+    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Each button opens the message in WhatsApp on this device. If your phone has both WhatsApp and WhatsApp Business, pick Business when it asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
     slot._booking = b; slot._insp = insp;
   }
 
@@ -1036,7 +1066,7 @@
 
       <div class="safe-grid">
         <div class="card"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Send it to ${b.key_contact_name ? esc(b.key_contact_name) + " and " : ""}the inspector. The inspector says it on camera before the door opens.</div></div>
+          <div class="muted small">Send it to ${b.key_contact_name ? esc(b.key_contact_name) : "whoever opens the door"}: their WhatsApp message below has it. The inspector sees it on their page and says it on camera before the door opens.</div></div>
         <div class="card"><div class="muted small">Proof of ownership</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
           ${pl.ownership_doc_path ? `<a class="small" href="#" data-act="proof-view" data-path="${esc(pl.ownership_doc_path)}">Open the file</a>

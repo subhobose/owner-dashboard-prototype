@@ -205,7 +205,11 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   ok(wm.includes("New visit") && wm.includes("IST") && wm.includes("Bikash") && wm.includes("What to film") && wm.includes("visit code on camera")
     && wm.includes("http://127.0.0.1:8000/inspect.html#k="), "the message has the time, keys, what to film and their page link: " + wm);
   ok(wl.startsWith("https://wa.me/919830012345?text=") && decodeURIComponent(wl.split("text=")[1]) === wm, "Send on WhatsApp opens their chat with that message ");
-  ok(!wm.includes(code), "the visit code itself stays off WhatsApp");
+  ok(!wm.includes(code), "the visit code itself stays off the inspector's WhatsApp");
+  const [, kt] = a.d.querySelectorAll('#wa-visit textarea'), kl = a.d.querySelectorAll('#wa-visit a.btn-primary')[1];
+  ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("Visit code: " + code) && kt.value.includes("with the keys"),
+    "the key holder gets their own message: when, the inspector and their number, the visit code: " + (kt && kt.value));
+  ok(kl && kl.getAttribute("href").startsWith("https://wa.me/919830000000?text=") && decodeURIComponent(kl.getAttribute("href").split("text=")[1]) === kt.value, "and its Send on WhatsApp opens the key holder's chat");
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
