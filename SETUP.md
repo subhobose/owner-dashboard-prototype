@@ -138,10 +138,17 @@ the browser can't change it.
 optional last day and an optional most uses. An owner types it when booking (or on an unpaid
 booking) and their first inspection is free: no payment, the owner must send the place's papers,
 and the visit can only be set up once you've approved them. A code works only on the owner's first
-inspection, once per owner account and once per place; the database checks all of this again when
+inspection, once per owner account; the database checks all of this again when
 the booking is saved, so the browser can't get round it. Switch a code off at any time; bookings
 already made with it stay free. Codes live only in the database, never in this repo, so keep them
 out of anything public you don't want them in.
+
+**Fix requests.** On a published report, every item marked to watch or to fix has a "Get this fixed
+by mamaBARI" button. The owner picks when they'd like it done and can add a note; the request shows
+on Admin → Fix requests, where you move it from New to Price sent, Being fixed and Done, and keep
+your own notes. The owner sees the step on their report. There are no prices or tradespeople in the
+site yet: get in touch with the owner and handle each one by hand. Nothing tells you by email yet,
+so the Admin page shows a count of new ones.
 
 **Launch price (off).** The older launch offer is switched off: without a code a first inspection
 costs ₹1,499 like the next four. If you switch it back on, each owner's first inspection costs the

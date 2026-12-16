@@ -409,6 +409,30 @@ ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no 
 await boss.from("reports").upsert({ booking_id: bid3, headline: "Fine", published_at: new Date(Date.now() - 8 * 864e5).toISOString() });
 ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no redo more than 7 days after the report");
 
+// ---------- Fix requests: the owner asks us to fix something marked to watch or to fix ----------
+await boss.from("reports").update({ findings: [{ s: "watch", t: "Damp, bedroom 2" }, { s: "ok", t: "Taps fine" }, { s: "bad", t: "Broken latch, balcony door" }] }).eq("booking_id", bid);
+const fixArgs = (item, extra) => ({ p_booking: bid, p_item: item, p_note: "", p_timing: "soon", ...extra });
+ok(!!(await b.rpc("request_fix", fixArgs(0))).error, "another owner can't ask for a fix");
+ok(!!(await a.rpc("request_fix", fixArgs(1))).error, "an item marked fine can't be asked about");
+ok(!!(await a.rpc("request_fix", fixArgs(9))).error, "only an item that's on the report");
+ok(!!(await a.rpc("request_fix", fixArgs(0, { p_timing: "tomorrow" }))).error, "the timing has to be one of the choices");
+ok(!!(await a.rpc("request_fix", { ...fixArgs(0), p_booking: bid3 })).error, "no fix request on a report without that item");
+const fx = await a.rpc("request_fix", fixArgs(0, { p_note: "Same paint please", p_timing: "month" }));
+ok(!fx.error && !!fx.data, "owner asks us to fix the damp " + (fx.error?.message ?? ""));
+const fxRow = (await admin.from("fix_requests").select("*").eq("id", fx.data).single()).data;
+ok(fxRow.item_text === "Damp, bedroom 2" && fxRow.item_level === "watch" && fxRow.status === "new" && fxRow.note === "Same paint please" && fxRow.timing === "month" && fxRow.owner_id === fxRow.owner_id && fxRow.property_id, "the request keeps the item's words, the place, the note and the timing");
+ok(/already asked/.test((await a.rpc("request_fix", fixArgs(0))).error?.message ?? ""), "one request per item");
+ok(!(await a.rpc("request_fix", fixArgs(2))).error, "a different item can be asked about too");
+ok((await a.from("fix_requests").select("id")).data?.length === 2, "the owner sees their requests");
+ok(!(await b.from("fix_requests").select("id")).data?.length, "another owner doesn't");
+ok(!(await a.from("fix_requests").update({ status: "done" }).eq("id", fx.data).select()).data?.length, "the owner can't change the step");
+ok(!!(await a.from("fix_requests").insert({ booking_id: bid, property_id: fxRow.property_id, owner_id: fxRow.owner_id, item_no: 1, item_level: "bad", item_text: "Made up" })).error, "the owner can't write a request directly");
+const fxUp = await boss.from("fix_requests").update({ status: "quoted", admin_note: "Quoted on WhatsApp" }).eq("id", fx.data).select();
+ok(fxUp.data?.[0]?.status === "quoted" && fxUp.data[0].updated_at > fxRow.updated_at, "the admin moves it along");
+ok((await a.from("fix_requests").select("status").eq("id", fx.data).single()).data?.status === "quoted", "the owner sees the new step");
+ok(!!(await boss.from("fix_requests").update({ item_text: "Changed" }).eq("id", fx.data)).error, "the item's words can't be changed");
+ok(!!(await boss.from("fix_requests").update({ status: "maybe" }).eq("id", fx.data)).error, "only the four steps");
+
 // ---------- Launch offer: first-visit price, set by the admin ----------
 const anonSt = await anonC.from("pricing_settings").select("first_offer, first_price_paise").eq("id", 1).single();
 ok(anonSt.data?.first_offer === true && anonSt.data.first_price_paise === 75000, "landing page can read the offer: on at ₹750 " + JSON.stringify(anonSt.data ?? anonSt.error?.message));
@@ -524,11 +548,11 @@ await admin.from("bookings").update({ status: "cancelled" }).eq("id", dRow.id);
 const fOk = await F2.cl.functions.invoke("create-order", { body: { ...F2.body, offer_code: "FREEFIRST" } });
 ok(fOk.data?.free === true, "a cancelled booking gives its use back " + JSON.stringify(fOk.data ?? fOk.error?.message));
 
-// The same place added by another account (same KMC assessee number) can't get a second free one
+// A code is once per owner only: another owner with the same place (same KMC number) can still use one
 const G = await ownerWithPlace("owner.g@example.test", true, "220234567890");
 await boss.from("offer_codes").insert({ code: "SECOND-CODE" });
 const gChk = await G.cl.rpc("check_offer_code", { p_code: "SECOND-CODE", p_property: G.pl.id });
-ok(gChk.data?.ok === false && /already had a free/.test(gChk.data.error), "a place with the same KMC number has already had its free inspection");
+ok(gChk.data?.ok === true, "another owner's place with the same KMC number can still use a code " + JSON.stringify(gChk.data));
 
 // The database checks the code again, whatever writes the booking
 const gBk = await admin.from("bookings").insert({ ref: "MB-OLDCODE", owner_id: G.id, property_id: G.pl.id, service_id: "inspection", visit_date: "2027-02-01", time_slot: "12 – 3 pm", amount_paise: 0, free_offer: true, status: "paid", offer_code: "OLDCODE" });

@@ -25,6 +25,8 @@
     none: ["Papers not sent yet", "grey"], uploaded: ["Papers sent · we're checking them", "teal"],
     verified: ["Papers checked", "green"], rejected: ["We need a bit more", "grey"], declined: ["Couldn't confirm", "grey"],
   };
+  const FIX_ST = { new: ["Asked", "grey"], quoted: ["Price sent", "teal"], in_progress: ["Being fixed", "teal"], done: ["Fixed", "green"] };
+  const FIX_WHEN = { soon: "As soon as possible", month: "Within a month", flexible: "No rush" };
   const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
   const STATUS = {
     awaiting_payment: ["Not paid yet", "grey"], paid: ["Paid · confirming time", "teal"], scheduled: ["Visit scheduled", "teal"],
@@ -921,6 +923,25 @@
       ${ready.length ? `<p class="muted small" style="margin:10px 0 0">The owner can already watch ${ready.length > 1 ? "these" : "it"} on their booking.</p>` : ""}</div>`;
   }
 
+  // Anything marked to watch or to fix gets a button to ask us to fix it. We handle each request by hand.
+  function reportFindings(rep, b, pl, fixes) {
+    return (rep.findings || []).map((f, i) => {
+      const row = `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`;
+      if (f.s !== "watch" && f.s !== "bad") return row;
+      const fx = fixes.find((x) => x.item_no === i);
+      if (fx) return row + `<p class="small fix-line" style="margin:2px 0 10px 30px">You asked us to fix this on ${esc(fmtDate(fx.created_at.slice(0, 10)))}. <span class="tag ${FIX_ST[fx.status][1]}">${esc(FIX_ST[fx.status][0])}</span></p>`;
+      return row + `<div class="fix-line" style="margin:2px 0 10px 30px">
+        <button class="btn btn-accent small" type="button" data-act="fix-open" data-i="${i}" style="padding:6px 12px">Get this fixed by mamaBARI</button>
+        <form class="fix-form form-sec" data-i="${i}" hidden novalidate style="margin-top:10px">
+          <p class="small" style="margin:0 0 8px"><b>${esc(f.t)}</b><br><span class="muted">${esc(pl ? pl.label : placeName(b.property_id))} · Ref ${esc(b.ref)}</span></p>
+          <label class="fld">When would you like it done?<select name="timing">${Object.entries(FIX_WHEN).map(([v, l]) => `<option value="${v}" ${v === "flexible" ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="fld">Anything we should know? (optional)<textarea name="note" rows="2" maxlength="1000" placeholder="e.g. Please use the same paint colour"></textarea></label>
+          <button class="btn btn-primary" type="submit">Ask for a fix</button>
+          <p class="muted small" style="margin:8px 0 0">We'll look at it and get back to you with a price. Nothing is booked or charged until you say yes.</p>
+        </form></div>`;
+    }).join("");
+  }
+
   async function renderBooking(ref, justPaid) {
     setActive("inspections");
     loading();
@@ -929,6 +950,7 @@
     if (!b) { toast("Booking not found."); location.hash = "#inspections"; return; }
     const s = svc(b.service_id), rep = reportFor(b.id);
     const pl = cache.places.find((p) => p.id === b.property_id);
+    const fixes = rep ? ((await sb.from("fix_requests").select("item_no, status, created_at").eq("booking_id", b.id)).data || []) : [];
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
@@ -975,7 +997,7 @@
       ${rep ? `<div class="card report-card">
           <div id="vid-slot"></div>
           <h2 style="font-size:1.5rem;margin:16px 0 6px">${esc(rep.headline || "Inspection summary")}</h2>
-          ${(rep.findings || []).map((f) => `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`).join("")}
+          ${reportFindings(rep, b, pl, fixes)}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
           ${b.redo_requested_at ? `<p class="small" style="margin:14px 0 0">You asked for a free redo on ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}: “${esc(b.redo_note)}”. We'll be in touch to set it up.</p>`
@@ -996,6 +1018,14 @@
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}</div>
         <div><b>Notes</b>${esc(b.notes || "—")}</div>
       </div></div>`;
+    view.querySelectorAll(".fix-form").forEach((ff) => ff.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(ff), btn = ff.querySelector("button[type=submit]");
+      btn.disabled = true;
+      const { error: err } = await sb.rpc("request_fix", { p_booking: b.id, p_item: Number(ff.dataset.i), p_note: String(fd.get("note") || "").trim(), p_timing: String(fd.get("timing") || "flexible") });
+      if (err) { btn.disabled = false; toast(err.message); return; }
+      toast("Got it. We'll get back to you with a price."); renderBooking(ref);
+    }));
     const rf = document.getElementById("redo-form");
     if (rf) rf.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1059,12 +1089,13 @@
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
+    const { count: newFixes } = await sb.from("fix_requests").select("id", { count: "exact", head: true }).eq("status", "new");
     const groups = [
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn ${newFixes ? "btn-primary" : "btn-accent"}" href="#admin/fixes">Fix requests${newFixes ? " (" + newFixes + " new)" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
@@ -1491,6 +1522,48 @@
 
   // ---------- Admin: checking each place's papers ----------
   const DECISION = { verified: "approved", rejected: "asked for more", declined: "declined" };
+  // ---------- Fix requests: owners ask us to fix something from a report. Handled by hand for now. ----------
+  async function renderAdminFixes() {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    loading();
+    const { data, error } = await sb.from("fix_requests")
+      .select("id, item_no, item_level, item_text, note, timing, status, admin_note, created_at, updated_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)")
+      .order("created_at", { ascending: true });
+    if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+    if (location.hash !== "#admin/fixes") return;
+    const groups = [["New", "new"], ["Price sent", "quoted"], ["Being fixed", "in_progress"], ["Done", "done"]];
+    view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Fix requests</h1><p class="muted" style="margin:0">Owners ask us to fix something from their report. Get in touch, send a price, and move each one along. Owners see the step it's at on their report.</p></div></div>
+      ${groups.map(([title, st]) => {
+        const rows = data.filter((x) => x.status === st);
+        if (!rows.length) return "";
+        return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
+          ${rows.map((x) => { const o = x.profiles || {}, pl = x.properties || {}; return `<form class="card fix-admin" data-id="${esc(x.id)}" novalidate style="margin-bottom:12px">
+            <div class="finding" style="margin:0"><span>${ICON[x.item_level] || "•"}</span><span><b>${esc(x.item_text)}</b></span></div>
+            <div class="kv">
+              <div><b>Place</b>${esc([pl.label, pl.locality, pl.pincode].filter(Boolean).join(", "))}</div>
+              <div><b>Owner</b>${esc(o.full_name || "")}${o.email ? `<br><span class="small">${esc(o.email)}</span>` : ""}${o.phone ? `<br><span class="small">${esc(o.phone)}</span>` : ""}</div>
+              <div><b>Booking</b>${x.bookings ? `<a href="#admin/${esc(x.bookings.ref)}">${esc(x.bookings.ref)}</a>` : "—"}</div>
+              <div><b>When</b>${esc(FIX_WHEN[x.timing] || x.timing)}</div>
+              <div><b>Asked</b>${esc(fmtDate(x.created_at.slice(0, 10)))}</div>
+              <div><b>Their note</b>${esc(x.note || "—")}</div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
+              <label class="fld" style="margin:0">Step<select name="status">${groups.map(([l, v]) => `<option value="${v}" ${v === x.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+              <label class="fld" style="margin:0;flex:1;min-width:200px">Your notes (only admins see these)<input name="admin_note" maxlength="1000" value="${esc(x.admin_note || "")}" placeholder="e.g. Quoted ₹2,400 on WhatsApp"></label>
+              <button class="btn btn-primary" type="submit">Save</button>
+            </div></form>`; }).join("")}`;
+      }).join("") || `<div class="card"><p class="muted" style="margin:0">No fix requests yet. Owners can ask from any report item marked to watch or to fix.</p></div>`}`;
+    view.querySelectorAll(".fix-admin").forEach((fm) => fm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(fm);
+      const { error: err } = await sb.from("fix_requests").update({ status: String(fd.get("status")), admin_note: String(fd.get("admin_note") || "").trim() || null }).eq("id", fm.dataset.id);
+      if (err) { toast(err.message); return; }
+      toast("Saved."); renderAdminFixes();
+    }));
+  }
+
   async function renderAdminPlaces() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
@@ -1823,7 +1896,7 @@
       <div class="top-row" style="margin-top:12px"><div><h1>Prices and area rates</h1><p class="muted" style="margin:0">Changes apply to new bookings. Booked ones keep their price.</p></div></div>
       <div class="card form-sec" style="max-width:720px">
         <h3>Codes for a free first inspection</h3>
-        <p class="muted small" style="margin-top:0">An owner types a code when booking and their first inspection is free. Each owner account and each place gets one free inspection, and you still approve the place's papers before anyone goes. A cancelled booking gives its use back.</p>
+        <p class="muted small" style="margin-top:0">An owner types a code when booking and their first inspection is free. Each owner account gets one free inspection, and you still approve the place's papers before anyone goes. A cancelled booking gives its use back.</p>
         <div id="codes">${(codes || []).length ? codes.map((c) => { const [t, tone] = codeState(c); return `<div class="insp-row" data-code="${esc(c.code)}"><div class="grow"><h4>${esc(c.code)}</h4>
           <div class="muted small">Used ${uses[c.code] || 0}${c.max_uses ? " of " + c.max_uses : ""} · ${c.ends_on ? "last day " + fmtDate(c.ends_on) : "no end date"}${c.note ? " · " + esc(c.note) : ""}</div></div>
           <span class="tag ${tone}">${t}</span>
@@ -1937,7 +2010,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": extra === "papers" ? await renderPapers(arg) : await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "fixes" ? await renderAdminFixes() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -1958,6 +2031,10 @@
     if (!act) return;
     const a = act.dataset.act;
     if (a === "close") location.hash = "#services";
+    if (a === "fix-open") {
+      const ff = act.parentElement.querySelector(".fix-form");
+      if (ff) { ff.hidden = !ff.hidden; act.hidden = !ff.hidden; if (!ff.hidden) ff.querySelector("select").focus(); }
+    }
     if (a === "google") {
       const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: DASH_URL } });
       if (error) toast(error.message);
