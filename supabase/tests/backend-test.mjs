@@ -191,8 +191,8 @@ await a.from("properties").delete().eq("id", studio.data?.id);
 // Admin edits a rate: Salt Lake-style rate for this pin moves it to ×1.5
 const rateB = await boss.from("area_rates").upsert({ pincode: "700028", locality: "Dum Dum", rate_per_sqft: 17500 });
 ok(!rateB.error, "admin adds an area rate");
-const qr = await a.rpc("quote_inspection", { p_property: place.data.id });
-ok(qr.data?.amount_paise === 322500 && qr.data.rate_source === "pincode", "new rate changes new quotes: ₹3,225 at ×1.5");
+const qreq = await a.rpc("quote_inspection", { p_property: place.data.id });
+ok(qreq.data?.amount_paise === 322500 && qreq.data.rate_source === "pincode", "new rate changes new quotes: ₹3,225 at ×1.5");
 const setB = await boss.from("pricing_settings").update({ base_paise: 60000 }).eq("id", 1).select();
 ok(setB.data?.length === 1, "admin changes the base price");
 await boss.from("pricing_settings").update({ base_paise: 50000 }).eq("id", 1);
@@ -409,29 +409,35 @@ ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no 
 await boss.from("reports").upsert({ booking_id: bid3, headline: "Fine", published_at: new Date(Date.now() - 8 * 864e5).toISOString() });
 ok(!!(await a.rpc("request_redo", { p_booking: bid3, p_note: "x" })).error, "no redo more than 7 days after the report");
 
-// ---------- Fix requests: the owner asks us to fix something marked to watch or to fix ----------
-await boss.from("reports").update({ findings: [{ s: "watch", t: "Damp, bedroom 2" }, { s: "ok", t: "Taps fine" }, { s: "bad", t: "Broken latch, balcony door" }] }).eq("booking_id", bid);
-const fixArgs = (item, extra) => ({ p_booking: bid, p_item: item, p_note: "", p_timing: "soon", ...extra });
-ok(!!(await b.rpc("request_fix", fixArgs(0))).error, "another owner can't ask for a fix");
-ok(!!(await a.rpc("request_fix", fixArgs(1))).error, "an item marked fine can't be asked about");
-ok(!!(await a.rpc("request_fix", fixArgs(9))).error, "only an item that's on the report");
-ok(!!(await a.rpc("request_fix", fixArgs(0, { p_timing: "tomorrow" }))).error, "the timing has to be one of the choices");
-ok(!!(await a.rpc("request_fix", { ...fixArgs(0), p_booking: bid3 })).error, "no fix request on a report without that item");
-const fx = await a.rpc("request_fix", fixArgs(0, { p_note: "Same paint please", p_timing: "month" }));
-ok(!fx.error && !!fx.data, "owner asks us to fix the damp " + (fx.error?.message ?? ""));
-const fxRow = (await admin.from("fix_requests").select("*").eq("id", fx.data).single()).data;
-ok(fxRow.item_text === "Damp, bedroom 2" && fxRow.item_level === "watch" && fxRow.status === "new" && fxRow.note === "Same paint please" && fxRow.timing === "month" && fxRow.owner_id === fxRow.owner_id && fxRow.property_id, "the request keeps the item's words, the place, the note and the timing");
-ok(/already asked/.test((await a.rpc("request_fix", fixArgs(0))).error?.message ?? ""), "one request per item");
-ok(!(await a.rpc("request_fix", fixArgs(2))).error, "a different item can be asked about too");
-ok((await a.from("fix_requests").select("id")).data?.length === 2, "the owner sees their requests");
-ok(!(await b.from("fix_requests").select("id")).data?.length, "another owner doesn't");
-ok(!(await a.from("fix_requests").update({ status: "done" }).eq("id", fx.data).select()).data?.length, "the owner can't change the step");
-ok(!!(await a.from("fix_requests").insert({ booking_id: bid, property_id: fxRow.property_id, owner_id: fxRow.owner_id, item_no: 1, item_level: "bad", item_text: "Made up" })).error, "the owner can't write a request directly");
-const fxUp = await boss.from("fix_requests").update({ status: "quoted", admin_note: "Quoted on WhatsApp" }).eq("id", fx.data).select();
-ok(fxUp.data?.[0]?.status === "quoted" && fxUp.data[0].updated_at > fxRow.updated_at, "the admin moves it along");
-ok((await a.from("fix_requests").select("status").eq("id", fx.data).single()).data?.status === "quoted", "the owner sees the new step");
-ok(!!(await boss.from("fix_requests").update({ item_text: "Changed" }).eq("id", fx.data)).error, "the item's words can't be changed");
-ok(!!(await boss.from("fix_requests").update({ status: "maybe" }).eq("id", fx.data)).error, "only the four steps");
+// ---------- Repairs: interest only, and quote requests by email (beta) ----------
+await boss.from("reports").update({ findings: [{ s: "watch", t: "Damp, bedroom 2", u: "soon", k: "waterproofing" }, { s: "ok", t: "Taps fine" }, { s: "bad", t: "Broken latch, balcony door" }] }).eq("booking_id", bid);
+const ps = (await a.from("pricing_settings").select("quote_email").eq("id", 1).single()).data;
+ok(/^[^@]+\+repairs@/.test(ps?.quote_email ?? ""), "quote requests have a placeholder address: " + ps?.quote_email);
+ok(!!(await b.rpc("mark_repair_interest", { p_booking: bid, p_item: 0 })).error, "another owner can't mark interest on this report");
+ok(!!(await a.rpc("mark_repair_interest", { p_booking: bid, p_item: 1 })).error, "an item marked fine can't be marked");
+ok(!!(await a.rpc("mark_repair_interest", { p_booking: bid, p_item: 9 })).error, "only an item that's on the report");
+ok(!(await a.rpc("mark_repair_interest", { p_booking: bid, p_item: 0 })).error, "owner says they'd want us to fix the damp");
+ok(!(await a.rpc("mark_repair_interest", { p_booking: bid, p_item: 0 })).error, "tapping again is harmless");
+ok(!(await a.rpc("mark_repair_interest", { p_booking: bid, p_item: 2 })).error, "and the latch");
+const ri = (await admin.from("repair_interest").select("*").eq("booking_id", bid).order("item_no")).data;
+ok(ri.length === 2 && ri[0].trade === "waterproofing" && ri[0].item_text === "Damp, bedroom 2" && ri[1].trade === "locksmith", "interest is saved once per item, with the report's trade or a guess: " + ri.map((x) => x.trade));
+ok((await a.from("repair_interest").select("item_no")).data?.length === 2 && !(await b.from("repair_interest").select("item_no")).data?.length, "the owner sees their own taps, another owner doesn't");
+ok(!!(await a.from("repair_interest").insert({ booking_id: bid, item_no: 1, property_id: ri[0].property_id, owner_id: ri[0].owner_id, item_level: "bad", item_text: "x", trade: "other" })).error, "the owner can't write interest directly");
+ok((await boss.from("repair_interest").select("trade")).data?.length >= 2, "the admin sees every tap");
+ok(!!(await a.rpc("note_quote_request", { p_booking: bid, p_items: [], p_body: "x" })).error, "a quote request needs at least one item");
+ok(!!(await a.rpc("note_quote_request", { p_booking: bid, p_items: [1], p_body: "x" })).error, "only items to watch or fix");
+ok(!!(await b.rpc("note_quote_request", { p_booking: bid, p_items: [0], p_body: "x" })).error, "another owner can't send one for this report");
+ok(!!(await a.rpc("note_quote_request", { p_booking: bid3, p_items: [0], p_body: "x" })).error, "not before the report is out");
+const qrq = await a.rpc("note_quote_request", { p_booking: bid, p_items: [0, 2], p_body: "Hello, please quote" });
+ok(!qrq.error && !!qrq.data, "owner's quote request is noted " + (qrq.error?.message ?? ""));
+const qreqRow = (await admin.from("repair_quote_requests").select("*").eq("id", qrq.data).single()).data;
+ok(qreqRow.items.length === 2 && qreqRow.items[0].t === "Damp, bedroom 2" && qreqRow.items[0].k === "waterproofing" && qreqRow.items[1].k === "locksmith" && qreqRow.sent_to === ps.quote_email && qreqRow.body === "Hello, please quote", "it keeps the items from the report, the address and the text");
+const qrq2 = await a.rpc("note_quote_request", { p_booking: bid, p_items: [0], p_body: "again" });
+ok(qrq2.data === qrq.data, "a second tap within a minute doesn't count twice");
+ok(!!(await a.from("pricing_settings").update({ quote_email: "me@example.test" }).eq("id", 1).select()).data?.length === false, "an owner can't change the quote address");
+ok(!(await boss.from("pricing_settings").update({ quote_email: "repairs@example.test" }).eq("id", 1)).error, "the admin can");
+ok(!!(await boss.from("pricing_settings").update({ quote_email: "not an email" }).eq("id", 1)).error, "it has to be an email address");
+await boss.from("pricing_settings").update({ quote_email: ps.quote_email }).eq("id", 1);
 
 // ---------- Launch offer: first-visit price, set by the admin ----------
 const anonSt = await anonC.from("pricing_settings").select("first_offer, first_price_paise").eq("id", 1).single();

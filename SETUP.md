@@ -143,12 +143,15 @@ the booking is saved, so the browser can't get round it. Switch a code off at an
 already made with it stay free. Codes live only in the database, never in this repo, so keep them
 out of anything public you don't want them in.
 
-**Fix requests.** On a published report, every item marked to watch or to fix has a "Get this fixed
-by mamaBARI" button. The owner picks when they'd like it done and can add a note; the request shows
-on Admin → Fix requests, where you move it from New to Price sent, Being fixed and Done, and keep
-your own notes. The owner sees the step on their report. There are no prices or tradespeople in the
-site yet: get in touch with the owner and handle each one by hand. Nothing tells you by email yet,
-so the Admin page shows a count of new ones.
+**Repairs (we don't offer them yet).** In the report editor, each finding to watch or to fix has
+how urgent it is (fix now, within a month, keep an eye on it) and who usually fixes it (plumber,
+electrician and so on; left on "guess", it's worked out from the words). The owner sees both, plus:
+- "I'd want mamaBARI to fix this", which only records interest. Admin → Repairs counts the taps by
+  trade, so you know which repair service to build first.
+- "Request repair quotations" (beta): the owner ticks items and gets a ready-written email they can
+  change, which opens in their own email app to the address set on Admin → Repairs, with the subject
+  "mamaBARI repair quote request: " and the booking ref. The contractor's reply goes to the owner.
+  Admin → Repairs lists each request. The address starts as the business Gmail with +repairs.
 
 **Launch price (off).** The older launch offer is switched off: without a code a first inspection
 costs ₹1,499 like the next four. If you switch it back on, each owner's first inspection costs the

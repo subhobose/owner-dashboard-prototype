@@ -25,8 +25,25 @@
     none: ["Papers not sent yet", "grey"], uploaded: ["Papers sent · we're checking them", "teal"],
     verified: ["Papers checked", "green"], rejected: ["We need a bit more", "grey"], declined: ["Couldn't confirm", "grey"],
   };
-  const FIX_ST = { new: ["Asked", "grey"], quoted: ["Price sent", "teal"], in_progress: ["Being fixed", "teal"], done: ["Fixed", "green"] };
-  const FIX_WHEN = { soon: "As soon as possible", month: "Within a month", flexible: "No rush" };
+  // Repairs: we don't offer them yet. Each item to watch or to fix shows how urgent it is and who usually fixes it.
+  const TRADES = { plumber: ["Plumber", "a plumber"], electrician: ["Electrician", "an electrician"], carpenter: ["Carpenter", "a carpenter"],
+    mason: ["Mason", "a mason"], waterproofing: ["Waterproofing", "a waterproofing specialist"], painter: ["Painter", "a painter"],
+    locksmith: ["Locksmith", "a locksmith"], pest: ["Pest control", "pest control"], appliance: ["Appliance repair", "an appliance repairer"],
+    cleaner: ["Cleaner", "a cleaner"], other: ["Other", "a handyman"] };
+  const URGENCY = { now: "Fix now", soon: "Fix within a month", watch: "Keep an eye on it" };
+  // The same guess the database makes (trade_guess) when a report item doesn't name a trade.
+  function tradeGuess(t) {
+    t = String(t || "");
+    const m = [[/damp|seep|leak.*(roof|ceiling|wall)|waterproof|mould|mold/i, "waterproofing"], [/tap|drain|pipe|leak|flush|toilet|commode|geyser|tank|basin|sink|shower|water/i, "plumber"],
+      [/switch|socket|wir|meter|light|fan|mcb|fuse|electric|power|earthing/i, "electrician"], [/lock|latch|key/i, "locksmith"],
+      [/door|window|cupboard|wardrobe|hinge|frame|wood/i, "carpenter"], [/crack|plaster|tile|floor|brick|ceiling|wall|balcony/i, "mason"],
+      [/paint|peel|stain/i, "painter"], [/termite|pest|cockroach|\brats?\b|\bants?\b/i, "pest"], [/\bac\b|fridge|washing|appliance|inverter|chimney/i, "appliance"],
+      [/dust|dirt|clean|garbage|smell/i, "cleaner"]].find(([re]) => re.test(t));
+    return m ? m[1] : "other";
+  }
+  const tradeOf = (f) => (f.k && TRADES[f.k] ? f.k : tradeGuess(f.t));
+  const urgencyOf = (f) => (f.u && URGENCY[f.u] ? f.u : f.s === "bad" ? "soon" : "watch");
+  let quoteAddr = "";
   const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
   const STATUS = {
     awaiting_payment: ["Not paid yet", "grey"], paid: ["Paid · confirming time", "teal"], scheduled: ["Visit scheduled", "teal"],
@@ -225,9 +242,9 @@
       sb.from("bookings").select("*").eq("owner_id", me.user.id).order("created_at", { ascending: false }),
       sb.from("reports").select("*"),
       sb.from("inspectors").select("id, name, photo_path, police_verified_on"),
-      sb.from("pricing_settings").select("first_offer, first_price_paise").eq("id", 1).maybeSingle(),
+      sb.from("pricing_settings").select("first_offer, first_price_paise, quote_email").eq("id", 1).maybeSingle(),
     ]);
-    if (offer.data) offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise };
+    if (offer.data) { offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise }; quoteAddr = offer.data.quote_email || ""; }
     const err = places.error || bookings.error || reports.error || inspectors.error;
     if (err) throw err;
     cache = { places: places.data, bookings: bookings.data, reports: reports.data, inspectors: inspectors.data };
@@ -923,23 +940,41 @@
       ${ready.length ? `<p class="muted small" style="margin:10px 0 0">The owner can already watch ${ready.length > 1 ? "these" : "it"} on their booking.</p>` : ""}</div>`;
   }
 
-  // Anything marked to watch or to fix gets a button to ask us to fix it. We handle each request by hand.
-  function reportFindings(rep, b, pl, fixes) {
+  // Each item to watch or to fix shows how urgent it is and who usually fixes it, with a button that
+  // only records interest: we don't offer repairs yet.
+  function reportFindings(rep, wants) {
     return (rep.findings || []).map((f, i) => {
       const row = `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`;
       if (f.s !== "watch" && f.s !== "bad") return row;
-      const fx = fixes.find((x) => x.item_no === i);
-      if (fx) return row + `<p class="small fix-line" style="margin:2px 0 10px 30px">You asked us to fix this on ${esc(fmtDate(fx.created_at.slice(0, 10)))}. <span class="tag ${FIX_ST[fx.status][1]}">${esc(FIX_ST[fx.status][0])}</span></p>`;
-      return row + `<div class="fix-line" style="margin:2px 0 10px 30px">
-        <button class="btn btn-accent small" type="button" data-act="fix-open" data-i="${i}" style="padding:6px 12px">Get this fixed by mamaBARI</button>
-        <form class="fix-form form-sec" data-i="${i}" hidden novalidate style="margin-top:10px">
-          <p class="small" style="margin:0 0 8px"><b>${esc(f.t)}</b><br><span class="muted">${esc(pl ? pl.label : placeName(b.property_id))} · Ref ${esc(b.ref)}</span></p>
-          <label class="fld">When would you like it done?<select name="timing">${Object.entries(FIX_WHEN).map(([v, l]) => `<option value="${v}" ${v === "flexible" ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-          <label class="fld">Anything we should know? (optional)<textarea name="note" rows="2" maxlength="1000" placeholder="e.g. Please use the same paint colour"></textarea></label>
-          <button class="btn btn-primary" type="submit">Ask for a fix</button>
-          <p class="muted small" style="margin:8px 0 0">We'll look at it and get back to you with a price. Nothing is booked or charged until you say yes.</p>
-        </form></div>`;
+      const wanted = wants.some((x) => x.item_no === i);
+      return row + `<div class="fix-line" style="margin:0 0 12px 30px">
+        <div class="muted small">${esc(URGENCY[urgencyOf(f)])} · usually ${esc(TRADES[tradeOf(f)][1])}</div>
+        ${wanted ? `<p class="small" style="margin:6px 0 0">✓ You'd want us to fix this. We don't offer repairs yet. We'll tell you when we do.</p>`
+          : `<button class="btn btn-ghost small" type="button" data-act="want-fix" data-i="${i}" style="padding:6px 12px;margin-top:6px">I'd want mamaBARI to fix this</button>`}</div>`;
     }).join("");
+  }
+
+  // Beta: the owner emails a list of items to fix from their own mail app, and a repair professional replies.
+  const quoteSubject = (b) => "mamaBARI repair quote request: " + b.ref;
+  function quoteBody(rep, b, pl, picked) {
+    const items = picked.map((i, n) => { const f = rep.findings[i]; return `${n + 1}. ${f.t} (${URGENCY[urgencyOf(f)].toLowerCase()}; usually ${TRADES[tradeOf(f)][1]})`; });
+    const where = pl ? [pl.label, pl.locality, "Kolkata " + (pl.pincode || "")].filter(Boolean).join(", ") : "Kolkata";
+    const name = (me.profile && me.profile.full_name) || "";
+    return `Hello,\n\nPlease send me a quotation for these repairs at my place:\n\n${items.join("\n")}\n\nPlace: ${where}\nFrom my mamaBARI inspection report, ref ${b.ref}${b.visit_date ? ", visit on " + fmtDate(b.visit_date) : ""}.\n\nPlease include labour and materials, and when you could do the work.\n\nThank you${name ? ",\n" + name : ""}`;
+  }
+  function quoteCard(rep, b, quotes) {
+    const items = (rep.findings || []).map((f, i) => [f, i]).filter(([f]) => f.s === "watch" || f.s === "bad");
+    if (!items.length || !quoteAddr) return "";
+    const last = quotes[0];
+    return `<div class="card" id="quote-card" style="margin-top:14px">
+      <h3 style="margin:0 0 4px">Request repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h3>
+      <p class="muted small" style="margin:0 0 10px">Tick what you'd like fixed. Your request goes to a trusted repair professional, who replies to you with a quotation. Nothing is booked until you agree with them.</p>
+      ${last ? `<p class="small" style="margin:0 0 10px">You asked for a quotation on ${esc(fmtDate(last.created_at.slice(0, 10)))}. You can ask again.</p>` : ""}
+      ${items.map(([f, i]) => `<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 6px"><input type="checkbox" class="q-item" value="${i}" checked> <span>${ICON[f.s]} ${esc(f.t)}</span></label>`).join("")}
+      <label class="fld" style="margin-top:10px">Your email. Change anything you like.<textarea id="q-body" rows="12" maxlength="5000"></textarea></label>
+      <p class="muted small" style="margin:6px 0 10px">It opens in your own email app, to <b>${esc(quoteAddr)}</b> with the subject <b>${esc(quoteSubject(b))}</b>. If nothing opens, copy the text and send it from any email.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" type="button" data-act="quote-send">Open in my email</button><button class="btn btn-ghost" type="button" data-act="quote-copy">Copy the text</button></div>
+    </div>`;
   }
 
   async function renderBooking(ref, justPaid) {
@@ -950,7 +985,8 @@
     if (!b) { toast("Booking not found."); location.hash = "#inspections"; return; }
     const s = svc(b.service_id), rep = reportFor(b.id);
     const pl = cache.places.find((p) => p.id === b.property_id);
-    const fixes = rep ? ((await sb.from("fix_requests").select("item_no, status, created_at").eq("booking_id", b.id)).data || []) : [];
+    const wants = rep ? ((await sb.from("repair_interest").select("item_no").eq("booking_id", b.id)).data || []) : [];
+    const quotes = rep ? ((await sb.from("repair_quote_requests").select("created_at").eq("booking_id", b.id).order("created_at", { ascending: false })).data || []) : [];
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
@@ -997,7 +1033,7 @@
       ${rep ? `<div class="card report-card">
           <div id="vid-slot"></div>
           <h2 style="font-size:1.5rem;margin:16px 0 6px">${esc(rep.headline || "Inspection summary")}</h2>
-          ${reportFindings(rep, b, pl, fixes)}
+          ${reportFindings(rep, wants)}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
           ${b.redo_requested_at ? `<p class="small" style="margin:14px 0 0">You asked for a free redo on ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}: “${esc(b.redo_note)}”. We'll be in touch to set it up.</p>`
@@ -1006,7 +1042,7 @@
                 <label class="fld">Which room, and what was missed<textarea name="note" rows="2" maxlength="500" placeholder="e.g. The second balcony wasn't filmed"></textarea></label>
                 <button class="btn btn-accent" type="submit">Ask for a redo</button>
                 <p class="muted small" style="margin:8px 0 0">Free within 7 days of the report.</p></form></details>` : ""}
-        </div>`
+        </div>${quoteCard(rep, b, quotes)}`
       : b.status !== "cancelled" && b.status !== "awaiting_payment" ? `<ul class="timeline card" style="padding:20px 20px 20px 44px">${steps.map(([t, done, sub]) => `<li class="${done ? "done" : ""}"><b>${done ? "✓ " : ""}${esc(t)}</b>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</li>`).join("")}</ul>` : ""}
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
         <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
@@ -1018,14 +1054,39 @@
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}</div>
         <div><b>Notes</b>${esc(b.notes || "—")}</div>
       </div></div>`;
-    view.querySelectorAll(".fix-form").forEach((ff) => ff.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(ff), btn = ff.querySelector("button[type=submit]");
+    view.querySelectorAll('[data-act="want-fix"]').forEach((btn) => btn.addEventListener("click", async () => {
       btn.disabled = true;
-      const { error: err } = await sb.rpc("request_fix", { p_booking: b.id, p_item: Number(ff.dataset.i), p_note: String(fd.get("note") || "").trim(), p_timing: String(fd.get("timing") || "flexible") });
+      const { error: err } = await sb.rpc("mark_repair_interest", { p_booking: b.id, p_item: Number(btn.dataset.i) });
       if (err) { btn.disabled = false; toast(err.message); return; }
-      toast("Got it. We'll get back to you with a price."); renderBooking(ref);
+      toast("Noted. We don't offer repairs yet. We'll tell you when we do."); renderBooking(ref);
     }));
+    const qc = document.getElementById("quote-card");
+    if (qc) {
+      const qb = document.getElementById("q-body");
+      const picked = () => [...qc.querySelectorAll(".q-item:checked")].map((x) => Number(x.value));
+      const fill = () => { if (!qb.dataset.edited) qb.value = quoteBody(rep, b, pl, picked()); };
+      fill();
+      qb.addEventListener("input", () => { qb.dataset.edited = "1"; });
+      qc.querySelectorAll(".q-item").forEach((x) => x.addEventListener("change", fill));
+      const note = async () => {
+        if (!picked().length) { toast("Tick at least one thing to fix."); return false; }
+        if (!qb.value.trim()) { toast("Write something in the email first."); return false; }
+        const { error: err } = await sb.rpc("note_quote_request", { p_booking: b.id, p_items: picked(), p_body: qb.value });
+        if (err) { toast(err.message); return false; }
+        return true;
+      };
+      qc.querySelector('[data-act="quote-send"]').addEventListener("click", async () => {
+        if (!(await note())) return;
+        const href = "mailto:" + quoteAddr + "?subject=" + encodeURIComponent(quoteSubject(b)) + "&body=" + encodeURIComponent(qb.value.replace(/\r?\n/g, "\r\n"));
+        window.__lastMailto = href;
+        location.href = href;
+      });
+      qc.querySelector('[data-act="quote-copy"]').addEventListener("click", async () => {
+        if (!(await note())) return;
+        const all = "To: " + quoteAddr + "\nSubject: " + quoteSubject(b) + "\n\n" + qb.value;
+        try { await navigator.clipboard.writeText(all); toast("Copied, with the address and subject."); } catch (e) { qb.select(); toast("Select all and copy the text."); }
+      });
+    }
     const rf = document.getElementById("redo-form");
     if (rf) rf.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1089,13 +1150,13 @@
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
-    const { count: newFixes } = await sb.from("fix_requests").select("id", { count: "exact", head: true }).eq("status", "new");
+    const { count: quoteCount } = await sb.from("repair_quote_requests").select("id", { count: "exact", head: true });
     const groups = [
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn ${newFixes ? "btn-primary" : "btn-accent"}" href="#admin/fixes">Fix requests${newFixes ? " (" + newFixes + " new)" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
@@ -1375,6 +1436,7 @@
         <h3>Report ${r.published_at ? '<span class="tag green" style="margin-left:6px">Published</span>' : '<span class="tag grey" style="margin-left:6px">Draft</span>'}</h3>
         <label class="fld">Headline<input name="headline" maxlength="160" value="${esc(r.headline)}" placeholder="e.g. Mostly fine. One damp patch to watch."></label>
         <div class="fld" style="margin-bottom:6px">Findings</div>
+        <p class="muted small" style="margin:0 0 8px">For anything to watch or to fix, say how urgent it is and who usually fixes it. The owner sees both.</p>
         <div id="findings">${(r.findings || []).map(findingRow).join("")}</div>
         <button class="btn btn-accent" type="button" data-act="add-finding" style="margin:6px 0 14px">+ Add a finding</button>
         <label class="fld">Your summary<textarea name="summary" rows="7" maxlength="6000" placeholder="What you saw, what to watch, what to fix, in plain words.">${esc(r.summary)}</textarea></label>
@@ -1452,9 +1514,11 @@
       e.preventDefault();
       const publish = Number((submitter || {}).dataset ? submitter.dataset.publish : 0);
       const fd = new FormData(form);
-      const findings = [...form.querySelectorAll(".f-row")].map((row) => ({
-        s: row.querySelector("select").value, t: row.querySelector("input").value.trim(),
-      })).filter((f) => f.t);
+      const findings = [...form.querySelectorAll("#findings .f-row")].map((row) => {
+        const f = { s: row.querySelector(".f-s").value, t: row.querySelector(".f-t").value.trim() };
+        if (f.s !== "ok") { f.u = row.querySelector(".f-u").value; f.k = row.querySelector(".f-k").value || tradeGuess(f.t); }
+        return f;
+      }).filter((f) => f.t);
       const url = String(fd.get("video_url") || "").trim();
       if (url && !/^https:\/\//.test(url)) { toast("The video link should start with https://"); return; }
       const row = { booking_id: b.id, headline: String(fd.get("headline") || "").trim() || null, summary: String(fd.get("summary") || "").trim() || null, findings, video_url: url || null };
@@ -1522,46 +1586,53 @@
 
   // ---------- Admin: checking each place's papers ----------
   const DECISION = { verified: "approved", rejected: "asked for more", declined: "declined" };
-  // ---------- Fix requests: owners ask us to fix something from a report. Handled by hand for now. ----------
-  async function renderAdminFixes() {
+  // ---------- Repairs: interest by trade, and quote requests (beta). We don't offer repairs yet. ----------
+  async function renderAdminRepairs() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
-    const { data, error } = await sb.from("fix_requests")
-      .select("id, item_no, item_level, item_text, note, timing, status, admin_note, created_at, updated_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)")
-      .order("created_at", { ascending: true });
+    const [ints, qs, st] = await Promise.all([
+      sb.from("repair_interest").select("item_text, item_level, trade, owner_id, created_at, bookings(ref), properties(label, locality)").order("created_at", { ascending: false }),
+      sb.from("repair_quote_requests").select("items, sent_to, created_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)").order("created_at", { ascending: false }),
+      sb.from("pricing_settings").select("quote_email").eq("id", 1).maybeSingle(),
+    ]);
+    const error = ints.error || qs.error || st.error;
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    if (location.hash !== "#admin/fixes") return;
-    const groups = [["New", "new"], ["Price sent", "quoted"], ["Being fixed", "in_progress"], ["Done", "done"]];
+    if (!["#admin/repairs", "#admin/fixes"].includes(location.hash)) return;
+    const by = {};
+    ints.data.forEach((x) => { const k = TRADES[x.trade] ? x.trade : "other"; (by[k] = by[k] || { taps: 0, owners: new Set() }).taps++; by[k].owners.add(x.owner_id); });
+    const ranked = Object.entries(by).sort((p, q) => q[1].taps - p[1].taps);
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Fix requests</h1><p class="muted" style="margin:0">Owners ask us to fix something from their report. Get in touch, send a price, and move each one along. Owners see the step it's at on their report.</p></div></div>
-      ${groups.map(([title, st]) => {
-        const rows = data.filter((x) => x.status === st);
-        if (!rows.length) return "";
-        return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
-          ${rows.map((x) => { const o = x.profiles || {}, pl = x.properties || {}; return `<form class="card fix-admin" data-id="${esc(x.id)}" novalidate style="margin-bottom:12px">
-            <div class="finding" style="margin:0"><span>${ICON[x.item_level] || "•"}</span><span><b>${esc(x.item_text)}</b></span></div>
-            <div class="kv">
-              <div><b>Place</b>${esc([pl.label, pl.locality, pl.pincode].filter(Boolean).join(", "))}</div>
-              <div><b>Owner</b>${esc(o.full_name || "")}${o.email ? `<br><span class="small">${esc(o.email)}</span>` : ""}${o.phone ? `<br><span class="small">${esc(o.phone)}</span>` : ""}</div>
-              <div><b>Booking</b>${x.bookings ? `<a href="#admin/${esc(x.bookings.ref)}">${esc(x.bookings.ref)}</a>` : "—"}</div>
-              <div><b>When</b>${esc(FIX_WHEN[x.timing] || x.timing)}</div>
-              <div><b>Asked</b>${esc(fmtDate(x.created_at.slice(0, 10)))}</div>
-              <div><b>Their note</b>${esc(x.note || "—")}</div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
-              <label class="fld" style="margin:0">Step<select name="status">${groups.map(([l, v]) => `<option value="${v}" ${v === x.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-              <label class="fld" style="margin:0;flex:1;min-width:200px">Your notes (only admins see these)<input name="admin_note" maxlength="1000" value="${esc(x.admin_note || "")}" placeholder="e.g. Quoted ₹2,400 on WhatsApp"></label>
-              <button class="btn btn-primary" type="submit">Save</button>
-            </div></form>`; }).join("")}`;
-      }).join("") || `<div class="card"><p class="muted" style="margin:0">No fix requests yet. Owners can ask from any report item marked to watch or to fix.</p></div>`}`;
-    view.querySelectorAll(".fix-admin").forEach((fm) => fm.addEventListener("submit", async (e) => {
+      <div class="top-row" style="margin-top:12px"><div><h1>Repairs</h1><p class="muted" style="margin:0">We don't offer repairs yet. Owners tap "I'd want mamaBARI to fix this" on report items, so you can see which repair service to build first. Quote requests (beta) go by email to the address below.</p></div></div>
+      <form class="card form-sec" id="quote-addr" novalidate>
+        <label class="fld">Where quote requests go<input name="quote_email" type="email" maxlength="200" value="${esc((st.data && st.data.quote_email) || "")}" required></label>
+        <p class="muted small" style="margin:0 0 10px">Owners send from their own email app with the subject "mamaBARI repair quote request: " and their booking ref, so the contractor's reply goes straight to them.</p>
+        <button class="btn btn-primary" type="submit">Save address</button></form>
+      <div class="section-title"><h2>Interest by trade</h2><span class="muted small">${ints.data.length} ${ints.data.length === 1 ? "tap" : "taps"}</span></div>
+      ${ranked.length ? `<div class="card"><table class="small" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Trade</th><th style="text-align:right">Items</th><th style="text-align:right">Owners</th></tr></thead>
+        <tbody>${ranked.map(([k, v]) => `<tr data-trade="${esc(k)}"><td>${esc(TRADES[k][0])}</td><td style="text-align:right">${v.taps}</td><td style="text-align:right">${v.owners.size}</td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="card"><p class="muted" style="margin:0">No taps yet.</p></div>`}
+      <div class="section-title"><h2>Quote requests (beta)</h2><span class="muted small">${qs.data.length}</span></div>
+      ${qs.data.length ? qs.data.map((x) => { const o = x.profiles || {}, pl = x.properties || {}; return `<div class="card quote-req" style="margin-bottom:12px">
+        <div class="kv" style="margin-top:0">
+          <div><b>Asked</b>${esc(fmtDate(x.created_at.slice(0, 10)))}</div>
+          <div><b>Owner</b>${esc(o.full_name || "")}${o.email ? `<br><span class="small">${esc(o.email)}</span>` : ""}${o.phone ? `<br><span class="small">${esc(o.phone)}</span>` : ""}</div>
+          <div><b>Place</b>${esc([pl.label, pl.locality, pl.pincode].filter(Boolean).join(", "))}</div>
+          <div><b>Booking</b>${x.bookings ? `<a href="#admin/${esc(x.bookings.ref)}">${esc(x.bookings.ref)}</a>` : "—"}</div>
+          <div><b>Sent to</b>${esc(x.sent_to)}</div>
+        </div>
+        <ul class="small" style="margin:10px 0 0;padding-left:18px">${(x.items || []).map((f) => `<li>${esc(f.t)} <span class="muted">(${esc(URGENCY[urgencyOf(f)].toLowerCase())}; ${esc((TRADES[f.k] || TRADES.other)[0])})</span></li>`).join("")}</ul></div>`; }).join("")
+        : `<div class="card"><p class="muted" style="margin:0">No quote requests yet.</p></div>`}
+      ${ints.data.length ? `<details class="card" style="margin-top:14px"><summary class="small" style="cursor:pointer">Every tap (${ints.data.length})</summary>
+        ${ints.data.map((x) => `<div class="small" style="margin-top:8px">${ICON[x.item_level] || "•"} ${esc(x.item_text)} <span class="muted">· ${esc((TRADES[x.trade] || TRADES.other)[0])} · ${esc(x.properties ? x.properties.label : "")} · ${x.bookings ? esc(x.bookings.ref) : ""} · ${esc(fmtDate(x.created_at.slice(0, 10)))}</span></div>`).join("")}</details>` : ""}`;
+    document.getElementById("quote-addr").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const fd = new FormData(fm);
-      const { error: err } = await sb.from("fix_requests").update({ status: String(fd.get("status")), admin_note: String(fd.get("admin_note") || "").trim() || null }).eq("id", fm.dataset.id);
+      const v = String(new FormData(e.target).get("quote_email") || "").trim();
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) { toast("That doesn't look like an email address."); return; }
+      const { error: err } = await sb.from("pricing_settings").update({ quote_email: v }).eq("id", 1);
       if (err) { toast(err.message); return; }
-      toast("Saved."); renderAdminFixes();
-    }));
+      toast("Saved. New quote requests go to " + v + "."); renderAdminRepairs();
+    });
   }
 
   async function renderAdminPlaces() {
@@ -1988,10 +2059,15 @@
 
   function findingRow(f) {
     f = f || { s: "ok", t: "" };
+    const fixable = f.s === "watch" || f.s === "bad";
     return `<div class="f-row">
-      <select aria-label="How it looks">${[["ok", "✅ Fine"], ["watch", "🟡 Watch"], ["bad", "🔴 Fix"]].map(([v, l]) => `<option value="${v}" ${v === f.s ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <input maxlength="300" value="${esc(f.t)}" placeholder="e.g. Bedroom 2: damp patch on the north wall" aria-label="Finding">
-      <button type="button" class="btn btn-ghost" data-act="del-finding" aria-label="Remove">✕</button></div>`;
+      <select class="f-s" aria-label="How it looks">${[["ok", "✅ Fine"], ["watch", "🟡 Watch"], ["bad", "🔴 Fix"]].map(([v, l]) => `<option value="${v}" ${v === f.s ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <input class="f-t" maxlength="300" value="${esc(f.t)}" placeholder="e.g. Bedroom 2: damp patch on the north wall" aria-label="Finding">
+      <button type="button" class="btn btn-ghost" data-act="del-finding" aria-label="Remove">✕</button>
+      <div class="f-more" style="grid-column:1/-1;display:${fixable ? "flex" : "none"};gap:8px;flex-wrap:wrap">
+        <select class="f-u" aria-label="How urgent" style="flex:1;min-width:150px">${Object.entries(URGENCY).map(([v, l]) => `<option value="${v}" ${v === (fixable ? urgencyOf(f) : "watch") ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select class="f-k" aria-label="Who usually fixes it" style="flex:1;min-width:150px"><option value="">Trade: guess from the words</option>${Object.entries(TRADES).map(([v, l]) => `<option value="${v}" ${v === f.k ? "selected" : ""}>${l[0]}</option>`).join("")}</select>
+      </div></div>`;
   }
 
   // ---------- Router ----------
@@ -2010,7 +2086,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": extra === "papers" ? await renderPapers(arg) : await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "fixes" ? await renderAdminFixes() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "repairs" || arg === "fixes" ? await renderAdminRepairs() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
@@ -2020,6 +2096,10 @@
   }
 
   // ---------- Events ----------
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest && e.target.closest(".f-row .f-s");
+    if (sel) { const more = sel.closest(".f-row").querySelector(".f-more"); if (more) more.style.display = sel.value === "ok" ? "none" : "flex"; }
+  });
   document.addEventListener("click", async (e) => {
     const open = e.target.closest("[data-open]");
     if (open) { location.hash = "#service/" + open.dataset.open; return; }
@@ -2031,10 +2111,7 @@
     if (!act) return;
     const a = act.dataset.act;
     if (a === "close") location.hash = "#services";
-    if (a === "fix-open") {
-      const ff = act.parentElement.querySelector(".fix-form");
-      if (ff) { ff.hidden = !ff.hidden; act.hidden = !ff.hidden; if (!ff.hidden) ff.querySelector("select").focus(); }
-    }
+
     if (a === "google") {
       const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: DASH_URL } });
       if (error) toast(error.message);
