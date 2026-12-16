@@ -387,7 +387,7 @@
       </div>
       ${b.code ? `<div class="safe-grid" style="text-align:left">
         <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.code)}</div>
-          <div class="muted small">Our inspector says this aloud on camera at your door, so you know the video is from your place. Only you and the inspector have it, so keep it to yourself.</div></div>
+          <div class="muted small">Read this to the inspector on the short call at your door: only it unlocks their recording, so you know the video is from your place. Only you have it, so keep it to yourself.</div></div>
         <div class="card"><div class="muted small">Your inspector</div>
           <div class="insp-card" style="margin-top:8px"><span class="ph" aria-hidden="true">🧑</span><div><b>R. Das</b> <span class="muted small">(sample)</span>
           <div class="small"><span class="ok-badge">✓ Police-verified</span></div></div></div>

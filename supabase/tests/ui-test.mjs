@@ -115,7 +115,7 @@ ok(await p.until(() => text(p.d).includes("This is your 1st inspection")), "pric
 const pb = () => p.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
 ok(pb().includes("Launch offer: first inspection ₹750") && pb().includes("Total₹750") && pb().includes("your next 4 cost ₹1,499 each") && pb().includes("From your 6th, this place costs ₹3,338"), "shows the ₹750 launch offer, 4 at ₹1,499 next, and ₹3,338 after: " + pb().slice(0, 300));
 ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes("Salt Lake rate"), "shows how ₹3,338 is worked out");
-ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code, said on camera"), "the 8 steps show on the booking page before paying");
+ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code unlocks the camera"), "the 8 steps show on the booking page before paying");
 ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
 const bf = p.d.getElementById("book-form");
 ok(text(p.d).includes("Papers for this place") && text(p.d).includes("We're checking them") && !bf.querySelector("[name=proof]"), "booking shows the papers are being checked");
@@ -378,7 +378,7 @@ ok(qbody.value.includes("Please send me a quotation") && qbody.value.includes("1
 ok(qform.textContent.includes("mamaBARI repair quote request: " + ref) && !/\+repairs@/.test(qform.textContent) && qform.textContent.includes("ui.owner@example.test"), "it shows the subject and where replies go, not the repairs address");
 qbody.value = qbody.value.replace("Hello,", "Hello there,"); qbody.dispatchEvent(new own.w.Event("input"));
 qform.querySelector('[data-act="quote-send"]').click();
-ok(await own.until(() => !own.d.getElementById("sheet-bg").classList.contains("open") && own.d.getElementById("toast").textContent.includes("Sent. A copy is on its way")), "sending closes the pop-up and says a copy is coming");
+ok(await own.until(() => !own.d.getElementById("sheet-bg").classList.contains("open") && own.d.getElementById("toast").textContent.includes("you’ll get a copy by email")), "sending closes the pop-up and says a copy is coming");
 const { data: qrs } = await admin.from("repair_quote_requests").select("*");
 ok(qrs?.length === 1 && qrs[0].body.includes("Hello there,") && qrs[0].items[0].k === "waterproofing" && qrs[0].subject === "mamaBARI repair quote request: " + ref, "the owner's edited request is saved to be emailed");
 ok((await admin.from("notifications").select("kind").eq("kind", "repair_quote")).data.length === 1, "and queued");

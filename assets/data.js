@@ -25,7 +25,7 @@ window.SERVICES = [
       "Doors, locks, windows and grilles checked",
       "One-page summary: what's fine, what needs watching, what needs fixing",
       "A private visit code you read to the inspector at the door: only it unlocks their camera",
-      "Join a short call at the door if you like",
+      "A short call at the door to check the inspector (or we check them in for you)",
       "A free redo if a room was missed and you tell us within 7 days",
     ],
     notIncluded: "Repairs, cleaning or paying bills. We'll flag what needs doing and you decide.",

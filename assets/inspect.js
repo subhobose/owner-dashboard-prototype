@@ -80,6 +80,7 @@
       demoBar: "Sample page. No video is sent anywhere.", loading: "Opening…", serverDown: "Couldn't reach the office server just now. Try again in a few minutes, and tell the office if it keeps happening.", serverErr: "Something went wrong on the office server, so your visits couldn't load. Try again in a few minutes, and tell the office if it keeps happening.", couldntLoad: "Couldn't fetch the visit list. Showing the last one.",
     },
   };
+  const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
   let lang = "en";                     // opens in English every time; the button switches to Bengali
   const t = (k) => T[lang][k];
 
@@ -214,8 +215,9 @@
     const p = v.properties || {};
     const f = fmtDay(v);
     const sent = (v.videos || []).some((x) => x.status === "ready");
-    const where = [p.address, p.locality, p.pincode && "Kolkata " + p.pincode].filter(Boolean).join(", ");
-    const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${p.floor_no} ${t("floor")}`) : "";
+    const addr = String(p.address || "");
+    const where = [p.address, p.locality && !addr.includes(p.locality) && p.locality, p.pincode && !addr.includes(p.pincode) && "Kolkata " + p.pincode].filter(Boolean).join(", ");
+    const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${lang === "en" ? ordinal(p.floor_no) : p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
     const icons = v.live_link ? ["📹", "🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
     const ok = !!v.door_verified_at, locked = !ok && !!v.door_code_locked_at;

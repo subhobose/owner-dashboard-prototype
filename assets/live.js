@@ -956,7 +956,7 @@
   }
 
   // The door check: when, and how, the inspector was let in to record.
-  const doorWhen = (b) => b.door_verified_at ? new Date(b.door_verified_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: myTz() }) : "";
+  const doorWhen = (b, tz) => b.door_verified_at ? new Date(b.door_verified_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz || myTz() }) : "";
   const doorLine = (b) => !b.door_verified_at ? ""
     : b.door_verified_how === "admin" ? `The inspector was checked in at the door by mamaBARI on ${doorWhen(b)}.`
     : `The inspector was checked in at the door with your code on ${doorWhen(b)}.`;
@@ -1100,7 +1100,7 @@
         const { error: err } = await sb.rpc("send_quote_request", { p_booking: b.id, p_items: picked(), p_body: qb.value });
         if (err) { btn.disabled = false; btn.textContent = "Send request"; toast(err.message); return; }
         closeSheet();
-        toast("Sent. A copy is on its way to your inbox.");
+        toast("Got it. We’re sending your request now, and you’ll get a copy by email.");
         renderBooking(ref);
       });
     });
@@ -1412,7 +1412,7 @@
         ${w.local ? `<p class="muted small" style="margin:2px 0 0">Owner's time: ${esc(w.local)}</p>` : ""}</div>${tag(b.status, b)}</div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}${o.time_zone ? "<br>Time zone " + esc(o.time_zone) : ""}</div>
-        <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode ? " " + esc(pl.pincode) : ""}</div>
+        <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode && !String(pl.address || "").includes(pl.pincode) ? " " + esc(pl.pincode) : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}<br>${esc(b.key_contact_phone || "")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}${b.notes ? "<br>“" + esc(b.notes) + "”" : ""}<br>Summary in ${esc(b.summary_language || "English")}</div>
       </div></div>
@@ -1420,7 +1420,7 @@
       <div class="safe-grid">
         <div class="card" id="door-admin"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
           <div class="muted small">Only the owner has this. On the call at the door they check the inspector and read it out, and it unlocks the inspector's recording. Don't send it to the inspector or the key holder.</div>
-          <p class="small" style="margin:8px 0 0">${b.door_verified_at ? `<b>✓ Checked in ${esc(doorWhen(b))}</b>${b.door_verified_how === "admin" ? " (by an admin)" : " (owner's code)"}`
+          <p class="small" style="margin:8px 0 0">${b.door_verified_at ? `<b>✓ Checked in ${esc(doorWhen(b, "Asia/Kolkata"))} IST</b>${b.door_verified_how === "admin" ? " (by an admin)" : " (owner's code)"}`
             : b.door_code_locked_at ? `<b style="color:var(--teal)">🔒 Locked after 5 wrong codes</b>` : b.door_code_tries ? `${b.door_code_tries} wrong ${b.door_code_tries === 1 ? "try" : "tries"} so far` : "Not checked in yet"}</p>
           ${!b.door_verified_at && b.inspector_id && ["scheduled", "visited"].includes(b.status) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${b.door_code_locked_at ? `<button class="btn btn-accent" type="button" data-act="door-unlock" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Let them try again</button>` : ""}<button class="btn btn-ghost" type="button" data-act="door-admin" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Check them in myself</button></div>
           <p class="muted small" style="margin:6px 0 0">Check them in yourself only once you've seen them at the door, for example on a call with the owner.</p>` : ""}</div>
@@ -2094,8 +2094,22 @@
       </div></div>`;
   }
 
+  // A sample report anyone can open from the landing page. Made-up data from data.js, marked as an example.
+  function renderSample() {
+    const r = (window.OWNER && (window.OWNER.inspections || []).find((x) => x.id === "INS-2026-09")) || null;
+    if (!r) { view.innerHTML = `<div class="card"><b>The sample report isn't available.</b><p><a class="btn btn-accent" href="./">Back to mamaBARI</a></p></div>`; return; }
+    view.innerHTML = `<div class="card"><span class="tag">Sample · an illustration, not a real place</span>
+      <h2 style="margin:10px 0 4px">What a report looks like</h2>
+      <p class="muted small">After each visit you get the full video and a short summary like this one in your dashboard.</p></div>
+      <div class="card"><video controls playsinline preload="metadata" src="${esc(r.video)}" style="width:100%;border-radius:12px;background:#000"></video>
+      <h3 style="margin:12px 0 6px">${esc(r.headline)}</h3>
+      ${(r.findings || []).map((f) => `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`).join("")}
+      <p class="muted small" style="margin-top:10px">Real reports also show, for each item to watch or fix, how urgent it is and who usually fixes it.</p></div>
+      <div class="card"><a class="btn btn-accent" href="#service/inspection">Book an inspection</a> <a class="btn btn-ghost" href="./">Back to mamaBARI</a></div>`;
+  }
+
   // ---------- Router ----------
-  const PUBLIC = ["services", "service"];
+  const PUBLIC = ["services", "service", "sample", "inspection"];
   async function route() {
     const [name, arg, extra] = location.hash.replace(/^#/, "").split("/");
     if (sheetBg.classList.contains("open")) closeSheet();
@@ -2104,6 +2118,7 @@
     try {
       switch (name) {
         case "services": renderServices(); break;
+        case "sample": case "inspection": renderSample(); break;
         case "service": renderServices(); serviceSheet(arg); break;
         case "book": await renderBook(arg); break;
         case "inspections": await renderInspections(); break;
@@ -2122,7 +2137,13 @@
   // ---------- Events ----------
   document.addEventListener("change", (e) => {
     const sel = e.target.closest && e.target.closest(".f-row .f-s");
-    if (sel) { const more = sel.closest(".f-row").querySelector(".f-more"); if (more) more.style.display = sel.value === "ok" ? "none" : "flex"; }
+    if (sel) {
+      const row = sel.closest(".f-row"), more = row.querySelector(".f-more"), u = row.querySelector(".f-u");
+      if (more) more.style.display = sel.value === "ok" ? "none" : "flex";
+      // A 🔴 Fix item shouldn't keep the "Keep an eye on it" default; a 🟡 Watch item shouldn't say "Fix now".
+      if (u && sel.value === "bad" && u.value === "watch") u.value = "soon";
+      if (u && sel.value === "watch" && u.value !== "watch") u.value = "watch";
+    }
   });
   document.addEventListener("click", async (e) => {
     const open = e.target.closest("[data-open]");
