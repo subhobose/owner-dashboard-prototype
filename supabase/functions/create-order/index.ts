@@ -77,11 +77,13 @@ serve(async (req) => {
     prefill: { name: profile?.full_name ?? "", email: profile?.email ?? user.email ?? "", contact: profile?.phone ?? "" },
   });
 
-  // The free first inspection: needs the place's proof of ownership uploaded (or already checked).
+  // The free first inspection: needs the place's papers sent (or already checked).
   const proofReady = async (propertyId: string) => {
     const pl = await db.one("properties", "ownership_status", { id: propertyId, owner_id: user.id });
-    return pl && (pl.ownership_status === "uploaded" || pl.ownership_status === "verified");
+    return pl && ["uploaded", "free_ok", "verified"].includes(pl.ownership_status);
   };
+  // A place that's only OK for its free visit takes no paid booking until its deed is checked.
+  const DEED_FIRST = "We still need to check the deed for this place. You can book a paid inspection once it's fully verified.";
   const NEED_PROOF = "Add your papers for this place first: the free first inspection is only for the place's owner.";
   const DECLINED = "We couldn't confirm this place is yours, so it can't be booked. Write to us if you think that's wrong.";
   const USED_FREE = "You've already booked your free first inspection.";
@@ -143,6 +145,7 @@ serve(async (req) => {
     }
     if (!paymentsReady) return noPayments();
     if (paidClosed) return json({ error: PAID_CLOSED }, 403);
+    if (bkPlace?.ownership_status === "free_ok") return json({ error: DEED_FIRST }, 400);
     const repriced = quote.amount_paise !== bk.amount_paise;
     if (repriced) { bk.amount_paise = quote.amount_paise; bk.razorpay_order_id = null; }
     await db.update("bookings", { id: bk.id }, {
@@ -197,6 +200,7 @@ serve(async (req) => {
   if (free && !(await proofReady(place.id))) return json({ error: NEED_PROOF }, 400);
   if (!free && !paymentsReady) return noPayments();
   if (!free && paidClosed) return json({ error: PAID_CLOSED }, 403);
+  if (!free && place.ownership_status === "free_ok") return json({ error: DEED_FIRST }, 400);
 
   let ref = newRef();
   for (let i = 0; i < 3; i++) {

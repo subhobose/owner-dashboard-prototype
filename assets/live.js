@@ -23,8 +23,13 @@
   const PAID = ["paid", "scheduled", "visited", "report_ready"];
   const PROOF = {
     none: ["Papers not sent yet", "grey"], uploaded: ["Papers sent · we're checking them", "teal"],
-    verified: ["Papers checked", "green"], rejected: ["We need a bit more", "grey"], declined: ["Couldn't confirm", "grey"],
+    free_ok: ["OK for your free inspection", "teal"], verified: ["Fully verified", "green"],
+    rejected: ["We need a bit more", "grey"], declined: ["Couldn't confirm", "grey"],
   };
+  // What the admin sees for each place status.
+  const PLACE_ST = { none: "Papers not sent", uploaded: "Papers sent", free_ok: "OK for free visit", verified: "Fully verified", rejected: "Needs more", declined: "Declined" };
+  // Sakha statuses, set by hand by the admin.
+  const SAKHA_ST = { applied: ["Applied", "grey"], provisional: ["Provisional", "teal"], verified: ["Verified", "green"], paused: ["Paused", "grey"], removed: ["Removed", "grey"] };
   // Repairs: we don't offer them yet. Each item to watch or to fix shows how urgent it is and who usually fixes it.
   const TRADES = { plumber: ["Plumber", "a plumber"], electrician: ["Electrician", "an electrician"], carpenter: ["Carpenter", "a carpenter"],
     mason: ["Mason", "a mason"], waterproofing: ["Waterproofing", "a waterproofing specialist"], painter: ["Painter", "a painter"],
@@ -118,20 +123,22 @@
     pl = pl || {};
     const kept = (col) => pl[col] ? `<span class="muted small" style="display:block;margin-top:4px">We have the one you sent. Choose a file only to replace it.</span>` : "";
     return `<div class="papers">
-      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners. We check these against the KMC tax record and the land registration record before we send anyone. Only our team sees them.</p>
+      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners. Your ID and KMC tax bill are enough for the free first inspection. We check the deed with the land registration record before any paid inspection. Only our team sees these.</p>
       <label class="fld">KMC assessee number (12 digits, on your property tax bill)<input name="kmc_assessee_no" inputmode="numeric" maxlength="16" value="${esc(pl.kmc_assessee_no)}" placeholder="e.g. 110123456789"></label>
+      <label class="fld">Latest KMC property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
+      <div class="row-2">
+        <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
+      </div>
+      <p class="muted small" style="margin:-6px 0 14px">For Aadhaar, a masked copy with only the last 4 digits showing is enough. Living abroad? A passport works, with your OCI card if you're not an Indian citizen.</p>
+      <h4 style="margin:6px 0 4px">The deed${pl.ownership_status === "free_ok" ? "" : " (you can send it later)"}</h4>
+      <p class="muted small" style="margin:0 0 10px">We need it before a paid inspection. Fill in all four together, or leave them all empty for now.</p>
       <div class="row-2">
         <label class="fld">Deed number<input name="deed_no" maxlength="40" value="${esc(pl.deed_no)}" placeholder="As written on the deed"></label>
         <label class="fld">Year registered<input name="deed_year" type="number" inputmode="numeric" min="1900" max="${THIS_YEAR}" value="${esc(pl.deed_year)}" placeholder="e.g. 2014"></label>
       </div>
       <label class="fld">Registration office<input name="deed_office" maxlength="80" value="${esc(pl.deed_office)}" placeholder="e.g. A.D.S.R. Alipore"></label>
       <label class="fld">Registered deed, all pages (one PDF is best, up to 10 MB)<input type="file" name="deed_file" accept="${DOC_ACCEPT}">${kept("deed_doc_path")}</label>
-      <label class="fld">Latest KMC property tax bill (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
-      <div class="row-2">
-        <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
-      </div>
-      <p class="muted small" style="margin:-6px 0 14px">For Aadhaar, a masked copy with only the last 4 digits showing is enough. Living abroad? A passport works, with your OCI card if you're not an Indian citizen.</p>
       <label class="fld">Other papers, only if the deed isn't in your name (optional)<input type="file" name="extra_file" accept="${DOC_ACCEPT}">
         <span class="muted small" style="display:block;margin-top:4px">For example a mutation certificate, heir papers or a will, or a power of attorney. Put several pages in one PDF.</span>${kept("extra_doc_path")}</label>
       <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with KMC and the registration office.</span></label>
@@ -148,12 +155,14 @@
       files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file") },
     };
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
+    const deedAny = !!(d.deed_no || d.deed_year || d.deed_office || d.files.deed || pl.deed_doc_path);
+    if (!deedAny) d.deed_year = null;
     const bad = !/^\d{12}$/.test(d.assessee) ? ["kmc_assessee_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
-      : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
-      : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
-      : !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
-      : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed."]
-      : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest KMC property tax bill."]
+      : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest KMC property tax bill or receipt."]
+      : deedAny && !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed. Or leave the deed out for now."]
+      : deedAny && !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
+      : deedAny && !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
+      : deedAny && !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed, or leave the deed out for now."]
       : !d.id_kind ? ["id_doc_kind", "Choose which ID you're sending."]
       : !d.files.id && !pl.id_doc_path ? ["id_file", "Upload your ID."]
       : big ? [big[0] + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
@@ -181,13 +190,17 @@
   const quoteNote = (n) => (n ? ": “" + esc(n) + "”" : ".");
   function papersNote(pl) {
     const st = (pl && pl.ownership_status) || "none";
-    return st === "verified" ? `<span class="ok-badge">✓ Checked.</span> We've checked your papers for this place.`
+    return st === "verified" ? `<span class="ok-badge">✓ Fully verified.</span> We've checked your papers for this place.`
+      : st === "free_ok" ? (pl.deed_doc_path ? "We've checked your ID and KMC tax bill, so your free first inspection can go ahead. We're checking your deed now, and paid inspections open for this place once that's done."
+        : "We've checked your ID and KMC tax bill, so your free first inspection can go ahead. Before a paid inspection, send us the deed and we'll check it.")
       : st === "uploaded" ? "Sent. We're checking them with KMC and the registration office, and you don't need to do anything."
       : st === "rejected" ? "We need a bit more from you" + quoteNote(pl.ownership_note)
       : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
       : "We send a sakha (property inspector) only after we've checked your papers for this place.";
   }
-  const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none");
+  const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none")
+    || (!!pl && pl.ownership_status === "free_ok" && !pl.deed_doc_path);
+  const papersLinkText = (pl) => pl.ownership_status === "rejected" ? "Send what's needed" : pl.ownership_status === "free_ok" ? "Send the deed" : "Add your papers";
   async function renderPapers(id) {
     setActive("home");
     loading();
@@ -204,7 +217,7 @@
             <button class="btn btn-primary" type="submit" style="margin-top:10px">Send my papers</button></form>`
           : pl.kmc_assessee_no ? `<div class="kv" style="margin-top:0">
             <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no)}</div>
-            <div><b>Deed</b>${esc(pl.deed_no)}, ${esc(pl.deed_year)}<br>${esc(pl.deed_office)}</div>
+            <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + ", " + esc(pl.deed_year) + "<br>" + esc(pl.deed_office) : "Not sent yet"}</div>
             <div><b>ID</b>${esc(ID_KINDS[pl.id_doc_kind] || "")}</div>
             <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtDate(pl.papers_sent_at.slice(0, 10))) : "—"}</div></div>` : ""}
       </div>`;
@@ -254,7 +267,7 @@
       sb.from("properties").select("*").eq("owner_id", me.user.id).order("created_at"),
       sb.from("bookings").select("*").eq("owner_id", me.user.id).order("created_at", { ascending: false }),
       sb.from("reports").select("*"),
-      sb.from("inspectors").select("id, name, photo_path, police_verified_on"),
+      sb.from("inspectors").select("id, name, photo_path, police_verified_on, status"),
       sb.from("pricing_settings").select("first_offer, first_price_paise, quote_email, owners_can_pay").eq("id", 1).maybeSingle(),
     ]);
     if (offer.data) { offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise }; quoteAddr = offer.data.quote_email || ""; ownersCanPay = offer.data.owners_can_pay === true; setBar(); }
@@ -368,7 +381,7 @@
           ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : q.visit_no === 1 && !q.offer ? rs(q.amount_paise) + " (free with a launch code)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
           <div><b>Papers</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
-        <a class="small" href="#place/${pl.id}">Edit details</a>${papersOpen(pl) ? ` · <a class="small" href="#place/${pl.id}/papers">${pl.ownership_status === "rejected" ? "Send what's needed" : "Add papers"}</a>` : ""}
+        <a class="small" href="#place/${pl.id}">Edit details</a>${papersOpen(pl) ? ` · <a class="small" href="#place/${pl.id}/papers">${esc(papersLinkText(pl))}</a>` : ""}
       </div>
       <div class="status">
         <div class="small" style="opacity:.8">Condition at last visit</div>
@@ -495,7 +508,7 @@
     if (id !== "new" && !pl) { location.hash = "#home"; return; }
     view.innerHTML = `<a href="#home" class="small">← Back</a><div style="margin-top:12px">${placeForm(pl)}</div>
       ${pl ? `<div class="card" style="max-width:640px;margin-top:14px"><b>Papers</b> <span class="tag ${PROOF[pl.ownership_status || "none"][1]}">${esc(PROOF[pl.ownership_status || "none"][0])}</span>
-        <p class="small" style="margin:8px 0 0">${papersNote(pl)} <a href="#place/${pl.id}/papers">${papersOpen(pl) ? (pl.ownership_status === "rejected" ? "Send what's needed" : "Add your papers") : "See what you sent"}</a></p></div>` : ""}`;
+        <p class="small" style="margin:8px 0 0">${papersNote(pl)} <a href="#place/${pl.id}/papers">${papersOpen(pl) ? esc(papersLinkText(pl)) : "See what you sent"}</a></p></div>` : ""}`;
     wirePlaceForm(pl && pl.id);
   }
 
@@ -759,9 +772,9 @@
       document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
       const st = (pl && pl.ownership_status) || "none";
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
-          ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${st === "rejected" ? "Send what's needed" : "Add your papers"}</a>.</p>
-            <p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number, the deed number, and photos or PDFs of the deed, the tax bill and your ID.</p>
-            <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>` : "</p>"}`;
+          ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
+            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number and photos or PDFs of your tax bill and your ID. The deed can follow before a paid inspection.</p>
+            <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
       let q;
@@ -803,7 +816,8 @@
       if (bst === "declined") { toast("We couldn't confirm this place is yours, so we can't book it. Write to us if you think that's wrong."); return; }
       if (!current) { toast("Wait a moment for the price to load."); return; }
       if (!current.free && !paidOpen()) { toast("Paid inspections open soon. With a launch code, your first inspection is free."); return; }
-      if (current.free && !["uploaded", "verified"].includes(bst)) { toast("Add your papers first: the free first inspection is only for the place's owner."); return; }
+      if (current.free && !["uploaded", "free_ok", "verified"].includes(bst)) { toast("Add your papers first: the free first inspection is only for the place's owner."); return; }
+      if (!current.free && bst === "free_ok") { toast("We still need to check the deed for this place. You can book a paid inspection once it's fully verified."); return; }
       const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true;
       btn.textContent = current.free ? "Booking…" : "Starting payment…";
@@ -1036,10 +1050,11 @@
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
+    const proofOk = proofSt === "verified" || (proofSt === "free_ok" && b.free_offer);
     const steps = [
       b.free_offer ? [b.offer_code ? "Booked free with code " + b.offer_code : "Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
         : ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
-      ["Papers for your place checked", proofSt === "verified", proofSt === "verified" ? "" : "We send your sakha (property inspector) once they're checked"],
+      ["Papers for your place checked", proofOk, proofOk ? "" : "We send your sakha (property inspector) once they're checked"],
       ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
       ["Visit" + (insp ? " by " + insp.name : ""), ["visited", "report_ready"].includes(b.status), w.ist + (w.local ? " · " + w.local : "")],
       ["Video and " + (b.summary_language || "English") + " summary", b.status === "report_ready", "Within 48 hours of the visit"],
@@ -1048,12 +1063,12 @@
     const redoOpen = rep && !b.redo_requested_at && Date.now() - new Date(rep.published_at).getTime() < 7 * 864e5;
     view.innerHTML = `
       <a href="#inspections" class="small">← All inspections</a>
-      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${proofSt !== "verified" ? `<p class="small">We send your sakha (property inspector) once we've checked your papers for this place.</p>` : ""}</div>` : ""}
+      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${!proofOk ? `<p class="small">We send your sakha (property inspector) once we've checked your papers for this place.</p>` : ""}</div>` : ""}
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(s ? s.name : "Booking")}</h1>
         <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status, b)}</div>
-      ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>${proofSt === "declined" ? "We couldn't confirm this place is yours" : proofSt === "rejected" ? "We need a bit more for this place" : "Add the papers for this place"}</b>
+      ${pl && active && !proofOk && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>${proofSt === "declined" ? "We couldn't confirm this place is yours" : proofSt === "rejected" ? "We need a bit more for this place" : proofSt === "free_ok" ? "Send the deed for this place" : "Add the papers for this place"}</b>
         <div class="small" style="margin-top:4px">${papersNote(pl)}</div>
-        ${papersOpen(pl) ? `<a class="btn btn-primary" style="margin-top:12px" href="#place/${pl.id}/papers" data-after="#booking/${esc(b.ref)}">${proofSt === "rejected" ? "Send what's needed" : "Add your papers"}</a>` : ""}</div>` : ""}
+        ${papersOpen(pl) ? `<a class="btn btn-primary" style="margin-top:12px" href="#place/${pl.id}/papers" data-after="#booking/${esc(b.ref)}">${esc(papersLinkText(pl))}</a>` : ""}</div>` : ""}
       ${active ? `<div class="safe-grid">
         <div class="card" id="door-card">${b.door_verified_at ? `<div class="muted small">At the door</div><p style="margin:6px 0 0"><b>✓ Checked in</b></p><div class="muted small">${esc(doorLine(b))} Recording was unlocked from then.</div>`
           : `<div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
@@ -1061,7 +1076,7 @@
           <div class="muted small">At the start of the visit, join the call at the door. Check your sakha's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
-            <div class="small">${insp.police_verified_on ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : ""}</div></div></div>`
+            <div class="small">${insp.police_verified_on && insp.status === "verified" ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them, and our team watches the whole visit on a live call.</span>` : ""}</div></div></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
@@ -1194,7 +1209,7 @@
       .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, offer_code, adjustment_paise, redo_requested_at, inspector_id, door_code_locked_at, door_verified_at, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
+    const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).or("ownership_status.eq.uploaded,and(ownership_status.eq.free_ok,deed_doc_path.not.is.null)");
     const { count: quoteCount } = await sb.from("repair_quote_requests").select("id", { count: "exact", head: true });
     const groups = [
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
@@ -1221,6 +1236,7 @@
     const f = [], st = b.properties && b.properties.ownership_status;
     if (b.free_offer && b.status !== "cancelled") f.push(b.offer_code ? "free with code " + b.offer_code : "free first inspection");
     if (st === "uploaded") f.push("papers to check");
+    if (st === "free_ok" && !b.free_offer && PAID.includes(b.status) && b.status !== "report_ready") f.push("deed to check before this paid visit");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "rejected") f.push("waiting on the owner's papers");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "declined") f.push("place declined");
     if (PAID.includes(b.status) && b.status !== "report_ready" && (!st || st === "none")) f.push("no papers yet");
@@ -1408,11 +1424,17 @@
   }
 
   // How far an inspector can go. The database works this out the same way and has the last word.
-  function vetLevel(i, v) {
-    if (!v || !v.met_on || !v.aadhaar_checked_on || !v.court_checked_on || !v.court_clear || !["applied", "clear"].includes(v.police_status)) return "none";
-    return v.police_status === "clear" && i.police_verified_on && v.supervised_visits >= 2 ? "solo" : "supervised";
-  }
-  const VET = { none: ["Vetting not done", "grey"], supervised: ["Only with someone with them", "teal"], solo: ["Vetted", "green"] };
+  // What each sakha status allows, in one line, for the admin.
+  const SAKHA_ALLOWS = {
+    applied: "Can't be sent on a visit yet.",
+    provisional: "Up to 3 visits, each with the key holder there (not our spare key) and you on the live call the whole time.",
+    verified: "Police clearance is clear. Any visit, and owners see Police-verified.",
+    paused: "Not sent anywhere, and their phone link stops working.",
+    removed: "No longer with us. Their phone link stops working.",
+  };
+  // When a status changed, by whom, and the note.
+  const statusHistory = (rows, names) => rows.length ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>History</b> <span class="muted">(${rows.length})</span></summary>
+      <ul class="small" style="padding-left:18px;margin:8px 0 0">${rows.map((r) => `<li>${esc(fmtWhen(r.changed_at))} IST · ${r.old_status ? esc(names[r.old_status] || r.old_status) + " → " : ""}<b>${esc(names[r.new_status] || r.new_status)}</b> · ${esc(r.changed_by_name || "")}${r.note ? ": “" + esc(r.note) + "”" : ""}</li>`).join("")}</ul></details>` : "";
   const POLICE = { not_started: "Not applied yet", applied: "Applied, waiting", clear: "Clear", issue: "Something came up" };
 
   async function renderAdminBooking(ref) {
@@ -1423,14 +1445,17 @@
       .select("*, profiles(full_name, email, phone, lives_in, time_zone), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
-    const [{ data: rep }, { data: inspectors }, { data: vetting }] = await Promise.all([
+    const [{ data: rep }, { data: inspectors }, { data: busy }] = await Promise.all([
       sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle(),
       sb.from("inspectors").select("*").order("name"),
-      sb.from("inspector_vetting").select("*"),
+      sb.from("bookings").select("inspector_id").not("inspector_id", "is", null).neq("status", "cancelled").neq("id", b.id),
     ]);
-    const levelOf = (i) => vetLevel(i, (vetting || []).find((v) => v.inspector_id === i.id));
+    const visitsOf = (id) => (busy || []).filter((x) => x.inspector_id === id).length;
+    const canPick = (i) => i.status === "verified" || (i.status === "provisional" && visitsOf(i.id) < 3);
+    const pickNote = (i) => i.status === "provisional" ? ` (provisional, ${visitsOf(i.id)} of 3 visits)` : i.status === "verified" ? "" : " (" + SAKHA_ST[i.status][0].toLowerCase() + ")";
     const w = F.visitWhen(b, b.profiles && b.profiles.time_zone);
     const proofSt = (b.properties && b.properties.ownership_status) || "none";
+    const placeOk = proofSt === "verified" || (proofSt === "free_ok" && b.free_offer);
     const r = rep || { findings: [] };
     const o = b.profiles || {}, pl = b.properties || {};
     view.innerHTML = `
@@ -1455,7 +1480,7 @@
         <div class="card"><div class="muted small">Papers for this place</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
           <a class="btn btn-accent" href="#admin/place/${esc(pl.id)}">${proofSt === "uploaded" ? "Check the papers" : "Open the checks"}</a>
-          ${proofSt !== "verified" ? `<div class="muted small" style="margin-top:8px">No sakha can be assigned until you approve the place.</div>` : ""}</div>
+          ${!placeOk ? `<div class="muted small" style="margin-top:8px">${proofSt === "free_ok" ? "This place is only OK for a free visit. Fully verify it before sending a sakha on this paid one." : "No sakha can be assigned until you set the place to OK for free visit (free bookings) or Fully verified."}</div>` : ""}</div>
         <div class="card"><div class="muted small">Redo</div>
           ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
       </div>
@@ -1466,10 +1491,10 @@
         <h3>Visit</h3>
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
-          <label class="fld">Sakha (property inspector)<select name="inspector_id" ${proofSt !== "verified" && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => { const lv = levelOf(i); return `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${lv === "none" && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${lv === "none" ? " (vetting not done)" : lv === "supervised" ? " (needs someone with them)" : ""}</option>`; }).join("")}</select>
-            ${proofSt !== "verified" && !b.inspector_id ? `<span class="muted small" style="display:block;margin-top:4px">Approve the place's papers first. <a href="#admin/place/${esc(pl.id)}">Check them</a></span>` : ""}</label>
+          <label class="fld">Sakha (property inspector)<select name="inspector_id" ${!placeOk && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.status !== "removed" || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${!canPick(i) && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${esc(pickNote(i))}</option>`).join("")}</select>
+            ${!placeOk && !b.inspector_id ? `<span class="muted small" style="display:block;margin-top:4px">Check the place's papers first. <a href="#admin/place/${esc(pl.id)}">Check them</a></span>` : ""}</label>
         </div>
-        <label class="fld">Who goes with them (needed while a sakha is on supervised visits)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
+        <label class="fld">Who's on the live call for the whole visit (needed for a provisional sakha)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
         <div class="row-2">
           <label class="fld">Visit date<input type="date" name="visit_date" value="${esc(b.visit_date)}"></label>
           <label class="fld">Time slot<select name="time_slot">${SLOTS.map((t) => `<option ${t === b.time_slot ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -1527,10 +1552,10 @@
         supervised_by: String(fd.get("supervised_by") || "").trim() || null };
       const pick = patch.inspector_id && (inspectors || []).find((i) => i.id === patch.inspector_id);
       if (pick && (patch.inspector_id !== b.inspector_id || patch.supervised_by !== (b.supervised_by || null))) {
-        if (proofSt !== "verified") { toast("Approve this place's papers before assigning a sakha."); return; }
-        const lv = levelOf(pick);
-        if (lv === "none") { toast("Finish " + pick.name + "'s vetting before assigning them."); return; }
-        if (lv === "supervised" && !patch.supervised_by) { toast(pick.name + " is still on supervised visits. Add who goes with them."); return; }
+        if (!placeOk) { toast(proofSt === "free_ok" ? "This place is only OK for a free visit. Fully verify it before sending a sakha on a paid one." : "Check this place's papers before assigning a sakha."); return; }
+        if (!["provisional", "verified"].includes(pick.status)) { toast(pick.name + " is " + SAKHA_ST[pick.status][0].toLowerCase() + ". Pick another sakha."); return; }
+        if (pick.status === "provisional" && b.key_holder_kind === SPARE_KEY) { toast(pick.name + " is provisional, so the key holder has to open the door and stay. This booking uses our spare key: pick a verified sakha."); return; }
+        if (pick.status === "provisional" && !patch.supervised_by) { toast(pick.name + " is provisional. Add who's on the live call for the whole visit."); return; }
       }
       let meetNote = "";
       if (!patch.live_link && patch.inspector_id && ["paid", "scheduled"].includes(patch.status)) {
@@ -1637,7 +1662,6 @@
   }
 
   // ---------- Admin: checking each place's papers ----------
-  const DECISION = { verified: "approved", rejected: "asked for more", declined: "declined" };
   // ---------- Repairs: interest by trade, and quote requests (beta). We don't offer repairs yet. ----------
   async function renderAdminRepairs() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
@@ -1692,21 +1716,22 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("properties")
-      .select("id, label, locality, pincode, ownership_status, papers_sent_at, ownership_checked_at, created_at, profiles(full_name, email)")
+      .select("id, label, locality, pincode, ownership_status, deed_doc_path, papers_sent_at, ownership_checked_at, created_at, profiles(full_name, email)")
       .order("papers_sent_at", { ascending: true, nullsFirst: false });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     if (location.hash !== "#admin/places") return;
-    const groups = [["To check", "uploaded"], ["Waiting on the owner", "rejected"], ["Papers not sent", "none"], ["Approved", "verified"], ["Declined", "declined"]];
+    const groups = [["To check", "uploaded"], ["Deed to check", "free_ok+deed"], ["OK for free visit, deed not sent", "free_ok"], ["Needs more from the owner", "rejected"], ["Papers not sent", "none"], ["Fully verified", "verified"], ["Declined", "declined"]];
+    const groupOf = (p) => { const s = p.ownership_status || "none"; return s === "free_ok" && p.deed_doc_path ? "free_ok+deed" : s; };
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. No sakha can be assigned to a place until you approve it.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. OK for free visit lets a sakha go on the free first inspection only. Fully verified allows any visit.</p></div></div>
       ${groups.map(([title, st]) => {
-        const rows = data.filter((p) => (p.ownership_status || "none") === st);
+        const rows = data.filter((p) => groupOf(p) === st);
         if (!rows.length) return "";
         return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
           ${rows.map((p) => `<a class="insp-row" href="#admin/place/${esc(p.id)}" style="text-decoration:none;color:inherit">
             <div class="grow"><h4>${esc(p.label)}</h4>
             <div class="muted small">${esc((p.profiles && (p.profiles.full_name || p.profiles.email)) || "")} · ${esc([p.locality, p.pincode].filter(Boolean).join(" "))}${p.papers_sent_at ? " · sent " + esc(fmtDate(p.papers_sent_at.slice(0, 10))) : ""}</div></div>
-            <span class="tag ${PROOF[st][1]}">${esc(PROOF[st][0])}</span></a>`).join("")}`;
+            <span class="tag ${PROOF[p.ownership_status || "none"][1]}">${esc(PLACE_ST[p.ownership_status || "none"])}</span></a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No places yet.</p></div>`}`;
   }
 
@@ -1714,10 +1739,11 @@
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
-    const [{ data: pl, error }, { data: rv }, { data: bks }] = await Promise.all([
+    const [{ data: pl, error }, { data: rv }, { data: bks }, { data: hist }] = await Promise.all([
       sb.from("properties").select("*, profiles(full_name, email, phone, lives_in)").eq("id", id).maybeSingle(),
       sb.from("ownership_reviews").select("*").eq("property_id", id).maybeSingle(),
       sb.from("bookings").select("ref, status, amount_paise, free_offer, razorpay_payment_id, key_contact_name, key_contact_phone, created_at").eq("property_id", id).order("created_at", { ascending: false }),
+      sb.from("status_log").select("*").eq("kind", "place").eq("subject_id", id).order("changed_at", { ascending: false }),
     ]);
     if (error || !pl) { toast("Place not found."); location.hash = "#admin/places"; return; }
     const r = rv || {}, o = pl.profiles || {}, st = pl.ownership_status || "none";
@@ -1735,7 +1761,7 @@
       <a href="#admin/places" class="small">← All places</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(pl.label)}</h1>
         <p class="muted" style="margin:0">${esc(o.full_name || o.email || "")} · ${esc([pl.locality, pl.pincode].filter(Boolean).join(" "))}</p></div>
-        <span class="tag ${PROOF[st][1]}">${esc(PROOF[st][0])}</span></div>
+        <span class="tag ${PROOF[st][1]}">${esc(PLACE_ST[st])}</span></div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
         <div><b>Address</b>${esc(pl.address || "—")}<br>Kolkata ${esc(pl.pincode)}</div>
@@ -1748,21 +1774,21 @@
       ${urls.some(Boolean) || oldFile ? `<p class="muted small" style="margin:8px 0 0">These links work for an hour.</p>` : ""}</div>
 
       <div class="safe-grid">
-        <div class="card"><b>1. Registration record</b>
+        <div class="card"><b>Deed: registration record</b> <span class="muted small">(needed for Fully verified)</span>
           <ol class="small" style="padding-left:18px;margin:8px 0 12px">
             <li>On the West Bengal registration website, open e-Services, then Searching Deed.</li>
             <li>Search by name (the owner's name, year ${esc(pl.deed_year || "of the deed")}) or by the property.</li>
             <li>Check the deed number, date, office and address match the deed they sent.</li>
             <li>Search their name in later years too, to see they haven't sold it.</li></ol>
           ${ext("https://wbregistration.gov.in/", "Open wbregistration.gov.in")}</div>
-        <div class="card"><b>2. KMC tax record</b>
+        <div class="card"><b>KMC tax record</b>
           <ol class="small" style="padding-left:18px;margin:8px 0 12px">
             <li>Open the KMC bill page and enter the assessee number.</li>
             <li>Check the premises, street and ward match the address, and the name matches the deed.</li>
             <li>Doesn't match? On the KMC portal open Online Services, Assessment-Collection, then Assessee Information Search, and search by ward, street and premises.</li></ol>
           <div style="display:flex;gap:8px;flex-wrap:wrap">${ext("https://www.kmcgov.in/KMCPortal/jsp/PDDemandPrint.jsp", "Open the KMC bill page")}${ext("https://www.kmcgov.in/KMCPortal/HomeAction.do", "KMC portal", "btn-ghost")}</div></div>
-        <div class="card"><b>3. Call and payment</b>
-          <p class="small" style="margin:8px 0">Three-way call with the owner${o.phone ? " (" + esc(o.phone) + ")" : ""} and ${key ? esc(key.key_contact_name || "the key holder") + " (" + esc(key.key_contact_phone) + ")" : "whoever holds the key"}. Ask the key holder who the owner is and how they know them.</p>
+        <div class="card"><b>Call and payment</b>
+          <p class="small" style="margin:8px 0">Three-way call with the owner${o.phone ? " (" + esc(o.phone) + ")" : ""} and ${key ? esc(key.key_contact_name || "the key holder") + " (" + esc(key.key_contact_phone) + ")" : "whoever holds the key"}. Ask the key holder whether they hold the keys, whether they expect the visit, and who the owner is. If someone lives there, they have to agree on the call.</p>
           <p class="small" style="margin:0">${paid.length ? "Razorpay payment" + (paid.length > 1 ? "s" : "") + ": " + paid.map((b) => esc(b.razorpay_payment_id)).join(", ") + ". Open it in Razorpay to see the payer's name." : "No card or UPI payments for this place yet."}</p></div>
       </div>
       <p class="muted small">These open the government websites, which only work well from India. If a page has moved, start from the site's home page.</p>
@@ -1774,22 +1800,29 @@
         <p class="muted small" style="margin:-6px 0 14px">Bengali spellings vary, like Chowdhury and Chaudhuri. If a name is unclear, the father's or husband's name on the papers settles it.</p>
         ${tick("deed_found", "Deed found on the registration website", "Number, date, office and address match")}
         ${tick("no_later_sale", "No later sale", "No later deed where this owner sold it")}
-        ${tick("kmc_match", "KMC record matches", "Premises, street and ward match, and the name matches the deed")}
-        ${tick("id_match", "ID matches", "The name on the ID matches the deed and the KMC record")}
-        ${tick("extra_ok", "Heir, will or agent papers checked", "Only when the deed isn't in their name")}
-        ${tick("call_done", "Three-way call done")}
+        ${tick("kmc_match", "KMC record matches", "Premises, street and ward match the address, and the name matches the ID (and the deed, once sent)")}
+        ${tick("id_match", "ID matches", "The name on the ID matches the KMC record (and the deed, once sent)")}
+        ${tick("extra_ok", "Heir, will or agent papers checked", "Only when the papers aren't in their name")}
+        ${tick("call_done", "Call with the key holder done", "They hold the keys, expect the visit and name the owner. Anyone living there agreed.")}
         ${tick("payment_match", "Payer's name matches", "Only when they paid")}
         <label class="fld" style="margin-top:10px">Notes from the call<textarea name="call_note" rows="3" maxlength="1000" placeholder="Who you spoke to, when, and what they said">${esc(r.call_note)}</textarea></label>
         <label class="fld">Private notes<textarea name="internal_note" rows="2" maxlength="2000" placeholder="Only admins see these">${esc(r.internal_note)}</textarea></label>
         <button class="btn btn-accent" type="submit" value="save">Save checks</button>
-        <h3 style="margin-top:24px">Decision</h3>
-        <label class="fld">Note to the owner<textarea name="owner_note" rows="2" maxlength="600" placeholder="Needed to ask for more or to decline. They see it on their dashboard.">${esc(pl.ownership_note)}</textarea></label>
-        <p class="muted small" style="margin:-6px 0 12px">Most mismatches need more papers, not a decline. Ask for exactly what's missing, like the mutation certificate or a clearer tax bill. Approving needs the first four checks and the three names.</p>
+        <h3 style="margin-top:24px">Status <span class="tag ${PROOF[st][1]}" style="margin-left:6px">${esc(PLACE_ST[st])}</span></h3>
+        <label class="fld">Note to the owner<textarea name="owner_note" rows="2" maxlength="600" placeholder="Needed for Needs more and Decline. They see it on their dashboard.">${esc(pl.ownership_note)}</textarea></label>
+        <ul class="muted small" style="padding-left:18px;margin:-6px 0 12px">
+          <li><b>OK for free visit:</b> ID and KMC tax bill checked, KMC record and ID match, call with the key holder done, names on the ID and KMC record written down. A sakha can go on the free first inspection only.</li>
+          <li><b>Fully verified:</b> also the deed: found on the registration website, no later sale, name on the deed written down. Any visit.</li>
+          <li><b>Needs more:</b> most mismatches. Ask for exactly what's missing, like the mutation certificate or a clearer tax bill.</li>
+          <li><b>Decline:</b> only when it isn't theirs. They can't book this place after that.</li></ul>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn btn-primary" type="submit" value="verified">Approve the place</button>
-          <button class="btn btn-accent" type="submit" value="rejected">Ask for more</button>
-          <button class="btn btn-ghost" type="submit" value="declined">Decline</button></div>
-        ${r.decided_at ? `<p class="muted small" style="margin:10px 0 0">Last decision: ${esc(DECISION[r.decision] || r.decision)}, ${esc(fmtWhen(r.decided_at))} IST.</p>` : ""}
+          <button class="btn btn-accent" type="submit" value="free_ok">OK for free visit</button>
+          <button class="btn btn-primary" type="submit" value="verified">Fully verified</button>
+          <button class="btn btn-accent" type="submit" value="rejected">Needs more</button>
+          <button class="btn btn-ghost" type="submit" value="declined">Decline</button>
+          ${!["none", "uploaded"].includes(st) && pl.papers_sent_at ? `<button class="btn btn-ghost" type="submit" value="uploaded">Back to Papers sent</button>` : ""}</div>
+        <p class="muted small" style="margin:10px 0 0">You can change the status again at any time. Each change is kept below with who made it and when.</p>
+        ${statusHistory(hist || [], PLACE_ST)}
       </form>
       ${(bks || []).length ? `<div class="section-title"><h2>Bookings for this place</h2></div>${bks.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit"><div class="grow"><h4>${esc(b.ref)}</h4><div class="muted small">${b.free_offer ? "free" : rs(b.amount_paise)}</div></div>${tag(b.status, b)}</a>`).join("")}` : ""}`;
     const form = document.getElementById("review-form");
@@ -1800,7 +1833,7 @@
       const row = { property_id: id, updated_at: new Date().toISOString() };
       ["deed_found", "no_later_sale", "kmc_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
       ["name_on_id", "name_on_deed", "name_on_tax", "name_payer", "call_note", "internal_note"].forEach((k) => (row[k] = t(k)));
-      if (what !== "save" && what !== "verified" && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
+      if ((what === "rejected" || what === "declined") && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
       const all = form.querySelectorAll("button"); all.forEach((x) => (x.disabled = true));
       const free = () => all.forEach((x) => (x.disabled = false));
       const sv = await sb.from("ownership_reviews").upsert(row, { onConflict: "property_id" });
@@ -1813,7 +1846,10 @@
       }
       const { error: err } = await sb.rpc("review_ownership", { p_property: id, p_decision: what, p_note: t("owner_note") });
       if (err) { toast(err.message); free(); return; }
-      toast(what === "verified" ? "Approved. You can assign a sakha to its bookings now." : what === "rejected" ? "Sent. The owner sees your note on their dashboard." : "Declined. The owner sees your note.");
+      toast(what === "verified" ? "Fully verified. You can assign a sakha to any of its bookings now."
+        : what === "free_ok" ? "OK for free visit. You can assign a sakha to its free first inspection."
+        : what === "rejected" ? "Set to Needs more. The owner sees your note on their dashboard."
+        : what === "uploaded" ? "Back to Papers sent." : "Declined. The owner sees your note.");
       renderAdminPlace(id);
     });
   }
@@ -1824,19 +1860,33 @@
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const [photos, links, contacts, vetting] = await Promise.all([
+    const [photos, links, contacts, vetting, hist, visits] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
       sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at, whatsapp").then((r) => r.data || []),
       sb.from("inspector_vetting").select("*").then((r) => r.data || []),
+      sb.from("status_log").select("*").eq("kind", "sakha").order("changed_at", { ascending: false }).then((r) => r.data || []),
+      sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
     const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
     const waOf = (id) => (contacts.find((c) => c.inspector_id === id) || {}).whatsapp || "";
     const vetOf = (id) => vetting.find((v) => v.inspector_id === id) || {};
+    const visitsOf = (id) => visits.filter((b) => b.inspector_id === id).length;
+    const names = Object.fromEntries(Object.entries(SAKHA_ST).map(([k, v]) => [k, v[0]]));
+    const statusBox = (i) => {
+      const st = SAKHA_ST[i.status] ? i.status : "applied", n = visitsOf(i.id);
+      return `<div class="sakha-status" style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 14px">
+        <div class="small"><b>Status</b> <span class="tag ${SAKHA_ST[st][1]}" data-status="${st}">${SAKHA_ST[st][0]}</span>${st === "provisional" ? ` <span class="muted">${n} of 3 visits used</span>` : ""}</div>
+        <p class="muted small" style="margin:6px 0 10px">${esc(SAKHA_ALLOWS[st])}</p>
+        <div class="row-2"><label class="fld">Change to<select name="new_status">${Object.entries(SAKHA_ST).map(([k, v]) => `<option value="${k}" ${k === st ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
+          <label class="fld">Note (needed to pause or remove)<input name="status_note" maxlength="600" placeholder="e.g. Police clearance came through"></label></div>
+        <button class="btn btn-accent" type="button" data-act="sakha-status">Save checks and change status</button>
+        ${statusHistory(hist.filter((h) => h.subject_id === i.id), names)}</div>`;
+    };
     const vetBox = (i) => {
-      const v = vetOf(i.id), lv = vetLevel(i, v), d = (k) => `value="${esc(v[k])}"`;
-      return `<details class="vet" ${lv !== "solo" ? "open" : ""} style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Vetting</b> <span class="tag ${VET[lv][1]}">${VET[lv][0]}</span></summary>
+      const v = vetOf(i.id), d = (k) => `value="${esc(v[k])}"`;
+      return `<details class="vet" ${i.status !== "verified" ? "open" : ""} style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Checks</b></summary>
         <div class="row-2" style="margin-top:12px">
           <label class="fld">1. Met in person on<input type="date" name="met_on" ${d("met_on")}></label>
           <label class="fld">2. Aadhaar QR checked on<input type="date" name="aadhaar_checked_on" ${d("aadhaar_checked_on")}></label></div>
@@ -1848,82 +1898,103 @@
         <div class="row-2">
           <label class="fld">4. Police clearance<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
           <label class="fld">Applied on<input type="date" name="police_applied_on" ${d("police_applied_on")}></label></div>
-        <p class="muted small" style="margin:-6px 0 12px">When it's clear, put the date in "Police-verified on" above. Owners see that date.</p>
         <div class="row-2">
-          <label class="fld">5. Supervised visits done<input type="number" name="supervised_visits" min="0" max="50" value="${esc(v.supervised_visits || 0)}"></label>
+          <label class="fld">5. Police clearance came through on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label>
           <label class="fld">Notes (only admins see these)<input name="vet_note" maxlength="2000" ${d("note")}></label></div>
-        <p class="muted small" style="margin:0">They can be assigned once 1 to 3 are done and the police clearance is applied for, with someone going with them. They go alone once the police result is clear and they've done 2 supervised visits.</p>
+        <p class="muted small" style="margin:0">Provisional needs 1 to 3 done and the police clearance applied for. Verified needs the police clearance Clear and the date it came through. Owners see that date.</p>
       </details>`;
     };
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
+    const order = ["provisional", "verified", "applied", "paused", "removed"];
+    const sorted = [...list].sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status) || x.name.localeCompare(y.name));
+    const photoOf = (i) => photos[list.indexOf(i)];
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. Owners see the name, photo and police verification date of their sakha on their booking.</p></div></div>
-      ${list.map((i, n) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
-        <div class="insp-card">${photos[n] ? `<img src="${esc(photos[n])}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
-        <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label>
-          <label class="fld">Police-verified on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label></div></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Provisional, Verified, Paused or Removed. Owners see their sakha's name, photo and, once Verified, the police clearance date.</p></div></div>
+      ${sorted.map((i) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
+        <div class="insp-card">${photoOf(i) ? `<img src="${esc(photoOf(i))}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
+        <label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label></div></div>
         <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
-          <label class="chip" style="align-self:end;margin-bottom:14px"><input type="checkbox" name="active" ${i.active ? "checked" : ""}><span>Can be assigned</span></label></div>
-        <div class="row-2"><label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label>
-          <p class="muted small" style="align-self:end;margin:0 0 14px">Visit messages open straight in their chat. Only you see this.</p></div>
+          <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label></div>
+        ${statusBox(i)}
         ${vetBox(i)}
         <button class="btn btn-accent" type="submit">Save</button>
         <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
           <b class="small">Phone link</b>
-          <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The sakha opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
+          <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The sakha opens it on their phone to see their visits and record the walkthrough. Nothing to install."}${["paused", "removed"].includes(i.status) ? " It doesn't work while they're " + esc(SAKHA_ST[i.status][0].toLowerCase()) + "." : ""}</div>
           <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Create a new link" : "Create phone link"}</button>
           <div class="link-out"></div>
           ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
         <h3>Add a sakha (property inspector)</h3>
-        <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
-          <label class="fld">Police-verified on<input type="date" name="police_verified_on"></label></div>
+        <label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
         <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
-        <input type="hidden" name="active" value="on">
         <button class="btn btn-primary" type="submit">Add sakha</button>
-        <p class="muted small" style="margin:8px 0 0">Their vetting checklist shows once they're added. They can't be assigned to a visit until it's done.</p></form>`;
-    view.querySelectorAll("form.insp-edit").forEach((form) => form.addEventListener("submit", async (e) => {
-      e.preventDefault();
+        <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be sent on a visit until you set them to Provisional or Verified.</p></form>`;
+    // Saves the form. Returns the sakha's id, or null if something was wrong.
+    async function saveSakha(form) {
       const fd = new FormData(form), id = form.dataset.id;
-      const row = { name: String(fd.get("name") || "").trim(), police_verified_on: fd.get("police_verified_on") || null, active: fd.get("active") === "on" };
-      if (!row.name) { toast("Add the sakha's name."); return; }
+      const row = { name: String(fd.get("name") || "").trim() };
+      if (id) row.police_verified_on = fd.get("police_verified_on") || null;
+      if (!row.name) { toast("Add the sakha's name."); return null; }
       const wa = String(fd.get("whatsapp") || "").trim().replace(/[-()]/g, " ").replace(/\s+/g, " ");
-      if (wa && !/^\+?[0-9][0-9 ]{7,19}$/.test(wa)) { toast("Check the WhatsApp number: digits only, with + and the country code if it isn't Indian."); return; }
+      if (wa && !/^\+?[0-9][0-9 ]{7,19}$/.test(wa)) { toast("Check the WhatsApp number: digits only, with + and the country code if it isn't Indian."); return null; }
       const vet = id ? {
         inspector_id: id, met_on: fd.get("met_on") || null, aadhaar_checked_on: fd.get("aadhaar_checked_on") || null,
         aadhaar_last4: String(fd.get("aadhaar_last4") || "").trim() || null, court_checked_on: fd.get("court_checked_on") || null,
         court_clear: fd.get("court_clear") === "on", police_status: fd.get("police_status") || "not_started",
-        police_applied_on: fd.get("police_applied_on") || null, supervised_visits: Math.max(0, Math.min(50, Number(fd.get("supervised_visits")) || 0)),
+        police_applied_on: fd.get("police_applied_on") || null,
         note: String(fd.get("vet_note") || "").trim() || null, updated_at: new Date().toISOString(),
       } : null;
-      if (vet && vet.aadhaar_last4 && !/^\d{4}$/.test(vet.aadhaar_last4)) { toast("Put only the last 4 digits of the Aadhaar."); return; }
-      if (vet && vet.police_status === "clear" && !row.police_verified_on) { toast("Add the date the police result came through, in Police-verified on."); return; }
-      const btn = form.querySelector("button"); btn.disabled = true;
-      try {
-        const saved = id ? await sb.from("inspectors").update(row).eq("id", id).select().single() : await sb.from("inspectors").insert(row).select().single();
-        if (saved.error) throw saved.error;
-        if (vet) {
-          const vs = await sb.from("inspector_vetting").upsert(vet, { onConflict: "inspector_id" });
-          if (vs.error) throw vs.error;
-        }
-        if (wa || (id && waOf(id))) {
-          const c = await sb.from("inspector_contacts").upsert({ inspector_id: saved.data.id, whatsapp: wa || null, updated_at: new Date().toISOString() }, { onConflict: "inspector_id" });
-          if (c.error) throw c.error;
-        }
-        const file = fd.get("photo");
-        if (file && file.size) {
-          if (file.size > 5 * 1024 * 1024) throw new Error("That photo is over 5 MB.");
-          const path = `${saved.data.id}/${Date.now()}-${safeName(file.name)}`;
-          const up = await sb.storage.from("inspector-photos").upload(path, file, { contentType: file.type || "image/jpeg" });
-          if (up.error) throw up.error;
-          const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
-          if (res.error) throw res.error;
-        }
-        toast(id ? "Saved." : "Sakha added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
-      } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
-    }));
+      if (vet && vet.aadhaar_last4 && !/^\d{4}$/.test(vet.aadhaar_last4)) { toast("Put only the last 4 digits of the Aadhaar."); return null; }
+      if (vet && vet.police_status === "clear" && !row.police_verified_on) { toast("Add the date the police clearance came through, in step 5."); return null; }
+      const saved = id ? await sb.from("inspectors").update(row).eq("id", id).select().single() : await sb.from("inspectors").insert(row).select().single();
+      if (saved.error) throw saved.error;
+      if (vet) {
+        const vs = await sb.from("inspector_vetting").upsert(vet, { onConflict: "inspector_id" });
+        if (vs.error) throw vs.error;
+      }
+      if (wa || (id && waOf(id))) {
+        const c = await sb.from("inspector_contacts").upsert({ inspector_id: saved.data.id, whatsapp: wa || null, updated_at: new Date().toISOString() }, { onConflict: "inspector_id" });
+        if (c.error) throw c.error;
+      }
+      const file = fd.get("photo");
+      if (file && file.size) {
+        if (file.size > 5 * 1024 * 1024) throw new Error("That photo is over 5 MB.");
+        const path = `${saved.data.id}/${Date.now()}-${safeName(file.name)}`;
+        const up = await sb.storage.from("inspector-photos").upload(path, file, { contentType: file.type || "image/jpeg" });
+        if (up.error) throw up.error;
+        const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
+        if (res.error) throw res.error;
+      }
+      return saved.data.id;
+    }
+    view.querySelectorAll("form.insp-edit").forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+        try {
+          const done = await saveSakha(form);
+          if (!done) { btn.disabled = false; return; }
+          toast(form.dataset.id ? "Saved." : "Sakha added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
+        } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
+      });
+      const sbtn = form.querySelector('[data-act="sakha-status"]');
+      if (sbtn) sbtn.addEventListener("click", async () => {
+        const next = form.querySelector("[name=new_status]").value, note = form.querySelector("[name=status_note]").value.trim();
+        if (["paused", "removed"].includes(next) && !note) { toast("Add a note saying why."); form.querySelector("[name=status_note]").focus(); return; }
+        sbtn.disabled = true;
+        try {
+          if (!(await saveSakha(form))) { sbtn.disabled = false; return; }
+          const { data, error: err } = await sb.rpc("set_sakha_status", { p_inspector: form.dataset.id, p_status: next, p_note: note || null });
+          if (err) throw err;
+          toast("Status set to " + SAKHA_ST[next][0] + "." + (["paused", "removed", "applied"].includes(next) && data && data.upcoming
+            ? " They still have " + data.upcoming + (data.upcoming === 1 ? " visit" : " visits") + " booked: give " + (data.upcoming === 1 ? "it" : "them") + " to another sakha." : ""));
+          if (location.hash === "#admin/inspectors") renderAdminInspectors();
+        } catch (err) { toast(err.message || String(err)); sbtn.disabled = false; }
+      });
+    });
   }
 
   // ---------- Admin: the storage Google account, inspector messages and the message log ----------

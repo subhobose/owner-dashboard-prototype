@@ -309,10 +309,17 @@ ok((await a.from("inspectors").select("*")).data?.length === 0, "owner sees no i
 const paidRef = co2.data.ref;
 const unvetted = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", paidRef).select();
 ok(!!unvetted.error, "an inspector can't be assigned before their vetting is done (" + (unvetted.error?.message ?? "no error") + ")");
+ok(ins.data.status === "applied", "a new sakha starts as Applied");
+ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "provisional" })).error, "Provisional needs the checks saved first");
 ok(!!(await a.from("inspector_vetting").insert(vetRow(ins.data.id))).error, "an owner can't fill in vetting");
 await boss.from("inspector_vetting").upsert(vetRow(ins.data.id), { onConflict: "inspector_id" });
+const stillApplied = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: "Admin" }).eq("ref", paidRef).select();
+ok(!!stillApplied.error && /Applied/.test(stillApplied.error.message), "checks saved but still Applied: not assignable (" + (stillApplied.error?.message ?? "no error") + ")");
+ok(!!(await a.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "provisional" })).error, "an owner can't set a sakha's status");
+const prov = await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "provisional", p_note: "Court search clear" });
+ok(prov.data?.status === "provisional", "admin sets the sakha to Provisional " + (prov.error?.message ?? ""));
 const noSup = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", paidRef).select();
-ok(!!noSup.error, "while police clearance is pending, someone has to go with them");
+ok(!!noSup.error && /live call/.test(noSup.error.message), "a provisional sakha needs someone on the live call (" + (noSup.error?.message ?? "no error") + ")");
 const otherPlace = await a.from("properties").insert({ label: "Unchecked", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700028" }).select().single();
 const otherCo = await a.functions.invoke("create-order", { body: { ...body, property_id: otherPlace.data.id } });
 await admin.from("bookings").update({ status: "paid" }).eq("ref", otherCo.data.ref);
@@ -322,15 +329,17 @@ const sneak = await admin.from("bookings").update({ inspector_id: ins.data.id, s
 ok(!!sneak.error, "the database refuses it even from the server side");
 await admin.from("bookings").update({ status: "cancelled" }).eq("ref", otherCo.data.ref);
 const supOk = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: "Admin" }).eq("ref", paidRef).select();
-ok(supOk.data?.length === 1, "with someone going with them, a new inspector can be assigned " + (supOk.error?.message ?? ""));
-await boss.from("inspector_vetting").update({ police_status: "clear", supervised_visits: 2 }).eq("inspector_id", ins.data.id);
-ok((await boss.rpc("inspector_level", { p_inspector: ins.data.id })).data === "solo", "police clear and 2 supervised visits: they can go alone");
+ok(supOk.data?.length === 1, "with someone on the live call, a provisional sakha can be assigned " + (supOk.error?.message ?? ""));
+ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified" })).error, "Verified needs the police clearance Clear");
+await boss.from("inspector_vetting").update({ police_status: "clear" }).eq("inspector_id", ins.data.id);
+const ver = await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified", p_note: "Police clearance came through" });
+ok(ver.data?.status === "verified" && (await boss.rpc("inspector_level", { p_inspector: ins.data.id })).data === "solo", "police clear: admin sets them Verified and they can go alone " + (ver.error?.message ?? ""));
 const assign = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: null, live_link: "https://meet.google.com/abc-defg-hij", visit_at: "2027-01-10T05:00:00Z", status: "scheduled" }).eq("ref", paidRef).select();
 ok(assign.data?.length === 1, "admin assigns the inspector, the exact time and a live link " + (assign.error?.message ?? ""));
 const badLink = await boss.from("bookings").update({ live_link: "javascript:alert(1)" }).eq("ref", paidRef);
 ok(!!badLink.error, "a live link that isn't https is refused");
-const seeIns = await a.from("inspectors").select("name, police_verified_on");
-ok(seeIns.data?.length === 1 && seeIns.data[0].name === "R. Das", "owner sees the inspector on their booking");
+const seeIns = await a.from("inspectors").select("name, police_verified_on, status");
+ok(seeIns.data?.length === 1 && seeIns.data[0].name === "R. Das" && seeIns.data[0].status === "verified", "owner sees the inspector on their booking, and that they're verified");
 ok((await b.from("inspectors").select("*")).data?.length === 0, "another owner doesn't");
 ok(!!(await a.storage.from("inspector-photos").createSignedUrl(photoPath, 60)).data?.signedUrl, "owner can see the inspector's photo");
 ok(!!(await b.storage.from("inspector-photos").createSignedUrl(photoPath, 60)).error, "another owner can't");
@@ -427,9 +436,13 @@ ok((await admin.from("visit_videos").select("status").eq("id", vs2.data.video_id
 ok((await insApi(link1.data.key, "sign", { video_id: vs2.data.video_id, parts: [1] })).status === 404, "and then takes no more parts");
 const link2 = await vidApi(boss, { action: "issue_link", inspector_id: ins.data.id });
 ok((await insApi(link1.data.key, "me")).status === 401 && (await insApi(link2.data.key, "me")).status === 200, "a new link replaces the old one, which stops working");
-await boss.from("inspectors").update({ active: false }).eq("id", ins.data.id);
-ok((await insApi(link2.data.key, "me")).status === 401, "an inactive inspector's link stops working");
-await boss.from("inspectors").update({ active: true }).eq("id", ins.data.id);
+ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "paused" })).error, "pausing a sakha needs a note");
+const paused = await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "paused", p_note: "On leave" });
+ok(paused.data?.status === "paused" && (await insApi(link2.data.key, "me")).status === 401, "a paused sakha's link stops working");
+ok(!!(await boss.from("inspectors").update({ active: true }).eq("id", ins.data.id)).error === false
+  && (await admin.from("inspectors").select("active").eq("id", ins.data.id).single()).data.active === false, "ticking them active by hand doesn't undo the pause");
+await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified", p_note: "Back from leave" });
+ok((await insApi(link2.data.key, "me")).status === 200, "set back to Verified, the link works again");
 
 // Free redo within 7 days of the report
 ok(!!(await b.rpc("request_redo", { p_booking: bid, p_note: "x" })).error, "another owner can't ask for a redo");
@@ -639,3 +652,75 @@ ok(!!bossPaid.data?.order_id, "the admin can still start a test payment " + JSON
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
 const jOpen = await J.cl.functions.invoke("create-order", { body: J.body });
 ok(!!jOpen.data?.order_id, "with owner payments on, the owner can pay again");
+
+// ---------- Statuses the admin sets, and what each allows ----------
+const sakhaLog = (await boss.from("status_log").select("*").eq("kind", "sakha").eq("subject_id", ins.data.id).order("changed_at")).data ?? [];
+ok(sakhaLog.map((r) => r.new_status).join() === "provisional,verified,paused,verified" && sakhaLog[0].changed_by_name === "admin"
+  && sakhaLog[1].note === "Police clearance came through" && sakhaLog[2].old_status === "verified", "every sakha status change is logged with who, when and the note " + JSON.stringify(sakhaLog.map((r) => r.new_status)));
+ok(((await a.from("status_log").select("*")).data ?? []).length === 0, "owners can't read the status log");
+ok(!!(await boss.from("status_log").insert({ kind: "sakha", subject_id: ins.data.id, new_status: "verified" })).error, "the log can't be written by hand");
+const sneakSt = await boss.from("inspectors").update({ status: "applied" }).eq("id", ins.data.id).select();
+ok(!!sneakSt.error, "a sakha's status can't be changed outside the status buttons");
+
+// A provisional sakha: at most 3 visits, the key holder there, someone on the live call
+const K = await ownerWithPlace("owner.k@example.test", true);
+await approve(boss, K.pl.id);
+const P = (await boss.from("inspectors").insert({ name: "P. Sen", status: "verified" }).select().single()).data;
+ok(P.status === "applied", "a sakha can't be added as Verified straight away");
+await boss.from("inspector_vetting").upsert(vetRow(P.id), { onConflict: "inspector_id" });
+await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "provisional" });
+const kb = async (n, more = {}) => (await admin.from("bookings").insert({ ref: "MB-PROV" + n, owner_id: K.id, property_id: K.pl.id, service_id: "inspection",
+  visit_date: "2027-03-0" + n, time_slot: "12 – 3 pm", amount_paise: 149900, status: "paid", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", ...more }).select().single()).data;
+const asg = (bk, who, more = {}) => boss.from("bookings").update({ inspector_id: who, supervised_by: "Admin", ...more }).eq("id", bk.id).select();
+const kSpare = await kb(1, { key_holder_kind: "mamaBARI holds my spare key", key_contact_name: null, key_contact_phone: null });
+const spareRes = await asg(kSpare, P.id);
+ok(!!spareRes.error && /spare key/.test(spareRes.error.message), "a provisional sakha can't go where we hold the spare key (" + (spareRes.error?.message ?? "no error") + ")");
+ok(!(await asg(kSpare, ins.data.id)).error, "a verified sakha can");
+const kk = [await kb(2), await kb(3), await kb(4), await kb(5)];
+for (const bk of kk.slice(0, 3)) ok(!(await asg(bk, P.id)).error, "provisional visit " + bk.ref + " assigned");
+const fourth = await asg(kk[3], P.id);
+ok(!!fourth.error && /3 visits/.test(fourth.error.message), "a fourth visit for a provisional sakha is refused (" + (fourth.error?.message ?? "no error") + ")");
+ok(!(await asg(kk[3], ins.data.id)).error, "a verified sakha has no limit");
+const pPause = await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "paused", p_note: "Waiting on police clearance" });
+ok(pPause.data?.upcoming === 3, "pausing tells the admin how many visits they still have: " + JSON.stringify(pPause.data));
+const pausedAsg = await asg(kk[3], P.id);
+ok(!!pausedAsg.error && /paused/.test(pausedAsg.error.message), "a paused sakha can't be assigned");
+ok((await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "provisional", p_note: "Back on" })).data?.status === "provisional", "a pause can be undone");
+
+// A place OK for its free visit only
+const L = await ownerWithPlace("owner.l@example.test", false);
+const noDeed = { p_deed_no: null, p_deed_year: null, p_deed_office: null, p_deed_path: null };
+const halfDeed = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_path: null });
+ok(!!halfDeed.error, "a deed number without the deed file is refused");
+const lSent = await sendPapers(L.cl, L.id, L.pl.id, noDeed);
+const lp = (await L.cl.from("properties").select("*").eq("id", L.pl.id).single()).data;
+ok(lSent.data === "uploaded" && !lp.deed_doc_path && !lp.deed_no && !!lp.tax_doc_path, "an owner can send the ID and tax bill without the deed " + (lSent.error?.message ?? ""));
+ok(/deed/.test((await approve(boss, L.pl.id)).error?.message ?? ""), "without the deed, the place can't be fully verified");
+const noCall = await boss.rpc("review_ownership", { p_property: L.pl.id, p_decision: "free_ok" });
+ok(!!noCall.error && /key holder/.test(noCall.error.message), "OK for free visit needs the call with the key holder ticked (" + (noCall.error?.message ?? "no error") + ")");
+await boss.from("ownership_reviews").update({ call_done: true }).eq("property_id", L.pl.id);
+const freeOk = await boss.rpc("review_ownership", { p_property: L.pl.id, p_decision: "free_ok", p_note: "Deed needed before a paid visit" });
+const lp2 = (await L.cl.from("properties").select("ownership_status").eq("id", L.pl.id).single()).data;
+ok(freeOk.data === "free_ok" && lp2.ownership_status === "free_ok", "admin sets the place OK for free visit, and the owner sees it " + (freeOk.error?.message ?? ""));
+const lPaid = await L.cl.functions.invoke("create-order", { body: L.body });
+let lMsg = ""; try { lMsg = (await lPaid.error.context.json()).error; } catch (e) {}
+ok(lPaid.error?.context?.status === 400 && /deed/.test(lMsg), "a paid booking on a place OK for free visit only is refused: " + lMsg);
+const lDirect = await admin.from("bookings").insert({ ref: "MB-DEEDFIRST", owner_id: L.id, property_id: L.pl.id, service_id: "inspection", visit_date: "2027-03-01", time_slot: "12 – 3 pm", amount_paise: 149900, status: "awaiting_payment" });
+ok(!!lDirect.error && /deed/.test(lDirect.error.message), "the database refuses it too");
+await boss.from("offer_codes").insert({ code: "STATUS-FREE" });
+const lFree = await L.cl.functions.invoke("create-order", { body: { ...L.body, offer_code: "STATUS-FREE" } });
+ok(lFree.data?.free === true, "the free first inspection books fine " + JSON.stringify(lFree.data ?? lFree.error?.message));
+const lAsg = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", lFree.data?.ref).select();
+ok(lAsg.data?.length === 1, "and a sakha can be assigned to it " + (lAsg.error?.message ?? ""));
+const lPaidBk = await kb(6, { property_id: L.pl.id, owner_id: L.id, free_offer: false });
+ok(!lPaidBk, "no paid booking can be made for it even from the server");
+const lDeed = await sendPapers(L.cl, L.id, L.pl.id);
+const lp3 = (await L.cl.from("properties").select("ownership_status, deed_doc_path").eq("id", L.pl.id).single()).data;
+ok(lDeed.data === "free_ok" && lp3.ownership_status === "free_ok" && !!lp3.deed_doc_path, "the owner sends the deed later and the place stays OK for free visit " + (lDeed.error?.message ?? ""));
+ok((await approve(boss, L.pl.id)).data === "verified", "with the deed checked, the place is fully verified");
+ok(!!(await L.cl.functions.invoke("create-order", { body: L.body })).data?.order_id, "and paid bookings open for it");
+ok((await boss.rpc("review_ownership", { p_property: L.pl.id, p_decision: "uploaded" })).data === "uploaded", "a place's status can be set back to Papers sent");
+const placeLog = (await boss.from("status_log").select("*").eq("kind", "place").eq("subject_id", L.pl.id).order("changed_at")).data ?? [];
+ok(placeLog.map((r) => r.new_status).join() === "uploaded,free_ok,free_ok,verified,uploaded" && placeLog[0].changed_by_name === "owner.l"
+  && placeLog[1].changed_by_name === "admin" && placeLog[1].note === "Deed needed before a paid visit" && /deed/.test(placeLog[2].note),
+  "every place status change is logged with who and the note " + JSON.stringify(placeLog.map((r) => [r.new_status, r.changed_by_name, r.note])));

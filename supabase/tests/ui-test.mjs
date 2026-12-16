@@ -191,13 +191,12 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";
-nf.querySelector("[name=police_verified_on]").value = "2026-11-02";
 nf.querySelector("[name=whatsapp]").value = "98300 12345";
 nf.requestSubmit();
 ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === before + 1), "admin adds an inspector");
 {
   const vf = [...a.d.querySelectorAll("form.insp-edit[data-id]")].find((x) => x.querySelector("[name=name]").value === "R. Das");
-  ok(vf.querySelector(".vet .tag").textContent === "Vetting not done" && !!vf.querySelector("[name=met_on]") && !!vf.querySelector("[name=court_clear]"), "a new inspector shows the vetting checklist, not done");
+  ok(vf.querySelector(".sakha-status .tag").textContent === "Applied" && !!vf.querySelector("[name=met_on]") && !!vf.querySelector("[name=court_clear]"), "a new sakha starts as Applied, with the checks to fill in");
   vf.querySelector("[name=met_on]").value = "2026-11-01";
   vf.querySelector("[name=aadhaar_checked_on]").value = "2026-11-01";
   vf.querySelector("[name=aadhaar_last4]").value = "12345";
@@ -208,9 +207,17 @@ ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length ==
   vf.querySelector("[name=court_checked_on]").value = "2026-11-02";
   vf.querySelector("[name=court_clear]").checked = true;
   vf.querySelector("[name=police_status]").value = "clear";
-  vf.querySelector("[name=supervised_visits]").value = "2";
-  vf.requestSubmit();
-  ok(await a.until(() => [...a.d.querySelectorAll("form.insp-edit[data-id] .vet .tag")].some((t) => t.textContent === "Vetted")), "admin fills in the checklist and the inspector shows as vetted");
+  vf.querySelector("[name=new_status]").value = "verified";
+  vf.querySelector('[data-act="sakha-status"]').click();
+  await sleep(400);
+  ok(a.d.getElementById("toast").textContent.includes("date the police clearance came through"), "Verified needs the date the police clearance came through");
+  vf.querySelector("[name=police_verified_on]").value = "2026-11-02";
+  vf.querySelector("[name=new_status]").value = "verified";
+  vf.querySelector('[data-act="sakha-status"]').click();
+  ok(await a.until(() => [...a.d.querySelectorAll("form.insp-edit[data-id] .sakha-status .tag")].some((t) => t.textContent === "Verified")), "admin saves the checks and sets the sakha to Verified");
+  const vf2 = [...a.d.querySelectorAll("form.insp-edit[data-id]")].find((x) => x.querySelector("[name=name]").value === "R. Das");
+  ok(vf2.querySelector(".sakha-status details") && vf2.querySelector(".sakha-status details").textContent.includes("Applied → Verified") && vf2.querySelector(".sakha-status details").textContent.includes("Ananya Sen"),
+    "the status history shows the change and who made it");
 }
 const lb = [...a.d.querySelectorAll('[data-act="insp-link"]')].find((x) => x.textContent === "Create phone link");
 ok(lb && lb.textContent === "Create phone link" && text(a.d).includes("No link yet"), "each inspector has a Create phone link button");
@@ -226,7 +233,7 @@ ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
 {
   const is0 = a.d.querySelector('#sched-form [name=inspector_id]');
-  ok(is0.disabled && text(a.d).includes("Approve the place's papers first"), "no inspector can be picked until the place is approved");
+  ok(is0.disabled && text(a.d).includes("Check the place's papers first"), "no inspector can be picked until the place is checked");
   a.w.location.hash = "#admin/places";
   ok(await a.until(() => text(a.d).includes("To check") && text(a.d).includes("Flat 2C, Green Park") && text(a.d).includes("Garia house")), "the places page lists both places to check");
   a.w.location.hash = "#admin/place/" + firstPlace;
@@ -237,19 +244,19 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(text(a.d).includes("Bikash") && text(a.d).includes("pay_ui1"), "it names the key holder for the call and the payment to match");
   const rf = a.d.getElementById("review-form"), btn = (v) => rf.querySelector(`button[value="${v}"]`);
   btn("verified").click();
-  ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick the four checks")), "approving needs the checks ticked");
+  ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick the four checks")), "Fully verified needs the checks ticked");
   ["deed_found", "no_later_sale", "kmc_match", "id_match", "call_done"].forEach((k) => (rf.querySelector(`[name=${k}]`).checked = true));
   rf.querySelector("[name=name_on_id]").value = "Ananya Sen";
   rf.querySelector("[name=name_on_deed]").value = "Ananya Sen";
   rf.querySelector("[name=name_on_tax]").value = "Ananya Sen";
   rf.querySelector("[name=call_note]").value = "Spoke to Bikash, the caretaker.";
   btn("verified").click();
-  ok(await a.until(() => text(a.d).includes("Papers checked") && text(a.d).includes("Last decision: approved")), "admin ticks the checks, writes the names and approves the place");
+  ok(await a.until(() => a.d.querySelector("#review-form h3 + .tag, #review-form .tag") && text(a.d).includes("Papers sent → Fully verified")), "admin ticks the checks, writes the names and sets the place Fully verified, with the change in its history");
   const rvRow = (await admin.from("ownership_reviews").select("*").eq("property_id", firstPlace).single()).data;
   ok(rvRow.deed_found && rvRow.call_done && rvRow.call_note === "Spoke to Bikash, the caretaker." && rvRow.decision === "verified", "the checks are kept with the decision");
   a.w.location.hash = "#admin/" + ref;
   ok(await a.until(() => a.d.getElementById("report-form") && !a.d.querySelector('#sched-form [name=inspector_id]').disabled), "back on the booking, the inspector can now be picked");
-  ok(a.d.querySelector(".safe-grid .tag").textContent === "Papers checked", "the booking shows the papers are checked");
+  ok(a.d.querySelector(".safe-grid .tag").textContent === "Fully verified", "the booking shows the place is fully verified");
 }
 ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Sakha's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
