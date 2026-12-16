@@ -196,4 +196,7 @@ await admin.from("bookings").delete().eq("id", bk2.id);
 
 for (const x of [p, bad]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 await admin.from("bookings").delete().eq("id", bk.id);
+// Leave no Telegram bot or Google link behind, so the next test starts from a clean setup page.
+await admin.from("app_config").delete().eq("key", "telegram_bot");
+await admin.from("google_link").delete().eq("id", 1);
 process.exit(0);

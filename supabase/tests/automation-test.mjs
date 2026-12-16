@@ -101,6 +101,8 @@ const day = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
 const bk = (await admin.from("bookings").insert({ ref: "MB-AUTO1", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
   visit_date: day, time_slot: "12 – 3 pm", amount_paise: 75000, status: "paid", paid_at: new Date().toISOString(),
   key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000" }).select().single()).data;
+// The paid email goes out at once, before the later steps clear the stand-in's log, so catch it now.
+const paidMail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.subject)));
 
 // ---------- A Google Meet link for the call at the door ----------
 ok((await call(owner, { action: "meet_link", booking_id: bk.id })).status === 403, "an owner can't make a Meet link");
@@ -144,7 +146,7 @@ const tgMsg = log.find((e) => e.t === "tg" && e.method === "sendMessage" && e.bo
 const btn = tgMsg?.body.reply_markup?.inline_keyboard?.[0]?.[0];
 ok(/New visit/.test(tgMsg?.body.text) && /Flat 2C/.test(tgMsg.body.text) && /Bikash/.test(tgMsg.body.text) && btn?.url === `http://127.0.0.1:8000/inspect.html#k=${KEY}`,
   "Telegram message has the visit, the place, the key holder and a button with their own link");
-const paidMail = log.find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.subject));
+
 ok(paidMail?.to === "owner.a@example.test" && /₹750/.test(paidMail.text) && /dashboard\.html#booking\/MB-AUTO1/.test(paidMail.text), "booking email has the amount and a link to the booking");
 const setMail = log.find((e) => e.t === "email" && /Your sakha for .* has been assigned/.test(e.subject));
 ok(/Your sakha \(property inspector\) has been assigned/.test(setMail?.text) && /R\. Das will visit/.test(setMail?.text) && new RegExp(bk.visit_code).test(setMail.text), "inspector-set email names the inspector and gives the visit code");
