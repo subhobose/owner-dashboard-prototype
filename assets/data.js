@@ -24,7 +24,7 @@ window.SERVICES = [
       "Switches, MCB and electricity meter photographed (with reading)",
       "Doors, locks, windows and grilles checked",
       "One-page summary: what's fine, what needs watching, what needs fixing",
-      "A private visit code your inspector says on camera, so you know the video is from your place",
+      "A private visit code you read to the inspector at the door: only it unlocks their camera",
       "Join a short call at the door if you like",
       "A free redo if a room was missed and you tell us within 7 days",
     ],

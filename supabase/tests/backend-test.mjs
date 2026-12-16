@@ -358,12 +358,45 @@ ok((await insApi("x".repeat(43), "me")).status === 401, "a wrong key is refused"
 const me = await insApi(link1.data.key, "me");
 const myVisit = me.data?.visits?.find((x) => x.ref === paidRef);
 ok(me.status === 200 && me.data.inspector.name === "R. Das" && me.data.inspector.photo && me.data.storage_ready === true, "inspector opens their page: name, photo, storage ready");
-ok(myVisit && myVisit.visit_code && myVisit.visit_code === (await admin.from("bookings").select("visit_code").eq("ref", paidRef).single()).data.visit_code && myVisit.properties?.label === "Flat 2C" && myVisit.key_contact_name === "Bikash", "they see the assigned visit with its code, place and key holder " + JSON.stringify(myVisit && { code: myVisit.visit_code, place: myVisit.properties?.label }));
+ok(myVisit && !("visit_code" in myVisit) && myVisit.door_verified_at === null && myVisit.properties?.label === "Flat 2C" && myVisit.key_contact_name === "Bikash", "they see the assigned visit with its place and key holder, but not the visit code " + JSON.stringify(myVisit && { place: myVisit.properties?.label }));
 ok(!me.data.visits.some((x) => x.ref === co.data.ref), "visits not assigned to them aren't listed");
 ok(!!(await admin.from("inspector_links").select("last_used_at").eq("inspector_id", ins.data.id).single()).data.last_used_at, "the link's last use is recorded");
 const firstBid = (await admin.from("bookings").select("id").eq("ref", co.data.ref).single()).data.id;
 const now = new Date().toISOString();
 ok((await insApi(link1.data.key, "start", { booking_id: firstBid, mime: "video/mp4", started_at: now })).status === 403, "can't record a visit that isn't theirs");
+// The door check: recording unlocks only with the code the owner reads out on the call
+const paidCode = (await admin.from("bookings").select("visit_code").eq("ref", paidRef).single()).data.visit_code;
+const wrongCode = paidCode.replace(/\d$/, (d) => String((+d + 1) % 10));
+ok((await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "video/mp4", started_at: now })).data?.error === "NOT_VERIFIED", "recording is refused before the door check");
+const w1 = await insApi(link1.data.key, "verify", { booking_id: myVisit.id, code: wrongCode });
+ok(w1.status === 400 && w1.data.error === "WRONG_CODE" && w1.data.tries_left === 4, "a wrong code is refused, with tries left " + JSON.stringify(w1.data));
+ok((await insApi(link1.data.key, "verify", { booking_id: myVisit.id, code: "12" })).data?.error === "BAD_CODE", "a code that isn't 8 digits is refused");
+ok((await insApi(link1.data.key, "verify", { booking_id: firstBid, code: paidCode })).status === 403, "they can't check in to a visit that isn't theirs");
+ok(!!(await a.rpc("door_code_check", { p_booking: myVisit.id, p_inspector: ins.data.id, p_code: paidCode })).error, "an owner can't call the code check directly");
+const v1 = await insApi(link1.data.key, "verify", { booking_id: myVisit.id, code: paidCode.replace(" ", "") });
+ok(v1.status === 200 && v1.data.ok && v1.data.verified_at, "the right code checks them in " + JSON.stringify(v1.data));
+const dv = (await admin.from("bookings").select("door_verified_at, door_verified_by, door_verified_how, door_code_tries").eq("ref", paidRef).single()).data;
+ok(dv.door_verified_by === ins.data.id && dv.door_verified_how === "owner_code" && dv.door_code_tries === 1, "who checked in, how and when are recorded " + JSON.stringify(dv));
+ok((await a.from("bookings").select("door_verified_at").eq("ref", paidRef).single()).data?.door_verified_at, "the owner sees when the inspector checked in");
+ok((await insApi(link1.data.key, "verify", { booking_id: myVisit.id, code: paidCode })).data?.ok, "checking again is fine");
+{
+  const src = (await admin.from("bookings").select("owner_id, property_id").eq("ref", paidRef).single()).data;
+  const lk = (await admin.from("bookings").insert({ ref: "MB-DOORLK", ...src, service_id: "inspection", visit_date: "2027-02-01", time_slot: "9 am – 12 pm",
+    amount_paise: 0, status: "scheduled", inspector_id: ins.data.id }).select("id, visit_code").single()).data;
+  let last;
+  for (let i = 0; i < 5; i++) last = await insApi(link1.data.key, "verify", { booking_id: lk.id, code: "0000 0000" });
+  ok(last.status === 423 && last.data.error === "LOCKED", "5 wrong codes lock it " + JSON.stringify(last.data));
+  ok((await insApi(link1.data.key, "verify", { booking_id: lk.id, code: lk.visit_code })).status === 423, "once locked, even the right code waits for the office");
+  ok(!!(await admin.from("bookings").select("door_code_locked_at").eq("id", lk.id).single()).data.door_code_locked_at, "the lock is on the booking for the admin to see");
+  ok(!!(await a.rpc("door_code_unlock", { p_booking: lk.id })).error && !!(await a.rpc("door_admin_verify", { p_booking: lk.id })).error, "an owner can't unlock it or check the inspector in");
+  ok(!(await boss.rpc("door_code_unlock", { p_booking: lk.id })).error && (await insApi(link1.data.key, "verify", { booking_id: lk.id, code: lk.visit_code })).data?.ok, "the admin unlocks it and the right code then works");
+  await admin.from("bookings").update({ visit_date: "2027-02-02" }).eq("id", lk.id);
+  ok((await admin.from("bookings").select("door_verified_at, door_code_tries").eq("id", lk.id).single()).data.door_verified_at === null, "moving the visit means checking in again");
+  ok(!(await boss.rpc("door_admin_verify", { p_booking: lk.id })).error, "the admin can check the inspector in for the owner");
+  const av = (await admin.from("bookings").select("door_verified_how, door_verified_admin, door_verified_by").eq("id", lk.id).single()).data;
+  ok(av.door_verified_how === "admin" && av.door_verified_admin && av.door_verified_by === ins.data.id, "and that's recorded as the admin's check " + JSON.stringify(av));
+  await admin.from("bookings").delete().eq("id", lk.id);
+}
 ok((await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "text/html", started_at: now })).status === 400, "only video files");
 const vs1 = await insApi(link1.data.key, "start", { booking_id: myVisit.id, mime: "video/mp4;codecs=avc1", started_at: now, lat: 22.6, lng: 88.4, accuracy: 12 });
 ok(vs1.status === 200 && vs1.data.video_id && vs1.data.part_size === 8 * 1024 * 1024, "upload starts " + JSON.stringify(vs1.data));

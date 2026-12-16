@@ -89,19 +89,28 @@ ok(await until(() => p.text().includes("R. Das") && p.d.querySelector(`[data-vis
 ok(p.w.location.hash === "", "the key is taken out of the address bar");
 ok(p.d.documentElement.lang === "en" && p.text().includes("Your visits") && p.text().includes("Tomorrow") && p.d.getElementById("lang").textContent === "বাংলা", "the page opens in English, with tomorrow's visit marked");
 p.d.querySelector(`[data-visit="${bk.id}"]`).click();
-ok(p.d.querySelector(".code .val")?.textContent === bk.visit_code, "the visit page shows the code to say at the door: " + bk.visit_code);
+ok(p.d.getElementById("door-code") && !p.text().includes(bk.visit_code) && !p.text().includes(bk.visit_code.replace(" ", "")), "the visit page asks for the owner's code and never shows it");
+ok(p.d.querySelector(`[data-record="${bk.id}"]`).disabled && p.text().includes("Recording unlocks with the code"), "Record is locked until the code is typed");
 ok(p.d.querySelector('a[href^="tel:+919830000000"]') && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "one tap to call the key holder or open the map");
-ok(p.d.querySelectorAll(".steps li").length === 7 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
-ok(p.d.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.textContent.includes("Join the call at the door") && p.text().includes("Then hang up and start recording"),
+ok(p.d.querySelectorAll(".steps li").length === 8 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+ok(p.d.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.textContent.includes("Join the call at the door") && p.text().includes("Show the owner your face and your ID card"),
   "one tap joins the call at the door, with what to do on it");
 p.d.getElementById("lang").click();
-ok(p.text().includes("রেকর্ডিং শুরু করুন") && p.text().includes("দরজায় ভিজিট কোড বলুন") && p.text().includes("দরজায় কলে ঢুকুন"), "Bengali at one tap");
+ok(p.text().includes("কোড মেলালে রেকর্ডিং চালু হবে") && p.text().includes("মালিকের দেওয়া কোড") && p.text().includes("দরজায় কলে ঢুকুন"), "Bengali at one tap");
 p.d.getElementById("lang").click();
 
-// 2. Record, stop, and it uploads by itself
+// 2. The owner reads the code on the call; a wrong one is refused, the right one unlocks Record
+p.d.getElementById("door-code").value = "0000 0001";
+p.d.querySelector("#code-form button").click();
+ok(await until(() => p.text().includes("4 tries left") || /4/.test(p.d.getElementById("code-msg")?.textContent || "")), "a wrong code says how many tries are left: " + p.d.getElementById("code-msg")?.textContent);
+p.d.getElementById("door-code").value = bk.visit_code;
+p.d.querySelector("#code-form button").click();
+ok(await until(() => p.text().includes("Checked in at the door") && !p.d.querySelector(`[data-record="${bk.id}"]`).disabled), "the right code checks them in and unlocks Record");
+
+// 3. Record, stop, and it uploads by itself
 p.d.querySelector(`[data-record="${bk.id}"]`).click();
 ok(await until(() => p.d.querySelector(".cam #stop")), "the camera opens full screen with a big stop button");
-ok(p.d.querySelector(".cam .cd b")?.textContent === bk.visit_code, "the code stays on screen while recording");
+ok(!p.d.querySelector(".cam .cd") && !p.text().includes(bk.visit_code), "the code isn't shown while recording");
 await sleep(300);
 p.d.getElementById("stop").click();
 ok(!!p.d.getElementById("really"), "stopping asks to confirm");
@@ -147,7 +156,8 @@ await admin.from("app_config").upsert({ key: "telegram_bot", value: "mamabari_te
 await admin.from("inspector_contacts").delete().eq("inspector_id", ins.id);
 await fetch(M + "/_reset");
 const bk2 = (await admin.from("bookings").insert({ ref: "MB-INSPDR", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
-  visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id }).select().single()).data;
+  visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id,
+  door_verified_at: new Date().toISOString(), door_verified_by: ins.id, door_verified_how: "admin" }).select().single()).data;
 const recordOn = async (pg, id) => {
   (await until(() => pg.d.querySelector(`[data-visit="${id}"]`))).click();
   await until(() => pg.d.querySelector(`[data-record="${id}"]`));

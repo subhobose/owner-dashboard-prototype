@@ -148,7 +148,7 @@ const paidMail = log.find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.
 ok(paidMail?.to === "owner.a@example.test" && /₹750/.test(paidMail.text) && /dashboard\.html#booking\/MB-AUTO1/.test(paidMail.text), "booking email has the amount and a link to the booking");
 const setMail = log.find((e) => e.t === "email" && /Your inspector/.test(e.subject));
 ok(/R\. Das will visit/.test(setMail?.text) && new RegExp(bk.visit_code).test(setMail.text), "inspector-set email names the inspector and gives the visit code");
-ok(setMail?.text.includes("Join the short call at the door at the start of the visit") && setMail.text.includes(MEET), "the email gives the call at the door and its Meet link");
+ok(setMail?.text.includes("On the call at the door, check R. Das") && setMail.text.includes("Join the short call at the start of the visit") && setMail.text.includes(MEET), "the email gives the call at the door and its Meet link");
 ok(tgMsg?.body.text.includes("Call at the door (Google Meet): " + MEET), "the inspector's Telegram message has the call at the door");
 const meMeet = await insp({ key: KEY, action: "me" });
 ok(meMeet.data.visits.find((v) => v.id === bk.id)?.live_link === MEET, "the inspector page gets the Meet link");
@@ -165,6 +165,8 @@ const count = (await admin.from("notifications").select("id").eq("booking_id", b
 ok(count === 5, "an unrelated edit queues nothing new (" + count + " messages)");
 
 // ---------- Video upload to Google Drive ----------
+const ver = await insp({ key: KEY, action: "verify", booking_id: bk.id, code: bk.visit_code });
+ok(ver.status === 200 && ver.data.ok, "the inspector checks in with the owner's code " + JSON.stringify(ver.data));
 const PART = 8 * 1024 * 1024;
 const video = crypto.randomBytes(PART + 1024 * 1024);           // 9 MB: one piece straight to Google, one through the server
 const st0 = await insp({ key: KEY, action: "start", booking_id: bk.id, mime: "video/webm", started_at: new Date().toISOString(), lat: 22.57, lng: 88.36 });

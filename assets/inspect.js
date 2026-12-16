@@ -1,5 +1,6 @@
 // The inspector's phone page. No app to install and no sign-in: the office sends each inspector a
-// private link (inspect.html#k=...). The page lists their visits, shows the code to say at the door,
+// private link (inspect.html#k=...). The page lists their visits. At the door the inspector joins
+// the call, the owner checks them and reads out the visit code, and the right code unlocks Record. It
 // records the walkthrough in one take with the phone's location and time, keeps the video on the
 // phone while it uploads, and resumes the upload after a dropped connection or a closed tab.
 // inspect.html#demo shows the same page with a sample visit and uploads nothing.
@@ -16,17 +17,22 @@
   const T = {
     bn: {
       lang: "English", hi: "নমস্কার", visits: "আপনার ভিজিট", none: "এখন কোনো ভিজিট নেই।", today: "আজ", tomorrow: "কাল",
-      open: "খুলুন", back: "← ফিরে যান", code: "ভিজিট কোড", sayCode: "দরজায় ক্যামেরার সামনে এই কোডটা জোরে বলুন",
+      open: "খুলুন", back: "← ফিরে যান", code: "মালিকের দেওয়া কোড", codeHelp: "কলে মালিক যে ৮টা সংখ্যা বলবেন, সেটা লিখুন।", check: "কোড মেলান",
+      wrongCode: (n) => `কোডটা মেলেনি। আর ${n} বার চেষ্টা করতে পারবেন।`, codeDigits: "কোডে ৮টা সংখ্যা থাকে।",
+      locked: "অনেকবার ভুল কোড হয়েছে, তাই এই ভিজিটের রেকর্ডিং বন্ধ। অফিসকে জানানো হয়েছে, ওঁদের ফোন করুন।",
+      verified: "দরজায় যাচাই হয়ে গেছে ✓", needCode: "কোড মেলালে রেকর্ডিং চালু হবে", demoCode: "নমুনা কোড: 4821 7730",
+      noCall: "এই ভিজিটের কলের লিঙ্ক এখনও আসেনি। দরজায় মালিকের সঙ্গে কথা বলিয়ে দিতে অফিসকে ফোন করুন।",
       keyHolder: "চাবি যাঁর কাছে", call: "ফোন করুন", map: "ম্যাপ খুলুন", floor: "তলা", ground: "একতলা",
       rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
-      show: "যা যা দেখাতে হবে", joinCall: "দরজায় কলে ঢুকুন", callHint: "দরজায় পৌঁছে কলে ঢুকুন, মালিককে দরজাটা দেখান আর কোডটা বলুন। তারপর কল কেটে রেকর্ডিং শুরু করুন।", callStep: "দরজায় কলে ঢুকে মালিককে দরজা দেখান, কোড বলুন, তারপর কল কাটুন",
-      steps: ["দরজায় ভিজিট কোড বলুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
+      show: "যা যা দেখাতে হবে", joinCall: "দরজায় কলে ঢুকুন", callHint: "দরজায় পৌঁছে কলে ঢুকুন। মালিককে আপনার মুখ আর আইডি কার্ড দেখান। মালিক ভিজিট কোডটা বলবেন: নিচে লিখলে রেকর্ডিং চালু হবে।", callStep: "দরজায় কলে ঢুকে মালিককে মুখ আর আইডি দেখান",
+      codeStep: "মালিকের বলা কোড লিখে রেকর্ডিং চালু করুন",
+      steps: ["প্রথমে সদর দরজাটা দেখান, তারপর ভেতরে ঢুকুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
       tips: "ফোনটা আড়াআড়ি ধরুন, ধীরে হাঁটুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
       start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
       sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
       saved: "ভিডিও ফোনে সেভ হয়েছে", savedSub: "এবার এটা অফিসে যাবে। পাতাটা খোলা রাখুন।", ok: "ঠিক আছে",
       minutes: "মিনিট", autoStop: `${MAX_MIN} মিনিট হয়ে গেছে, তাই রেকর্ডিং থেমে গেছে।`,
-      hintCode: "আগে দরজায় কোডটা বলুন", hintWalk: "ধীরে ধীরে সব ঘর ঘুরে দেখান",
+      hintCode: "সদর দরজা থেকে শুরু করুন", hintWalk: "ধীরে ধীরে সব ঘর ঘুরে দেখান",
       uploads: "ভিডিও পাঠানো", uploading: "পাঠানো হচ্ছে…", uploaded: "অফিসে পৌঁছে গেছে ✓", waitingWifi: "ওয়াই-ফাই পেলে পাঠাবে",
       sendNow: "মোবাইল ডেটায় এখনই পাঠান", offline: "ইন্টারনেট নেই। নেট এলে নিজে থেকেই পাঠাবে।", retry: "আবার চেষ্টা করুন",
       notSetUp: "অফিস এখনও ভিডিও পাঠানোর ব্যবস্থা চালু করেনি। ভিডিও এই ফোনেই নিরাপদে আছে।",
@@ -43,17 +49,22 @@
     },
     en: {
       lang: "বাংলা", hi: "Hello", visits: "Your visits", none: "No visits right now.", today: "Today", tomorrow: "Tomorrow",
-      open: "Open", back: "← Back", code: "Visit code", sayCode: "Say this code out loud at the door, on camera",
+      open: "Open", back: "← Back", code: "Code from the owner", codeHelp: "Type the 8 digits the owner reads out on the call.", check: "Check code",
+      wrongCode: (n) => `That's not the code. ${n} ${n === 1 ? "try" : "tries"} left.`, codeDigits: "The code has 8 digits.",
+      locked: "Too many wrong codes, so recording is locked for this visit. The office has been told: call them.",
+      verified: "Checked in at the door ✓", needCode: "Recording unlocks with the code", demoCode: "Sample code: 4821 7730",
+      noCall: "There's no call link for this visit yet. At the door, call the office so they can put you through to the owner.",
       keyHolder: "Who has the key", call: "Call", map: "Open map", floor: "floor", ground: "Ground floor",
       rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
-      show: "What to show", joinCall: "Join the call at the door", callHint: "At the door, join the call, show the owner the door and say the code. Then hang up and start recording.", callStep: "At the door, join the call: show the owner the door, say the code, hang up",
-      steps: ["Say the visit code at the door", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
+      show: "What to show", joinCall: "Join the call at the door", callHint: "At the door, join the call. Show the owner your face and your ID card. They read you the visit code: type it below to unlock recording.", callStep: "At the door, join the call: show the owner your face and ID",
+      codeStep: "Type the code the owner reads out to unlock recording",
+      steps: ["Show the front door first, then go in", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
       tips: "Hold the phone sideways and walk slowly. Record everything in one go, without stopping.",
       start: "Start recording", again: "Record again", stop: "Stop",
       sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going",
       saved: "Video saved on the phone", savedSub: "Now it goes to the office. Keep this page open.", ok: "OK",
       minutes: "min", autoStop: `It reached ${MAX_MIN} minutes, so recording stopped.`,
-      hintCode: "First say the code at the door", hintWalk: "Walk slowly through every room",
+      hintCode: "Start at the front door", hintWalk: "Walk slowly through every room",
       uploads: "Sending videos", uploading: "Sending…", uploaded: "Reached the office ✓", waitingWifi: "Will send on Wi-Fi",
       sendNow: "Send now on mobile data", offline: "No internet. It will send by itself when the net is back.", retry: "Try again",
       notSetUp: "The office hasn't turned on video sending yet. The video is safe on this phone.",
@@ -121,11 +132,15 @@
       inspector: { name: "Rakesh Das", photo: null }, storage_ready: true, part_size: 8 * 1024 * 1024, telegram: { ready: false, linked: false },
       visits: [{
         id: "00000000-0000-4000-8000-000000000001", ref: "MB-DEMO1", status: "scheduled", visit_date: d.toISOString().slice(0, 10),
-        time_slot: "12 – 3 pm", visit_at: null, visit_code: "4821 7730", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",
+        time_slot: "12 – 3 pm", visit_at: null, live_link: "https://meet.google.com/abc-defg-hij", door_verified_at: null, door_code_tries: 0, door_code_locked_at: null, key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",
         notes: "Please check the damp patch in bedroom 2.", focus: ["Damp or seepage"],
         properties: { label: "Flat 2C", kind: "flat", address: "12 Sample Road", locality: "Dum Dum", pincode: "700028", floor_no: 3, bedrooms: 2, bathrooms: 2 }, videos: [],
       }],
     };
+    if (action === "verify") {
+      if (extra.code === "48217730") return { ok: true, verified_at: new Date().toISOString() };
+      const e = new Error("WRONG_CODE"); e.code = "WRONG_CODE"; e.status = 400; e.data = { tries_left: 4 }; throw e;
+    }
     if (action === "start") return { video_id: "demo-" + Date.now(), part_size: 8 * 1024 * 1024 };
     return { ok: true, urls: {} };
   }
@@ -202,7 +217,16 @@
     const where = [p.address, p.locality, p.pincode && "Kolkata " + p.pincode].filter(Boolean).join(", ");
     const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
-    const icons = v.live_link ? ["📹", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
+    const icons = v.live_link ? ["📹", "🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
+    const ok = !!v.door_verified_at, locked = !ok && !!v.door_code_locked_at;
+    const checkedAt = ok ? new Date(v.door_verified_at).toLocaleTimeString(lang === "bn" ? "bn-IN" : "en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+    const door = ok ? `<div class="code ok"><div class="lbl">${t("verified")}</div><div class="say">${esc(checkedAt)}</div></div>`
+      : locked ? `<p class="warn">🔒 ${t("locked")}</p>`
+      : `<form class="code" id="code-form" data-id="${esc(v.id)}" novalidate><label class="lbl" for="door-code">${t("code")}</label>
+          <input id="door-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000" aria-describedby="code-help">
+          <div class="say" id="code-help">${t("codeHelp")}${DEMO ? " " + t("demoCode") : ""}</div>
+          <div id="code-msg" role="status"></div>
+          <button class="btn small" type="submit" style="background:#0a0a0b;color:var(--yellow)">${t("check")}</button></form>`;
     say(`<button class="back" data-act="home">${t("back")}</button>
       <h1>${esc(f.day)} · ${esc(f.time)}</h1>
       <div class="card facts">
@@ -214,16 +238,35 @@
         ${phone ? `<a class="btn" href="tel:${esc(phone)}"><span class="ico">📞</span>${t("call")}</a>` : "<span></span>"}
         <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}"><span class="ico">🗺️</span>${t("map")}</a>
       </div>
-      ${v.live_link ? `<div class="card"><a class="btn" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinCall")}</a><p class="small" style="margin:8px 0 0">${t("callHint")}</p></div>` : ""}
-      <div class="code"><div class="lbl">${t("code")}</div><div class="val">${esc(v.visit_code || "—")}</div><div class="say">📣 ${t("sayCode")}</div></div>
+      ${ok ? "" : v.live_link ? `<div class="card"><a class="btn" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinCall")}</a><p class="small" style="margin:8px 0 0">${t("callHint")}</p></div>`
+        : `<p class="tip">📞 ${t("noCall")}</p>`}
+      ${door}
       ${v.notes ? `<div class="card"><b>${t("ownerNote")}:</b> ${esc(v.notes)}</div>` : ""}
       ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map(esc).join(", ")}</div>` : ""}
       <h2>${t("show")}</h2>
-      <ol class="steps">${(v.live_link ? [t("callStep"), ...T[lang].steps] : T[lang].steps).map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
+      <ol class="steps">${(v.live_link ? [t("callStep"), t("codeStep"), ...T[lang].steps] : [t("codeStep"), ...T[lang].steps]).map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
       <p class="tip">📱 ${t("tips")}</p>
       ${sent ? `<p><span class="pill ok">${t("uploadedCard")}</span></p>` : ""}
       <div id="rec-warn"></div>
-      <button class="btn ${sent ? "ghost" : "rec"}" data-record="${esc(v.id)}"><span class="ico">⏺</span>${sent ? t("again") : t("start")}</button>`);
+      <button class="btn ${sent ? "ghost" : "rec"}" data-record="${esc(v.id)}"${ok ? "" : " disabled"}><span class="ico">${ok ? "⏺" : "🔒"}</span>${ok ? (sent ? t("again") : t("start")) : t("needCode")}</button>`);
+  }
+
+  async function verify(form) {
+    const id = form.dataset.id, v = visits.find((x) => x.id === id), msg = $("#code-msg");
+    const code = $("#door-code").value.replace(/\D/g, "");
+    if (code.length !== 8) { msg.innerHTML = `<p class="warn">${t("codeDigits")}</p>`; return; }
+    const btn = $("button", form); btn.disabled = true;
+    try {
+      const d = await api("verify", { booking_id: id, code });
+      v.door_verified_at = d.verified_at || new Date().toISOString();
+      renderVisit(id);
+    } catch (e) {
+      btn.disabled = false;
+      if (e.code === "WRONG_CODE") { $("#door-code").value = ""; msg.innerHTML = `<p class="warn">${esc(T[lang].wrongCode(e.data?.tries_left ?? 0))}</p>`; }
+      else if (e.code === "LOCKED") { v.door_code_locked_at = new Date().toISOString(); renderVisit(id); }
+      else if (e.code === "BAD_CODE") msg.innerHTML = `<p class="warn">${t("codeDigits")}</p>`;
+      else msg.innerHTML = `<p class="warn">${!navigator.onLine ? t("offline") : e.status ? t("serverErr") : t("serverDown")}</p>`;
+    }
   }
 
   // ---------- Recording ----------
@@ -271,8 +314,7 @@
     const cam = document.createElement("div");
     cam.className = "cam";
     cam.innerHTML = `<video playsinline muted autoplay></video>
-      <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span></div>
-        <div class="cd">${t("code")}<b>${esc(v?.visit_code || "")}</b></div></div>
+      <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span></div></div>
       <div class="foot"><div class="hint" id="hint">📣 ${t("hintCode")}</div>
         <button class="stop" id="stop"><i></i>${t("stop")}</button></div>`;
     document.body.appendChild(cam);
@@ -562,7 +604,7 @@
     if (!a) return;
     if (a.id === "go-demo") { e.preventDefault(); location.hash = "demo"; location.reload(); return; }
     if (a.dataset.visit) return renderVisit(a.dataset.visit);
-    if (a.dataset.record) return record(a.dataset.record);
+    if (a.dataset.record) { if (a.disabled) return; return record(a.dataset.record); }
     const act = a.dataset.act;
     if (act === "home") return home();
     if (act === "close") return closeSheet();
@@ -570,6 +612,11 @@
     if (act === "mobile") { mobileOK = true; wake?.(); pump(); }
     if (act === "retry") { wake?.(); pump(); }
     if (act === "telegram") return openTelegram(a);
+  });
+  document.addEventListener("submit", (e) => {
+    if (e.target.id !== "code-form") return;
+    e.preventDefault();
+    verify(e.target);
   });
   async function openTelegram(btn) {
     if (DEMO) { btn.insertAdjacentHTML("afterend", `<p class="small muted">${t("tgDemo")}</p>`); btn.disabled = true; return; }

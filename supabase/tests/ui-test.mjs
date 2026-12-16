@@ -133,7 +133,7 @@ ok(await p.until(() => text(p.d).includes("Booked and paid")), "after paying, ow
 ok(text(p.d).includes("Paid · confirming time"), "status shows paid");
 const ref = o.notes.ref;
 const code = (await admin.from("bookings").select("visit_code").eq("ref", ref).single()).data.visit_code;
-ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("says this aloud on camera"), "paid booking shows the visit code " + code);
+ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("read this code out to them"), "paid booking shows the visit code " + code);
 ok(text(p.d).includes("We send an inspector once we've checked your papers") && text(p.d).includes("Papers for your place checked"), "booking page says the inspector comes once the papers are checked");
 ok(text(p.d).includes("We'll show your inspector") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
 
@@ -222,7 +222,7 @@ ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
-ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the key holder"), "admin sees the visit code, marked as only for the owner and inspector");
+ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the inspector or the key holder") && text(a.d).includes("Not checked in yet"), "admin sees the visit code, marked as only for the owner, and the check-in status");
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
 {
   const is0 = a.d.querySelector('#sched-form [name=inspector_id]');
@@ -269,11 +269,11 @@ ok(await a.until(() => text(a.d).includes("Visit scheduled") && a.d.querySelecto
 ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking page shows the WhatsApp message for the inspector");
 {
   const wm = a.d.querySelector('#wa-visit textarea').value, wl = a.d.querySelector('#wa-visit a.btn-primary').getAttribute("href");
-  ok(wm.includes("New visit") && wm.includes("IST") && wm.includes("Bikash") && wm.includes("What to film") && wm.includes("visit code on camera")
+  ok(wm.includes("New visit") && wm.includes("IST") && wm.includes("Bikash") && wm.includes("What to film") && wm.includes("Type it on your page to unlock recording")
     && wm.includes("http://127.0.0.1:8000/inspect.html#k="), "the message has the time, keys, what to film and their page link: " + wm);
   ok(wl.startsWith("https://wa.me/919830012345?text=") && decodeURIComponent(wl.split("text=")[1]) === wm, "Send on WhatsApp opens their chat with that message ");
   ok(!wm.includes(code), "the visit code itself stays off the inspector's WhatsApp");
-  ok(wm.includes("Call at the door (Google Meet): https://meet.google.com/abc-defg-hij") && wm.includes("show the owner the door and say the visit code. Then hang up"),
+  ok(wm.includes("Call at the door (Google Meet): https://meet.google.com/abc-defg-hij") && wm.includes("show the owner your face and ID card. The owner reads you the visit code"),
     "the inspector's message has the call at the door and its Meet link");
   const [, kt] = a.d.querySelectorAll('#wa-visit textarea'), kl = a.d.querySelectorAll('#wa-visit a.btn-primary')[1];
   ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("with the keys"),
@@ -300,8 +300,23 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
-ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('a.btn[href^="https://meet.google.com/"]').textContent === "Join the call at the door" && text(sch.d).includes("Join at the start of the visit"), "owner sees the time in IST and New York, and a Join the call at the door button: " + text(sch.d).slice(0, 400));
+ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join the call" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join the call next to their code: " + text(sch.d).slice(0, 400));
 ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send an inspector once"), "no papers reminder once they're checked");
+// The door check: 5 wrong codes lock it; the admin sees it, unlocks it, or checks the inspector in
+await admin.from("bookings").update({ door_code_tries: 5, door_code_locked_at: new Date().toISOString() }).eq("ref", ref);
+a.w.location.hash = "#admin";
+ok(await a.until(() => text(a.d).includes("Visit code locked on a visit") && a.d.querySelector(`a[href="#admin/${ref}"]`)), "admin home flags a visit whose code is locked");
+a.w.location.hash = "#admin/" + ref;
+ok(await a.until(() => text(a.d).includes("Locked after 5 wrong codes") && a.d.querySelector('[data-act="door-unlock"]')), "the booking says it's locked, with Let them try again");
+a.d.querySelector('[data-act="door-unlock"]').click();
+ok(await a.until(() => text(a.d).includes("Not checked in yet") && !a.d.querySelector('[data-act="door-unlock"]')), "admin unlocks it");
+const dAdm = a.d.querySelector('[data-act="door-admin"]');
+dAdm.click();
+ok(dAdm.textContent === "Yes, I've seen them at the door", "checking them in yourself asks to confirm");
+dAdm.click();
+ok(await a.until(() => a.d.getElementById("sched-form") && text(a.d).includes("(by an admin)")), "admin checks the inspector in for the owner");
+sch.w.close(); sch = await page("#booking/" + ref, true);
+ok(await sch.until(() => text(sch.d).includes("Checked in") && text(sch.d).includes("checked in at the door by mamaBARI") && !sch.d.querySelector(".visit-code")), "the owner sees the inspector was checked in, and by whom");
 const sf2 = a.d.getElementById("sched-form");
 sf2.querySelector('[name=status]').value = "visited";
 sf2.requestSubmit();

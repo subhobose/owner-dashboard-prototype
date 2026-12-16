@@ -377,14 +377,14 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
         `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
-        "We'll email you again when your inspector is set, with the visit code they'll say on camera at the door.",
+        "We'll email you again when your inspector is set, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
     case "visit_set": {
       const who = n.inspector?.name ?? "Your inspector";
       return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
         `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera at the door, so you know the video is from your place. Only you and ${who === "Your inspector" ? "your inspector" : who} have it.` : "",
-        b.live_link ? `Join the short call at the door at the start of the visit. ${who} shows you the door and says your code, then hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "",
+        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who === "Your inspector" ? "your inspector" : who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
+        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who === "Your inspector" ? "your inspector" : who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check the inspector in for you.",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
@@ -406,9 +406,10 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
         visitWhen(b, "Asia/Kolkata"),
         addr,
         keys ? `Keys: ${keys}` : "",
-        b.live_link ? `Call at the door (Google Meet): ${b.live_link}\nJoin at the door, show the owner the door and say the code, then hang up and record.` : "",
+        b.live_link ? `Call at the door (Google Meet): ${b.live_link}` : "",
+        "At the door, join the call and show the owner your face and ID card. The owner reads you the visit code: type it on your page to unlock recording.",
         "",
-        "Open your mamaBARI page to see the visit code, record the walkthrough and upload it.",
+        "Open your mamaBARI page to type the code, record the walkthrough and upload it.",
       ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));
       return { to: "inspector", text: lines.join("\n"), button: ctx.inspectorLink ? { text: "Open my visits · আমার ভিজিট", url: ctx.inspectorLink } : null };
     }

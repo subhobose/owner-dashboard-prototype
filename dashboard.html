@@ -57,7 +57,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="assets/config.js?v=17"></script>
-  <script src="assets/data.js?v=20"></script>
+  <script src="assets/data.js?v=21"></script>
   <script src="assets/flow.js?v=20"></script>
   <script>
     // Demo until assets/config.js has a Supabase project; then real sign-in and payments.
@@ -67,7 +67,7 @@
       var files = live
         ? [c.supabaseJs || "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js",
            c.checkoutJs || "https://checkout.razorpay.com/v1/checkout.js",
-           "assets/live.js?v=28"]
+           "assets/live.js?v=29"]
         : ["assets/app.js?v=22"];
       (function next(i) {
         if (i >= files.length) return;

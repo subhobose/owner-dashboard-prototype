@@ -2,6 +2,8 @@
 // each inspector has a private link with a long random key, and only its hash is stored.
 // Body: { key, action, ... }
 //   me        → the inspector and their visits (today and the next two weeks, and the last 3 days)
+//   verify    → { booking_id, code } the visit code the owner reads out on the call at the door;
+//               the right one unlocks recording for that visit (5 wrong tries lock it)
 //   start     → { booking_id, mime, started_at, lat, lng, accuracy } starts an upload; returns video_id
 //   sign      → { video_id, parts: [1, 2, ...] } signed URLs to PUT those parts straight to storage
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
@@ -69,7 +71,7 @@ serve(async (req) => {
   // A visit this inspector may record: assigned to them, set up, and not finished.
   const visit = async (id: unknown) => {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return null;
-    const b = await db.one("bookings", "id,status,inspector_id", { id });
+    const b = await db.one("bookings", "id,status,inspector_id,door_verified_at", { id });
     return b && b.inspector_id === me.id && ["scheduled", "visited"].includes(b.status) ? b : null;
   };
   const video = async (id: unknown) => {
@@ -84,7 +86,7 @@ serve(async (req) => {
       const from = new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10);
       const to = new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10);
       const rows = await db.get(
-        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,visit_code,live_link,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
+        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,live_link,door_verified_at,door_code_tries,door_code_locked_at,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
         "properties(label,kind,address,locality,pincode,floor_no,floors,bedrooms,living_rooms,kitchens,bathrooms,has_terrace,has_garden,occupancy)," +
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);
@@ -98,11 +100,23 @@ serve(async (req) => {
       });
     }
 
+    case "verify": {
+      if (typeof body.booking_id !== "string" || !/^[0-9a-f-]{36}$/.test(body.booking_id)) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      const code = String(body.code ?? "").replace(/\D/g, "");
+      if (code.length !== 8) return json({ error: "BAD_CODE", message: "The code has 8 digits." }, 400);
+      const r = String(await db.rpc("door_code_check", { p_booking: body.booking_id, p_inspector: me.id, p_code: code }));
+      if (r === "ok" || r === "already") return json({ ok: true, verified_at: (await db.one("bookings", "door_verified_at", { id: body.booking_id }))?.door_verified_at });
+      if (r === "locked") return json({ error: "LOCKED" }, 423);
+      if (r.startsWith("wrong:")) return json({ error: "WRONG_CODE", tries_left: Number(r.slice(6)) }, 400);
+      return json({ error: "NOT_YOUR_VISIT" }, 403);
+    }
+
     case "start": {
       const mode = await storageMode();
       if (!mode) return json({ error: "NO_STORAGE" }, 503);
       const b = await visit(body.booking_id);
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
       const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
       if (!MIMES[mime]) return json({ error: "BAD_TYPE" }, 400);
       const started = when(body.started_at);

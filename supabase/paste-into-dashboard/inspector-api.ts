@@ -502,14 +502,14 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
         `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
-        "We'll email you again when your inspector is set, with the visit code they'll say on camera at the door.",
+        "We'll email you again when your inspector is set, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
     case "visit_set": {
       const who = n.inspector?.name ?? "Your inspector";
       return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
         `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. ${who} will say it on camera at the door, so you know the video is from your place. Only you and ${who === "Your inspector" ? "your inspector" : who} have it.` : "",
-        b.live_link ? `Join the short call at the door at the start of the visit. ${who} shows you the door and says your code, then hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "",
+        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who === "Your inspector" ? "your inspector" : who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
+        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who === "Your inspector" ? "your inspector" : who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check the inspector in for you.",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
@@ -531,9 +531,10 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
         visitWhen(b, "Asia/Kolkata"),
         addr,
         keys ? `Keys: ${keys}` : "",
-        b.live_link ? `Call at the door (Google Meet): ${b.live_link}\nJoin at the door, show the owner the door and say the code, then hang up and record.` : "",
+        b.live_link ? `Call at the door (Google Meet): ${b.live_link}` : "",
+        "At the door, join the call and show the owner your face and ID card. The owner reads you the visit code: type it on your page to unlock recording.",
         "",
-        "Open your mamaBARI page to see the visit code, record the walkthrough and upload it.",
+        "Open your mamaBARI page to type the code, record the walkthrough and upload it.",
       ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));
       return { to: "inspector", text: lines.join("\n"), button: ctx.inspectorLink ? { text: "Open my visits · আমার ভিজিট", url: ctx.inspectorLink } : null };
     }
@@ -589,6 +590,8 @@ async function inspectorLinkUrl(inspectorId: string) {
 // each inspector has a private link with a long random key, and only its hash is stored.
 // Body: { key, action, ... }
 //   me        → the inspector and their visits (today and the next two weeks, and the last 3 days)
+//   verify    → { booking_id, code } the visit code the owner reads out on the call at the door;
+//               the right one unlocks recording for that visit (5 wrong tries lock it)
 //   start     → { booking_id, mime, started_at, lat, lng, accuracy } starts an upload; returns video_id
 //   sign      → { video_id, parts: [1, 2, ...] } signed URLs to PUT those parts straight to storage
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
@@ -651,7 +654,7 @@ serve(async (req) => {
   // A visit this inspector may record: assigned to them, set up, and not finished.
   const visit = async (id: unknown) => {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return null;
-    const b = await db.one("bookings", "id,status,inspector_id", { id });
+    const b = await db.one("bookings", "id,status,inspector_id,door_verified_at", { id });
     return b && b.inspector_id === me.id && ["scheduled", "visited"].includes(b.status) ? b : null;
   };
   const video = async (id: unknown) => {
@@ -666,7 +669,7 @@ serve(async (req) => {
       const from = new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10);
       const to = new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10);
       const rows = await db.get(
-        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,visit_code,live_link,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
+        "bookings?select=id,ref,status,visit_date,time_slot,visit_at,live_link,door_verified_at,door_code_tries,door_code_locked_at,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
         "properties(label,kind,address,locality,pincode,floor_no,floors,bedrooms,living_rooms,kitchens,bathrooms,has_terrace,has_garden,occupancy)," +
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);
@@ -680,11 +683,23 @@ serve(async (req) => {
       });
     }
 
+    case "verify": {
+      if (typeof body.booking_id !== "string" || !/^[0-9a-f-]{36}$/.test(body.booking_id)) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      const code = String(body.code ?? "").replace(/\D/g, "");
+      if (code.length !== 8) return json({ error: "BAD_CODE", message: "The code has 8 digits." }, 400);
+      const r = String(await db.rpc("door_code_check", { p_booking: body.booking_id, p_inspector: me.id, p_code: code }));
+      if (r === "ok" || r === "already") return json({ ok: true, verified_at: (await db.one("bookings", "door_verified_at", { id: body.booking_id }))?.door_verified_at });
+      if (r === "locked") return json({ error: "LOCKED" }, 423);
+      if (r.startsWith("wrong:")) return json({ error: "WRONG_CODE", tries_left: Number(r.slice(6)) }, 400);
+      return json({ error: "NOT_YOUR_VISIT" }, 403);
+    }
+
     case "start": {
       const mode = await storageMode();
       if (!mode) return json({ error: "NO_STORAGE" }, 503);
       const b = await visit(body.booking_id);
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
       const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
       if (!MIMES[mime]) return json({ error: "BAD_TYPE" }, 400);
       const started = when(body.started_at);

@@ -955,6 +955,12 @@
     }).join("");
   }
 
+  // The door check: when, and how, the inspector was let in to record.
+  const doorWhen = (b) => b.door_verified_at ? new Date(b.door_verified_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: myTz() }) : "";
+  const doorLine = (b) => !b.door_verified_at ? ""
+    : b.door_verified_how === "admin" ? `The inspector was checked in at the door by mamaBARI on ${doorWhen(b)}.`
+    : `The inspector was checked in at the door with your code on ${doorWhen(b)}.`;
+
   // Beta: the owner writes a quote request in a pop-up on their report, and the site emails it to a
   // repair professional. Replies go straight to the owner, who gets a copy.
   const quoteSubject = (b) => "mamaBARI repair quote request: " + b.ref;
@@ -1022,17 +1028,17 @@
         <div class="small" style="margin-top:4px">${papersNote(pl)}</div>
         ${papersOpen(pl) ? `<a class="btn btn-primary" style="margin-top:12px" href="#place/${pl.id}/papers" data-after="#booking/${esc(b.ref)}">${proofSt === "rejected" ? "Send what's needed" : "Add your papers"}</a>` : ""}</div>` : ""}
       ${active ? `<div class="safe-grid">
-        <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Our inspector says this aloud on camera at your door, so you know the video is from your place. Only you and the inspector have it, so keep it to yourself.</div></div>
+        <div class="card" id="door-card">${b.door_verified_at ? `<div class="muted small">At the door</div><p style="margin:6px 0 0"><b>✓ Checked in</b></p><div class="muted small">${esc(doorLine(b))} Recording was unlocked from then.</div>`
+          : `<div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
+          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin:6px 0 10px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join the call</a>` : ""}
+          <div class="muted small">At the start of the visit, join the call at the door. Check the inspector's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
         <div class="card"><div class="muted small">Your inspector</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small">${insp.police_verified_on ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : ""}</div></div></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your inspector's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
-          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin-top:12px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join the call at the door</a>
-              <p class="muted small" style="margin:8px 0 0">Join at the start of the visit. Your inspector shows you the door and says your code, then hangs up and records the walkthrough.</p>`
-            : b.status !== "visited" ? `<p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see the inspector arrive.</p>` : ""}</div>
+          ${b.status !== "visited" && !b.door_verified_at ? `<p class="muted small" style="margin:10px 0 0">${b.live_link ? "The call takes a minute: you check the inspector and read them your code, then they hang up and record the walkthrough." : "A link for a short call at the door shows here before the visit, so you can see the inspector arrive."}</p>` : ""}</div>
       </div>` : ""}
       <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
@@ -1046,6 +1052,7 @@
       ${rep ? `<div class="card report-card">
           <div id="vid-slot"></div>
           <h2 style="font-size:1.5rem;margin:16px 0 6px">${esc(rep.headline || "Inspection summary")}</h2>
+          ${b.door_verified_at ? `<p class="muted small" style="margin:0 0 10px">✓ ${esc(doorLine(b))}</p>` : ""}
           ${reportFindings(rep, wants)}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
@@ -1156,7 +1163,7 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("bookings")
-      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, offer_code, adjustment_paise, redo_requested_at, inspector_id, profiles(full_name, email), properties(label, locality, ownership_status)")
+      .select("ref, status, visit_date, time_slot, visit_at, service_id, created_at, amount_paise, visit_no, free_offer, offer_code, adjustment_paise, redo_requested_at, inspector_id, door_code_locked_at, door_verified_at, profiles(full_name, email), properties(label, locality, ownership_status)")
       .order("visit_date", { ascending: true });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const { count: toCheck } = await sb.from("properties").select("id", { count: "exact", head: true }).eq("ownership_status", "uploaded");
@@ -1165,8 +1172,12 @@
       ["To schedule", ["paid"]], ["Upcoming visits", ["scheduled"]], ["Reports to write", ["visited"]],
       ["Report sent", ["report_ready"]], ["Not paid", ["awaiting_payment"]], ["Cancelled", ["cancelled"]],
     ];
+    const lockedRows = (data || []).filter((b) => b.door_code_locked_at && !b.door_verified_at && ["scheduled", "visited"].includes(b.status));
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      ${lockedRows.length ? `<div class="card" style="border-color:var(--teal);margin-bottom:14px"><b>🔒 Visit code locked on ${lockedRows.length === 1 ? "a visit" : lockedRows.length + " visits"}</b>
+        <p class="small" style="margin:4px 0 8px">The inspector typed a wrong code 5 times, so they can't record. Call them and the owner, then let them try again or check them in yourself.</p>
+        ${lockedRows.map((b) => `<a class="btn btn-accent" href="#admin/${esc(b.ref)}">${esc(b.ref)}</a>`).join(" ")}</div>` : ""}
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
         if (!rows.length) return "";
@@ -1187,6 +1198,7 @@
     if (PAID.includes(b.status) && b.status !== "report_ready" && (!st || st === "none")) f.push("no papers yet");
     if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no inspector");
     if (b.redo_requested_at) f.push("redo asked");
+    if (b.door_code_locked_at && !b.door_verified_at && ["scheduled", "visited"].includes(b.status)) f.push("visit code locked");
     return f.length ? ` · <b style="color:var(--teal)">${f.join(", ")}</b>` : "";
   }
 
@@ -1258,10 +1270,9 @@
       ];
       if ((b.focus || []).length) lines.push("ভালো করে দেখবেন: " + b.focus.map((f) => BN_FOCUS[f] || f).join(", "));
       if (b.notes) lines.push("মালিকের কথা: " + b.notes);
-      lines.push("", "কী ভিডিও করবেন: " + FILM_BN,
-        "দরজা খোলার আগে ক্যামেরার সামনে ভিজিট কোডটা বলবেন। কোডটা আপনার পেজে আছে।");
-      if (b.live_link) lines.push("", "দরজায় ছোট্ট কল (Google Meet): " + b.live_link,
-        "দরজায় পৌঁছে কলে ঢুকবেন, মালিককে দরজাটা দেখাবেন আর ভিজিট কোডটা বলবেন। তারপর কল কেটে পেজ থেকে রেকর্ডিং শুরু করবেন।");
+      lines.push("", "কী ভিডিও করবেন: " + FILM_BN);
+      if (b.live_link) lines.push("", "দরজায় ছোট্ট কল (Google Meet): " + b.live_link);
+      lines.push("দরজায় পৌঁছে কলে ঢুকবেন আর মালিককে আপনার মুখ আর আইডি কার্ড দেখাবেন। মালিক ভিজিট কোডটা বলবেন। পেজে কোডটা লিখলে রেকর্ডিং চালু হবে।");
       lines.push("", key ? "আপনার পেজ, যেখানে ভিজিটের খবর দেখবেন আর ভিডিও রেকর্ড করে আপলোড করবেন (লিঙ্কটা কাউকে দেবেন না): " + inspectPageUrl(key)
         : "ভিজিটের খবর দেখতে আর ভিডিও রেকর্ড করে আপলোড করতে আপনার mamaBARI পেজটা খুলুন।");
       return lines.join("\n");
@@ -1275,15 +1286,14 @@
     ];
     if ((b.focus || []).length) lines.push("Look closely at: " + b.focus.join(", "));
     if (b.notes) lines.push("Owner's note: " + b.notes);
-    lines.push("", "What to film: " + FILM,
-      "Before the door is opened, say the visit code on camera. The code is on your page.");
-    if (b.live_link) lines.push("", "Call at the door (Google Meet): " + b.live_link,
-      "When you reach the door, join the call, show the owner the door and say the visit code. Then hang up and start recording on your page.");
+    lines.push("", "What to film: " + FILM);
+    if (b.live_link) lines.push("", "Call at the door (Google Meet): " + b.live_link);
+    lines.push("At the door, join the call and show the owner your face and ID card. The owner reads you the visit code. Type it on your page to unlock recording.");
     lines.push("", key ? "Your page, to see the visit and record and upload the video (keep it private): " + inspectPageUrl(key)
       : "Open your mamaBARI page to see the visit and record and upload the video.");
     return lines.join("\n");
   }
-  // What the person opening the door gets: when and who's coming. Never the visit code: only the owner and inspector have it.
+  // What the person opening the door gets: when and who's coming. Never the visit code: only the owner has it.
   function caretakerMessage(b, insp, inspNum, lang) {
     const pl = b.properties || {}, o = b.profiles || {};
     const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
@@ -1353,7 +1363,7 @@
     if (b.key_contact_name || ktNum) {
       msgs.kt = { num: ktNum, en: caretakerMessage(b, insp, num, "en"), bn: caretakerMessage(b, insp, num, "bn") };
       ktCard = waCard("kt", `Tell ${esc(b.key_contact_name || "the key holder")} on WhatsApp`,
-        `When, who's coming${num ? " with their number" : ""} and a polite ask to be there with the keys. The visit code stays out: only the owner and the inspector have it.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
+        `When, who's coming${num ? " with their number" : ""} and a polite ask to be there with the keys. The visit code stays out: only the owner has it.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
         msgs.kt, ktNum);
     }
     slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Pick English or বাংলা on each message before you tap Send. Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
@@ -1408,8 +1418,12 @@
       </div></div>
 
       <div class="safe-grid">
-        <div class="card"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Only the owner and the inspector have this. The inspector sees it on their page and says it on camera at the door. Don't send it to the key holder.</div></div>
+        <div class="card" id="door-admin"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
+          <div class="muted small">Only the owner has this. On the call at the door they check the inspector and read it out, and it unlocks the inspector's recording. Don't send it to the inspector or the key holder.</div>
+          <p class="small" style="margin:8px 0 0">${b.door_verified_at ? `<b>✓ Checked in ${esc(doorWhen(b))}</b>${b.door_verified_how === "admin" ? " (by an admin)" : " (owner's code)"}`
+            : b.door_code_locked_at ? `<b style="color:var(--teal)">🔒 Locked after 5 wrong codes</b>` : b.door_code_tries ? `${b.door_code_tries} wrong ${b.door_code_tries === 1 ? "try" : "tries"} so far` : "Not checked in yet"}</p>
+          ${!b.door_verified_at && b.inspector_id && ["scheduled", "visited"].includes(b.status) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${b.door_code_locked_at ? `<button class="btn btn-accent" type="button" data-act="door-unlock" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Let them try again</button>` : ""}<button class="btn btn-ghost" type="button" data-act="door-admin" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Check them in myself</button></div>
+          <p class="muted small" style="margin:6px 0 0">Check them in yourself only once you've seen them at the door, for example on a call with the owner.</p>` : ""}</div>
         <div class="card"><div class="muted small">Papers for this place</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
           <a class="btn btn-accent" href="#admin/place/${esc(pl.id)}">${proofSt === "uploaded" ? "Check the papers" : "Open the checks"}</a>
@@ -2178,6 +2192,15 @@
           <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>
         <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this inspector's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
       act.remove();
+      return;
+    }
+    if (a === "door-unlock" || a === "door-admin") {
+      if (a === "door-admin" && act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Yes, I've seen them at the door"; return; }
+      act.disabled = true;
+      const { error } = await sb.rpc(a === "door-unlock" ? "door_code_unlock" : "door_admin_verify", { p_booking: act.dataset.id });
+      if (error) { act.disabled = false; toast(error.message); return; }
+      toast(a === "door-unlock" ? "Unlocked. The inspector can type the code again." : "Checked in. The inspector can record now.");
+      await renderAdminBooking(act.dataset.ref);
       return;
     }
     if (a === "meet-make") {

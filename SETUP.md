@@ -177,9 +177,16 @@ Owners see the 8 steps on the booking page before they pay, and on the landing p
 of the dashboard back them up:
 
 - **Visit code.** Every booking gets its own 8-digit PIN, like `4821 7730`, made by the database
-  from a secure random source; no two bookings ever share one. Only the owner and the inspector
-  see it: the owner once they've paid, the inspector on their phone page. The inspector says it
-  on camera at the door. It never goes to the key holder.
+  from a secure random source; no two bookings ever share one. Only the owner sees it, once
+  they've paid, next to *Join the call* on their booking page.
+- **The door check.** At the door the inspector joins the call and shows their face and ID; the
+  owner reads them the code and they type it on their phone page. Only the right code unlocks
+  *Start recording*, and `inspector-api` refuses to start an upload until the booking is checked
+  in. Who checked in and when is saved on the booking and shown on the report. Five wrong codes
+  lock it and flag the visit on *Admin* home: *Let them try again* unlocks it, and *Check them in
+  myself* checks the inspector in for an owner who can't join (recorded as the admin's check).
+  Moving the visit or changing the inspector means checking in again. The code never goes to the
+  inspector or the key holder.
 - **Papers that show the place is theirs.** When an owner adds a place they type its KMC assessee
   number (12 digits) and the deed number, year and registration office, upload the registered
   deed, the latest KMC tax bill and an ID, and tick a declaration. Other papers (mutation, heir,
@@ -236,11 +243,11 @@ Nothing here needs you once it's set up. It costs nothing on top of the Google O
   closely, what to film, and the inspector's own phone page link, where they record and upload
   the video. The tap opens WhatsApp with the message filled in; you press send. Add each
   inspector's WhatsApp number on *Admin → Inspectors* so it opens straight in their chat. Send it
-  again if the time or the inspector changes. The visit code stays off WhatsApp: it's on their page.
+  again if the time or the inspector changes. The visit code stays off WhatsApp: the owner reads it to them at the door.
 - **The key holder gets one too.** Under the inspector's card is a second one for whoever has the
   keys, built from the key holder's name and phone on the booking: the time, the address, the
   inspector's name and number, and a polite ask to be there with the keys. It never has the
-  visit code: only the owner and the inspector have that. It goes from whichever WhatsApp account the phone
+  visit code: only the owner has that. It goes from whichever WhatsApp account the phone
   opens, so pick the one you want to send from if it asks.
 - Every message waits in a queue in the database and is tried again every 10 minutes if it fails.
   **Admin → Setup and messages** shows what was sent, what wasn't and why, with a button to send
@@ -282,8 +289,8 @@ own phone and email do the job for free.
 - **The inspector's phone page.** On **Admin → Inspectors**, press *Create phone link* and send it
   to the inspector on WhatsApp. It opens `inspect.html` in their phone's browser: nothing to
   install, no password. It's in Bengali with an English button, with big buttons and pictures.
-  It shows their visits, a button to call the key holder, the map, and the visit code to say at
-  the door. *Start recording* films the whole walkthrough in one take, with the phone's location
+  It shows their visits, a button to call the key holder, the map, *Join the call* and a box for
+  the code the owner reads out, which unlocks recording. *Start recording* films the whole walkthrough in one take, with the phone's location
   and time at the start and the end. A new link replaces the
   old one at once, and turning off *Can be assigned* stops it too.
 - **Uploading.** The video is saved on the phone every few seconds while recording, then sent in
