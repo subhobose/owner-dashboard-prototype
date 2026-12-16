@@ -213,6 +213,11 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 .chip span { display: inline-block; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 999px; font-size: .88rem; background: #fff; cursor: pointer; }
 .chip input:checked + span { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); font-weight: 600; }
 .chip input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: 2px; }
+/* Checkboxes show a real box with a tick, so it's clear there's something to tick. */
+.chip input[type="checkbox"] + span { display: inline-flex; align-items: flex-start; gap: 10px; border-radius: 12px; line-height: 1.4; }
+.chip input[type="checkbox"] + span::before { content: ""; flex: 0 0 20px; width: 20px; height: 20px; margin-top: -1px; box-sizing: border-box; border: 2px solid #8a8f98; border-radius: 5px; background: #fff; }
+.chip input[type="checkbox"]:checked + span::before { border-color: var(--teal); background: var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.chip input[type="checkbox"]:checked + span { font-weight: 500; }
 .summary { position: sticky; top: 20px; }
 .summary .line { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; }
 .summary .total { font-weight: 700; font-size: 1.1rem; border-bottom: 0; }

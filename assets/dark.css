@@ -100,6 +100,8 @@ label.fld input::placeholder, label.fld textarea::placeholder { color: #6b6b73; 
 label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border-color: var(--teal); }
 .chip span { background: #0f0f11; border-color: #303035; color: var(--ink-2); }
 .chip input:checked + span { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); }
+.chip input[type="checkbox"] + span::before { background-color: #0f0f11; border-color: #6b6f78; }
+.chip input[type="checkbox"]:checked + span::before { background: var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f0f11' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: var(--teal); }
 .summary .line { border-bottom-color: var(--line); }
 .demo-note { background: var(--teal-soft); border-color: rgba(255, 194, 14, .35); color: #ffe08a; }
 .timeline li::after { background: var(--line); }
