@@ -153,12 +153,13 @@ async function readUploadAnswer(res: Response) {
 }
 
 // An email from the connected account. Plain text with a simple HTML twin.
-export async function gmailSend(token: string, o: { from: string; to: string; subject: string; text: string; html: string }) {
+export async function gmailSend(token: string, o: { from: string; to: string; subject: string; text: string; html: string; cc?: string; replyTo?: string }) {
   const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
   const boundary = "mb" + crypto.randomUUID().replace(/-/g, "");
   const subject = `=?UTF-8?B?${b64(o.subject)}?=`;
   const lines = [
-    `From: =?UTF-8?B?${b64("mamaBARI")}?= <${o.from}>`, `To: ${o.to}`, `Subject: ${subject}`, "MIME-Version: 1.0",
+    `From: =?UTF-8?B?${b64("mamaBARI")}?= <${o.from}>`, `To: ${o.to}`, ...(o.cc ? [`Cc: ${o.cc}`] : []), ...(o.replyTo ? [`Reply-To: ${o.replyTo}`] : []),
+    `Subject: ${subject}`, "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`, "",
     `--${boundary}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.text)),
     `--${boundary}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.html)),

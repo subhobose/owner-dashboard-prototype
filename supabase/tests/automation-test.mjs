@@ -226,6 +226,18 @@ await insp({ key: KEY, action: "discard", video_id: s3.data.video_id });
 ok((await admin.from("visit_videos").select("status").eq("id", s3.data.video_id).single()).data.status === "discarded"
   && (await insp({ key: KEY, action: "drive_state", video_id: s3.data.video_id })).status === 404, "discard drops the Drive upload");
 
+// ---------- A repair quote request (beta) goes from the business account, replies to the owner ----------
+const ownerRow = (await admin.from("profiles").select("id,email").eq("email", "owner.a@example.test").single()).data;
+const qins = await admin.from("repair_quote_requests").insert({ booking_id: bk.id, property_id: bk.property_id, owner_id: ownerRow.id,
+  items: [{ t: "Damp wall", s: "watch", k: "waterproofing" }], sent_to: "repairs@example.test", body: "Hello,\nPlease quote <for> this.",
+  subject: "mamaBARI repair quote request: " + bk.ref, reply_to: ownerRow.email }).select().single();
+await admin.from("notifications").insert({ kind: "repair_quote", booking_id: bk.id, quote_request_id: qins.data.id, dedupe_key: "repair_quote:" + qins.data.id });
+const qmail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /repair quote request/.test(e.subject)));
+ok(qmail?.to === "repairs@example.test" && qmail.cc === "owner.a@example.test" && qmail.replyTo === "owner.a@example.test" && qmail.subject === "mamaBARI repair quote request: " + bk.ref,
+  "a quote request goes to the repairs address, with the owner as Reply-To and on copy: " + JSON.stringify(qmail && { to: qmail.to, cc: qmail.cc, replyTo: qmail.replyTo }));
+ok(/Please quote <for> this\./.test(qmail?.text ?? "") && /Reply to this email to reach them directly/.test(qmail.text), "it carries the owner's text and says how to reach them");
+ok(!!(await until(async () => (await admin.from("repair_quote_requests").select("sent_at").eq("id", qins.data.id).single()).data.sent_at)), "the request is marked sent");
+
 // ---------- Retry, and disconnecting ----------
 const rec = await call(boss, { action: "status" });
 ok(Array.isArray(rec.data.recent) && rec.data.recent.some((r) => r.kind === "visit_assigned" && r.inspectors?.name === "R. Das"), "Setup lists recent messages");

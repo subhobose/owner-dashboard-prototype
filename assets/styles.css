@@ -237,3 +237,8 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* Pop-up form (repair quote request) */
+.sheet.form { display: block; width: min(640px, 100%); }
+.sheet.form .txt { padding: 28px 28px 22px; }
+.sheet.form textarea { width: 100%; font: inherit; line-height: 1.45; }
+@media (max-width: 760px) { .sheet.form .txt { padding: 22px 18px 16px; } }

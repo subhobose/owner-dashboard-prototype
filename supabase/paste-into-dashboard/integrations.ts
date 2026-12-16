@@ -261,12 +261,13 @@ async function readUploadAnswer(res: Response) {
 }
 
 // An email from the connected account. Plain text with a simple HTML twin.
-async function gmailSend(token: string, o: { from: string; to: string; subject: string; text: string; html: string }) {
+async function gmailSend(token: string, o: { from: string; to: string; subject: string; text: string; html: string; cc?: string; replyTo?: string }) {
   const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
   const boundary = "mb" + crypto.randomUUID().replace(/-/g, "");
   const subject = `=?UTF-8?B?${b64(o.subject)}?=`;
   const lines = [
-    `From: =?UTF-8?B?${b64("mamaBARI")}?= <${o.from}>`, `To: ${o.to}`, `Subject: ${subject}`, "MIME-Version: 1.0",
+    `From: =?UTF-8?B?${b64("mamaBARI")}?= <${o.from}>`, `To: ${o.to}`, ...(o.cc ? [`Cc: ${o.cc}`] : []), ...(o.replyTo ? [`Reply-To: ${o.replyTo}`] : []),
+    `Subject: ${subject}`, "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`, "",
     `--${boundary}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.text)),
     `--${boundary}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(b64(o.html)),
@@ -662,6 +663,7 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
   const booking = rows[0];
   if (!booking) return { status: "skipped" as const, error: "The booking is gone." };
   if (booking.status === "cancelled") return { status: "skipped" as const, error: "The booking was cancelled." };
+  if (n.kind === "repair_quote") return await sendQuote(n, booking, google);
   const inspector = n.inspector_id ? await db.one("inspectors", "id,name,active", { id: n.inspector_id }) : null;
   const item = { ...n, booking, inspector };
 
@@ -699,6 +701,31 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
   if (!msg) return { status: "skipped" as const, error: "Nothing to say for this kind." };
   await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
   return { status: "sent" as const, channel: "email", to };
+}
+
+// A repair quote request (beta), written by the owner in the pop-up on their report. It goes from
+// the business account to the quote address; replies go straight to the owner, who gets a copy.
+const okAddr = (s: unknown) => typeof s === "string" && /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/.test(s);
+async function sendQuote(n: any, booking: any, google: Awaited<ReturnType<typeof googleAccess>>) {
+  const q = n.quote_request_id ? await db.one("repair_quote_requests", "id,sent_to,subject,body,reply_to,sent_at", { id: n.quote_request_id }) : null;
+  if (!q) return { status: "skipped" as const, error: "The quote request is gone." };
+  if (q.sent_at) return { status: "skipped" as const, error: "Already sent." };
+  if (!google) return { status: "failed" as const, error: "The storage Google account isn't connected, so emails can't go out." };
+  const owner = okAddr(q.reply_to) ? q.reply_to : (okAddr(booking.profiles?.email) ? booking.profiles.email : "");
+  const name = String(booking.profiles?.full_name || "").replace(/[\r\n]/g, " ").trim();
+  const foot = owner
+    ? `Sent through mamaBARI for ${name || "a mamaBARI owner"} (${owner}). Reply to this email to reach them directly.`
+    : `Sent through mamaBARI for ${name || "a mamaBARI owner"}.`;
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const text = `${q.body}\n\n--\n${foot}`;
+  const html = `<div style="font-family:sans-serif;line-height:1.5">${esc(q.body).replace(/\n/g, "<br>")}</div>`
+    + `<p style="color:#666;font-size:13px;border-top:1px solid #ddd;padding-top:8px">${esc(foot)}</p>`;
+  await gmailSend(google.token, {
+    from: google.row.email, to: q.sent_to, subject: String(q.subject || "mamaBARI repair quote request: " + booking.ref).replace(/[\r\n]/g, " "),
+    text, html, cc: owner || undefined, replyTo: owner || undefined,
+  });
+  await db.update("repair_quote_requests", { id: q.id }, { sent_at: new Date().toISOString() });
+  return { status: "sent" as const, channel: "email", to: owner ? `${q.sent_to}, copy to ${owner}` : q.sent_to };
 }
 
 // Drive videos play only for the Google address they're shared with.

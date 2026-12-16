@@ -538,6 +538,7 @@
     sheetBg.classList.remove("open");
     sheet.querySelectorAll("video").forEach((v) => v.pause());
     sheet.innerHTML = "";
+    sheet.classList.remove("form");
     document.body.style.overflow = "";
   }
   function serviceSheet(id) {
@@ -954,7 +955,8 @@
     }).join("");
   }
 
-  // Beta: the owner emails a list of items to fix from their own mail app, and a repair professional replies.
+  // Beta: the owner writes a quote request in a pop-up on their report, and the site emails it to a
+  // repair professional. Replies go straight to the owner, who gets a copy.
   const quoteSubject = (b) => "mamaBARI repair quote request: " + b.ref;
   function quoteBody(rep, b, pl, picked) {
     const items = picked.map((i, n) => { const f = rep.findings[i]; return `${n + 1}. ${f.t} (${URGENCY[urgencyOf(f)].toLowerCase()}; usually ${TRADES[tradeOf(f)][1]})`; });
@@ -962,19 +964,30 @@
     const name = (me.profile && me.profile.full_name) || "";
     return `Hello,\n\nPlease send me a quotation for these repairs at my place:\n\n${items.join("\n")}\n\nPlace: ${where}\nFrom my mamaBARI inspection report, ref ${b.ref}${b.visit_date ? ", visit on " + fmtDate(b.visit_date) : ""}.\n\nPlease include labour and materials, and when you could do the work.\n\nThank you${name ? ",\n" + name : ""}`;
   }
+  const quoteItems = (rep) => (rep.findings || []).map((f, i) => [f, i]).filter(([f]) => f.s === "watch" || f.s === "bad");
   function quoteCard(rep, b, quotes) {
-    const items = (rep.findings || []).map((f, i) => [f, i]).filter(([f]) => f.s === "watch" || f.s === "bad");
-    if (!items.length || !quoteAddr) return "";
+    if (!quoteItems(rep).length || !quoteAddr) return "";
     const last = quotes[0];
+    const when = last && fmtDate(last.created_at.slice(0, 10));
     return `<div class="card" id="quote-card" style="margin-top:14px">
-      <h3 style="margin:0 0 4px">Request repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h3>
-      <p class="muted small" style="margin:0 0 10px">Tick what you'd like fixed. Your request goes to a trusted repair professional, who replies to you with a quotation. Nothing is booked until you agree with them.</p>
-      ${last ? `<p class="small" style="margin:0 0 10px">You asked for a quotation on ${esc(fmtDate(last.created_at.slice(0, 10)))}. You can ask again.</p>` : ""}
-      ${items.map(([f, i]) => `<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 6px"><input type="checkbox" class="q-item" value="${i}" checked> <span>${ICON[f.s]} ${esc(f.t)}</span></label>`).join("")}
-      <label class="fld" style="margin-top:10px">Your email. Change anything you like.<textarea id="q-body" rows="12" maxlength="5000"></textarea></label>
-      <p class="muted small" style="margin:6px 0 10px">It opens in your own email app, to <b>${esc(quoteAddr)}</b> with the subject <b>${esc(quoteSubject(b))}</b>. If nothing opens, copy the text and send it from any email.</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" type="button" data-act="quote-send">Open in my email</button><button class="btn btn-ghost" type="button" data-act="quote-copy">Copy the text</button></div>
+      <h3 style="margin:0 0 4px">Get repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h3>
+      <p class="muted small" style="margin:0 0 10px">Send the things to fix to a trusted repair professional, who replies to you by email with a quotation. Nothing is booked until you agree with them.</p>
+      ${last ? `<p class="small quote-status" style="margin:0 0 10px">${last.sent_at ? "✓ You asked for a quotation on " + esc(when) + ". It went to the repair professional, with a copy to you." : "Sending your request from " + esc(when) + "…"}</p>` : ""}
+      <button class="btn btn-primary" type="button" data-act="quote-open">${last ? "Ask again" : "Request repair quotations"}</button>
     </div>`;
+  }
+  function quoteSheet(rep, b) {
+    const email = (me.profile && me.profile.email) || (me.user && me.user.email) || "";
+    return `<button class="close" type="button" data-act="quote-close" aria-label="Close">✕</button>
+      <form class="txt" id="quote-form" novalidate>
+        <h2 id="sheet-title" style="margin:0 0 4px">Request repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h2>
+        <p class="muted small" style="margin:0 0 14px">A trusted repair professional replies to <b>${esc(email)}</b> with a quotation. You get a copy of what you send.</p>
+        <div class="kv small" style="margin:0 0 12px"><div><b>To</b>Repair professional</div><div><b>Subject</b>${esc(quoteSubject(b))}</div></div>
+        <h4 style="margin:0 0 6px">What to fix</h4>
+        ${quoteItems(rep).map(([f, i]) => `<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 6px"><input type="checkbox" class="q-item" value="${i}" checked> <span>${ICON[f.s]} ${esc(f.t)}</span></label>`).join("")}
+        <label class="fld" style="margin-top:12px">Your message. Change anything you like.<textarea id="q-body" rows="11" maxlength="5000"></textarea></label>
+        <div class="cta"><button class="btn btn-primary" type="submit" data-act="quote-send">Send request</button><button class="btn btn-ghost" type="button" data-act="quote-close">Cancel</button></div>
+      </form>`;
   }
 
   async function renderBooking(ref, justPaid) {
@@ -986,7 +999,7 @@
     const s = svc(b.service_id), rep = reportFor(b.id);
     const pl = cache.places.find((p) => p.id === b.property_id);
     const wants = rep ? ((await sb.from("repair_interest").select("item_no").eq("booking_id", b.id)).data || []) : [];
-    const quotes = rep ? ((await sb.from("repair_quote_requests").select("created_at").eq("booking_id", b.id).order("created_at", { ascending: false })).data || []) : [];
+    const quotes = rep ? ((await sb.from("repair_quote_requests").select("created_at, sent_at").eq("booking_id", b.id).order("created_at", { ascending: false })).data || []) : [];
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
@@ -1061,32 +1074,29 @@
       toast("Noted. We don't offer repairs yet. We'll tell you when we do."); renderBooking(ref);
     }));
     const qc = document.getElementById("quote-card");
-    if (qc) {
-      const qb = document.getElementById("q-body");
-      const picked = () => [...qc.querySelectorAll(".q-item:checked")].map((x) => Number(x.value));
+    if (qc) qc.querySelector('[data-act="quote-open"]').addEventListener("click", () => {
+      openSheet(quoteSheet(rep, b));
+      sheet.classList.add("form");
+      const qf = document.getElementById("quote-form"), qb = document.getElementById("q-body");
+      const picked = () => [...qf.querySelectorAll(".q-item:checked")].map((x) => Number(x.value));
       const fill = () => { if (!qb.dataset.edited) qb.value = quoteBody(rep, b, pl, picked()); };
       fill();
       qb.addEventListener("input", () => { qb.dataset.edited = "1"; });
-      qc.querySelectorAll(".q-item").forEach((x) => x.addEventListener("change", fill));
-      const note = async () => {
-        if (!picked().length) { toast("Tick at least one thing to fix."); return false; }
-        if (!qb.value.trim()) { toast("Write something in the email first."); return false; }
-        const { error: err } = await sb.rpc("note_quote_request", { p_booking: b.id, p_items: picked(), p_body: qb.value });
-        if (err) { toast(err.message); return false; }
-        return true;
-      };
-      qc.querySelector('[data-act="quote-send"]').addEventListener("click", async () => {
-        if (!(await note())) return;
-        const href = "mailto:" + quoteAddr + "?subject=" + encodeURIComponent(quoteSubject(b)) + "&body=" + encodeURIComponent(qb.value.replace(/\r?\n/g, "\r\n"));
-        window.__lastMailto = href;
-        location.href = href;
+      qf.querySelectorAll(".q-item").forEach((x) => x.addEventListener("change", fill));
+      sheet.querySelectorAll('[data-act="quote-close"]').forEach((x) => x.addEventListener("click", () => { closeSheet(); }));
+      qf.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!picked().length) { toast("Tick at least one thing to fix."); return; }
+        if (!qb.value.trim()) { toast("Write your message first."); return; }
+        const btn = qf.querySelector('[data-act="quote-send"]');
+        btn.disabled = true; btn.textContent = "Sending…";
+        const { error: err } = await sb.rpc("send_quote_request", { p_booking: b.id, p_items: picked(), p_body: qb.value });
+        if (err) { btn.disabled = false; btn.textContent = "Send request"; toast(err.message); return; }
+        closeSheet();
+        toast("Sent. A copy is on its way to your inbox.");
+        renderBooking(ref);
       });
-      qc.querySelector('[data-act="quote-copy"]').addEventListener("click", async () => {
-        if (!(await note())) return;
-        const all = "To: " + quoteAddr + "\nSubject: " + quoteSubject(b) + "\n\n" + qb.value;
-        try { await navigator.clipboard.writeText(all); toast("Copied, with the address and subject."); } catch (e) { qb.select(); toast("Select all and copy the text."); }
-      });
-    }
+    });
     const rf = document.getElementById("redo-form");
     if (rf) rf.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1593,7 +1603,7 @@
     loading();
     const [ints, qs, st] = await Promise.all([
       sb.from("repair_interest").select("item_text, item_level, trade, owner_id, created_at, bookings(ref), properties(label, locality)").order("created_at", { ascending: false }),
-      sb.from("repair_quote_requests").select("items, sent_to, created_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)").order("created_at", { ascending: false }),
+      sb.from("repair_quote_requests").select("items, sent_to, sent_at, reply_to, created_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)").order("created_at", { ascending: false }),
       sb.from("pricing_settings").select("quote_email").eq("id", 1).maybeSingle(),
     ]);
     const error = ints.error || qs.error || st.error;
@@ -1606,7 +1616,7 @@
       <div class="top-row" style="margin-top:12px"><div><h1>Repairs</h1><p class="muted" style="margin:0">We don't offer repairs yet. Owners tap "I'd want mamaBARI to fix this" on report items, so you can see which repair service to build first. Quote requests (beta) go by email to the address below.</p></div></div>
       <form class="card form-sec" id="quote-addr" novalidate>
         <label class="fld">Where quote requests go<input name="quote_email" type="email" maxlength="200" value="${esc((st.data && st.data.quote_email) || "")}" required></label>
-        <p class="muted small" style="margin:0 0 10px">Owners send from their own email app with the subject "mamaBARI repair quote request: " and their booking ref, so the contractor's reply goes straight to them.</p>
+        <p class="muted small" style="margin:0 0 10px">The site sends each request from the connected Google account, with the subject "mamaBARI repair quote request: " and the booking ref. The owner is the Reply-To and gets a copy, so the reply goes straight to them.</p>
         <button class="btn btn-primary" type="submit">Save address</button></form>
       <div class="section-title"><h2>Interest by trade</h2><span class="muted small">${ints.data.length} ${ints.data.length === 1 ? "tap" : "taps"}</span></div>
       ${ranked.length ? `<div class="card"><table class="small" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Trade</th><th style="text-align:right">Items</th><th style="text-align:right">Owners</th></tr></thead>
@@ -1619,7 +1629,7 @@
           <div><b>Owner</b>${esc(o.full_name || "")}${o.email ? `<br><span class="small">${esc(o.email)}</span>` : ""}${o.phone ? `<br><span class="small">${esc(o.phone)}</span>` : ""}</div>
           <div><b>Place</b>${esc([pl.label, pl.locality, pl.pincode].filter(Boolean).join(", "))}</div>
           <div><b>Booking</b>${x.bookings ? `<a href="#admin/${esc(x.bookings.ref)}">${esc(x.bookings.ref)}</a>` : "—"}</div>
-          <div><b>Sent to</b>${esc(x.sent_to)}</div>
+          <div><b>Sent to</b>${esc(x.sent_to)}<br><span class="small">${x.sent_at ? "✓ Sent, replies go to the owner" : "Not sent yet"}</span></div>
         </div>
         <ul class="small" style="margin:10px 0 0;padding-left:18px">${(x.items || []).map((f) => `<li>${esc(f.t)} <span class="muted">(${esc(URGENCY[urgencyOf(f)].toLowerCase())}; ${esc((TRADES[f.k] || TRADES.other)[0])})</span></li>`).join("")}</ul></div>`; }).join("")
         : `<div class="card"><p class="muted" style="margin:0">No quote requests yet.</p></div>`}
@@ -1883,7 +1893,7 @@
     "google-no-refresh": "Google didn't give a lasting permission. Remove mamaBARI at myaccount.google.com/connections for the storage account, then press Connect again.",
     "google-failed": "Google refused the connection. Check the client secret in Supabase and try again.",
   };
-  const MSG_KIND = { booking_paid: "Booking paid", visit_set: "Inspector set", visit_assigned: "Visit to inspector", video_ready: "Video ready", report_ready: "Summary ready" };
+  const MSG_KIND = { booking_paid: "Booking paid", visit_set: "Inspector set", visit_assigned: "Visit to inspector", video_ready: "Video ready", report_ready: "Summary ready", repair_quote: "Repair quote request" };
   async function renderAdminSetup(note) {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");

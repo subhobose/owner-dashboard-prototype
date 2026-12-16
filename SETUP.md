@@ -148,10 +148,12 @@ how urgent it is (fix now, within a month, keep an eye on it) and who usually fi
 electrician and so on; left on "guess", it's worked out from the words). The owner sees both, plus:
 - "I'd want mamaBARI to fix this", which only records interest. Admin → Repairs counts the taps by
   trade, so you know which repair service to build first.
-- "Request repair quotations" (beta): the owner ticks items and gets a ready-written email they can
-  change, which opens in their own email app to the address set on Admin → Repairs, with the subject
-  "mamaBARI repair quote request: " and the booking ref. The contractor's reply goes to the owner.
-  Admin → Repairs lists each request. The address starts as the business Gmail with +repairs.
+- "Request repair quotations" (beta): a pop-up form on the report. The owner ticks items and edits
+  a ready-written message, then presses Send. The site emails it from the connected Google account
+  (Admin → Setup and messages) to the address set on Admin → Repairs, with the subject
+  "mamaBARI repair quote request: " and the booking ref. The owner is the Reply-To and gets a copy,
+  so the contractor's reply goes straight to them. Five a day per owner at most. Admin → Repairs
+  lists each request and whether it went. The address starts as the business Gmail with +repairs.
 
 **Launch price (off).** The older launch offer is switched off: without a code a first inspection
 costs ₹1,499 like the next four. If you switch it back on, each owner's first inspection costs the
