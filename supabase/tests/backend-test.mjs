@@ -712,6 +712,8 @@ const lFree = await L.cl.functions.invoke("create-order", { body: { ...L.body, o
 ok(lFree.data?.free === true, "the free first inspection books fine " + JSON.stringify(lFree.data ?? lFree.error?.message));
 const lAsg = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", lFree.data?.ref).select();
 ok(lAsg.data?.length === 1, "and a sakha can be assigned to it " + (lAsg.error?.message ?? ""));
+const lSched = await boss.from("bookings").update({ status: "scheduled", visit_at: "2027-03-01T07:00:00Z" }).eq("ref", lFree.data?.ref).select();
+ok(lSched.data?.length === 1, "and the free visit can be scheduled " + (lSched.error?.message ?? ""));
 const lPaidBk = await kb(6, { property_id: L.pl.id, owner_id: L.id, free_offer: false });
 ok(!lPaidBk, "no paid booking can be made for it even from the server");
 const lDeed = await sendPapers(L.cl, L.id, L.pl.id);
