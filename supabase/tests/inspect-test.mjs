@@ -86,6 +86,7 @@ async function open(hash) {
 // 1. The visit list, in Bengali
 let p = await open("#k=" + KEY);
 ok(await until(() => p.text().includes("R. Das") && p.d.querySelector(`[data-visit="${bk.id}"]`)), "inspector opens their link and sees their visit");
+ok(p.text().includes("mamaBARI sakha (property inspector)"), "their page calls them a mamaBARI sakha (property inspector)");
 ok(p.w.location.hash === "", "the key is taken out of the address bar");
 ok(p.d.documentElement.lang === "en" && p.text().includes("Your visits") && p.text().includes("Tomorrow") && p.d.getElementById("lang").textContent === "বাংলা", "the page opens in English, with tomorrow's visit marked");
 p.d.querySelector(`[data-visit="${bk.id}"]`).click();

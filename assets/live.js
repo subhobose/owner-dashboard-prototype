@@ -185,7 +185,7 @@
       : st === "uploaded" ? "Sent. We're checking them with KMC and the registration office, and you don't need to do anything."
       : st === "rejected" ? "We need a bit more from you" + quoteNote(pl.ownership_note)
       : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
-      : "We send an inspector only after we've checked your papers for this place.";
+      : "We send a sakha (property inspector) only after we've checked your papers for this place.";
   }
   const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none");
   async function renderPapers(id) {
@@ -410,9 +410,9 @@
         <label class="fld">Pin code<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(pl.pincode)}" placeholder="e.g. 700091" required></label>
       </div>
       ${sel("occupancy", "Who's living there", pl.occupancy, Object.entries(OCCUPANCY))}
-      <label class="fld">Full address<textarea name="address" rows="2" maxlength="400" placeholder="Only our inspector sees this">${esc(pl.address)}</textarea></label>
+      <label class="fld">Full address<textarea name="address" rows="2" maxlength="400" placeholder="Only your sakha (property inspector) sees this">${esc(pl.address)}</textarea></label>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
-      <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our inspector checks them on the first visit.</p>
+      <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our sakha (property inspector) checks them on the first visit.</p>
       ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>${papersFields()}`}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
         <button class="btn btn-primary" type="submit">${pl.id ? "Save changes" : "Save my place"}</button>
@@ -627,7 +627,7 @@
           <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
       return `${head}${body}${codeBox(q)}
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Book free inspection</button>
-      <p class="muted small" style="margin:10px 0 0">No payment needed. Our inspector checks your rooms and area on the visit, and those set the later price.</p>`;
+      <p class="muted small" style="margin:10px 0 0">No payment needed. Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price.</p>`;
     } else if (q.offer) {
       const left = q.intro_left_after;
       body = `
@@ -655,9 +655,9 @@
     return `${head}${body}
       <div class="line"><span>Taxes</span><span class="muted">included</span></div>${codeBox(q)}
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>
-      <p class="muted small" style="margin:10px 0 0">${q.offer ? "Our inspector checks your rooms and area on the visit, and those set the later price."
-        : q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our inspector checks your rooms and area on the visit, and those set the later price."
-        : "If our inspector counts different rooms or area from what you entered, the price is worked out again after the visit: you pay the difference, or we refund it."}</p>
+      <p class="muted small" style="margin:10px 0 0">${q.offer ? "Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price."
+        : q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price."
+        : "If our sakha (property inspector) counts different rooms or area from what you entered, the price is worked out again after the visit: you pay the difference, or we refund it."}</p>
       <p class="muted small" style="margin:8px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>`;
   }
 
@@ -701,7 +701,7 @@
           <div class="card form-sec" id="proof-sec"><h3>4. Papers for this place</h3><div id="proof-body"></div></div>
           <div class="card form-sec"><h3>5. Anything to look at closely?</h3>
             <div class="chips">${FOCUS.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
-            <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label></div>
+            <label class="fld" style="margin-top:14px">Notes for your sakha (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label></div>
           <div class="card form-sec"><h3>6. Your summary</h3>
             <label class="fld">Language<select name="summary_language"><option>English</option><option>Bengali</option><option>Hindi</option></select></label></div>
         </div>
@@ -888,7 +888,7 @@
     if (!videos.length) return "";
     return `<div class="card walk-card" style="margin-top:14px">
       <h3 style="margin:0 0 4px">Walkthrough video${videos.length > 1 ? "s" : ""}</h3>
-      <p class="muted small" style="margin:0 0 10px">Recorded in one take${inspName ? " by " + esc(inspName) : ""}, straight from the inspector's phone. It's yours to watch any time.</p>
+      <p class="muted small" style="margin:0 0 10px">Recorded in one take${inspName ? " by " + esc(inspName) : ""}, straight from your sakha's phone. It's yours to watch any time.</p>
       ${videos.map((v) => `<div class="walk-row" data-video="${esc(v.id)}">
         <div class="small"><b>${esc(fmtWhen(v.started_at, tz))}</b>${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}</div>
         <button class="btn btn-primary" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button></div>`).join("")}
@@ -929,7 +929,7 @@
   function walkAdminCard(videos, earlier, b) {
     const ready = videos.filter((v) => v.status === "ready");
     return `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 4px">Walkthrough recordings</h3>
-      ${!videos.length ? `<p class="muted small" style="margin:0">None yet. The inspector records from their phone link (Inspectors page), and it shows here and on the owner's booking as soon as it's uploaded.</p>`
+      ${!videos.length ? `<p class="muted small" style="margin:0">None yet. The sakha records from their phone link (Sakhas page), and it shows here and on the owner's booking as soon as it's uploaded.</p>`
       : videos.map((v) => {
         const start = v.start_lat != null ? { lat: v.start_lat, lng: v.start_lng } : null;
         const end = v.end_lat != null ? { lat: v.end_lat, lng: v.end_lng } : null;
@@ -968,8 +968,8 @@
   // The door check: when, and how, the inspector was let in to record.
   const doorWhen = (b, tz) => b.door_verified_at ? new Date(b.door_verified_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz || myTz() }) : "";
   const doorLine = (b) => !b.door_verified_at ? ""
-    : b.door_verified_how === "admin" ? `The inspector was checked in at the door by mamaBARI on ${doorWhen(b)}.`
-    : `The inspector was checked in at the door with your code on ${doorWhen(b)}.`;
+    : b.door_verified_how === "admin" ? `Your sakha was checked in at the door by mamaBARI on ${doorWhen(b)}.`
+    : `Your sakha was checked in at the door with your code on ${doorWhen(b)}.`;
 
   // Beta: the owner writes a quote request in a pop-up on their report, and the site emails it to a
   // repair professional. Replies go straight to the owner, who gets a copy.
@@ -987,8 +987,8 @@
     const when = last && fmtDate(last.created_at.slice(0, 10));
     return `<div class="card" id="quote-card" style="margin-top:14px">
       <h3 style="margin:0 0 4px">Get repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h3>
-      <p class="muted small" style="margin:0 0 10px">Send the things to fix to a trusted repair professional, who replies to you by email with a quotation. Nothing is booked until you agree with them.</p>
-      ${last ? `<p class="small quote-status" style="margin:0 0 10px">${last.sent_at ? "✓ You asked for a quotation on " + esc(when) + ". It went to the repair professional, with a copy to you." : "Sending your request from " + esc(when) + "…"}</p>` : ""}
+      <p class="muted small" style="margin:0 0 10px">Send the things to fix to a trusted sakha (repair professional), who replies to you by email with a quotation. Nothing is booked until you agree with them.</p>
+      ${last ? `<p class="small quote-status" style="margin:0 0 10px">${last.sent_at ? "✓ You asked for a quotation on " + esc(when) + ". It went to our sakha (repair professional), with a copy to you." : "Sending your request from " + esc(when) + "…"}</p>` : ""}
       <button class="btn btn-primary" type="button" data-act="quote-open">${last ? "Ask again" : "Request repair quotations"}</button>
     </div>`;
   }
@@ -997,8 +997,8 @@
     return `<button class="close" type="button" data-act="quote-close" aria-label="Close">✕</button>
       <form class="txt" id="quote-form" novalidate>
         <h2 id="sheet-title" style="margin:0 0 4px">Request repair quotations <span class="tag teal" style="margin-left:6px">Beta</span></h2>
-        <p class="muted small" style="margin:0 0 14px">A trusted repair professional replies to <b>${esc(email)}</b> with a quotation. You get a copy of what you send.</p>
-        <div class="kv small" style="margin:0 0 12px"><div><b>To</b>Repair professional</div><div><b>Subject</b>${esc(quoteSubject(b))}</div></div>
+        <p class="muted small" style="margin:0 0 14px">A trusted sakha (repair professional) replies to <b>${esc(email)}</b> with a quotation. You get a copy of what you send.</p>
+        <div class="kv small" style="margin:0 0 12px"><div><b>To</b>Sakha (repair professional)</div><div><b>Subject</b>${esc(quoteSubject(b))}</div></div>
         <h4 style="margin:0 0 6px">What to fix</h4>
         ${quoteItems(rep).map(([f, i]) => `<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 6px"><input type="checkbox" class="q-item" value="${i}" checked> <span>${ICON[f.s]} ${esc(f.t)}</span></label>`).join("")}
         <label class="fld" style="margin-top:12px">Your message. Change anything you like.<textarea id="q-body" rows="11" maxlength="5000"></textarea></label>
@@ -1022,7 +1022,7 @@
     const steps = [
       b.free_offer ? [b.offer_code ? "Booked free with code " + b.offer_code : "Booked free (launch offer)", b.status !== "cancelled", fmtDate(b.created_at.slice(0, 10))]
         : ["Paid", b.status !== "awaiting_payment" && b.status !== "cancelled", b.paid_at ? fmtDate(b.paid_at.slice(0, 10)) : ""],
-      ["Papers for your place checked", proofSt === "verified", proofSt === "verified" ? "" : "We send an inspector once they're checked"],
+      ["Papers for your place checked", proofSt === "verified", proofSt === "verified" ? "" : "We send your sakha (property inspector) once they're checked"],
       ["Time confirmed" + (b.key_contact_name ? " with " + b.key_contact_name : ""), ["scheduled", "visited", "report_ready"].includes(b.status), ""],
       ["Visit" + (insp ? " by " + insp.name : ""), ["visited", "report_ready"].includes(b.status), w.ist + (w.local ? " · " + w.local : "")],
       ["Video and " + (b.summary_language || "English") + " summary", b.status === "report_ready", "Within 48 hours of the visit"],
@@ -1031,7 +1031,7 @@
     const redoOpen = rep && !b.redo_requested_at && Date.now() - new Date(rep.published_at).getTime() < 7 * 864e5;
     view.innerHTML = `
       <a href="#inspections" class="small">← All inspections</a>
-      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${proofSt !== "verified" ? `<p class="small">We send an inspector once we've checked your papers for this place.</p>` : ""}</div>` : ""}
+      ${justPaid ? `<div class="confirm" style="margin-top:14px"><div class="tick">✓</div><h1 style="font-size:1.9rem">${b.free_offer ? "Booked: your first inspection is free" : "Booked and paid"}</h1><p class="muted">Ref ${esc(b.ref)} · ${b.free_offer ? "Free" : inr(b.amount_paise / 100)}</p>${proofSt !== "verified" ? `<p class="small">We send your sakha (property inspector) once we've checked your papers for this place.</p>` : ""}</div>` : ""}
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(s ? s.name : "Booking")}</h1>
         <p class="muted" style="margin:0">${esc(placeName(b.property_id))} · ${esc(w.ist)} · Ref ${esc(b.ref)}</p></div>${tag(b.status, b)}</div>
       ${pl && active && proofSt !== "verified" && proofSt !== "uploaded" ? `<div class="card" style="border-color:var(--teal)"><b>${proofSt === "declined" ? "We couldn't confirm this place is yours" : proofSt === "rejected" ? "We need a bit more for this place" : "Add the papers for this place"}</b>
@@ -1041,14 +1041,14 @@
         <div class="card" id="door-card">${b.door_verified_at ? `<div class="muted small">At the door</div><p style="margin:6px 0 0"><b>✓ Checked in</b></p><div class="muted small">${esc(doorLine(b))} Recording was unlocked from then.</div>`
           : `<div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
           ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin:6px 0 10px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join the call</a>` : ""}
-          <div class="muted small">At the start of the visit, join the call at the door. Check the inspector's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
-        <div class="card"><div class="muted small">Your inspector</div>
+          <div class="muted small">At the start of the visit, join the call at the door. Check your sakha's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
+        <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small">${insp.police_verified_on ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : ""}</div></div></div>`
-            : `<p class="small" style="margin:8px 0 0">We'll show your inspector's name and photo here before the visit.</p>`}</div>
+            : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
-          ${b.status !== "visited" && !b.door_verified_at ? `<p class="muted small" style="margin:10px 0 0">${b.live_link ? "The call takes a minute: you check the inspector and read them your code, then they hang up and record the walkthrough." : "A link for a short call at the door shows here before the visit, so you can see the inspector arrive."}</p>` : ""}</div>
+          ${b.status !== "visited" && !b.door_verified_at ? `<p class="muted small" style="margin:10px 0 0">${b.live_link ? "The call takes a minute: you check your sakha and read them your code, then they hang up and record the walkthrough." : "A link for a short call at the door shows here before the visit, so you can see your sakha arrive."}</p>` : ""}</div>
       </div>` : ""}
       <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
@@ -1075,7 +1075,7 @@
         </div>${quoteCard(rep, b, quotes)}`
       : b.status !== "cancelled" && b.status !== "awaiting_payment" ? `<ul class="timeline card" style="padding:20px 20px 20px 44px">${steps.map(([t, done, sub]) => `<li class="${done ? "done" : ""}"><b>${done ? "✓ " : ""}${esc(t)}</b>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</li>`).join("")}</ul>` : ""}
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
-        <div class="muted small">Our inspector counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
+        <div class="muted small">Your sakha counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
         <div><b>Price</b>${b.free_offer ? "Free" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Your ${ord(b.visit_no)} inspection${b.offer_code ? ", free with code " + esc(b.offer_code) : b.free_offer || (b.price_detail && b.price_detail.offer) ? ", launch offer" : b.price_detail && b.price_detail.intro ? ", introductory price" : ""}</span>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}</div>
@@ -1184,9 +1184,9 @@
     ];
     const lockedRows = (data || []).filter((b) => b.door_code_locked_at && !b.door_verified_at && ["scheduled", "visited"].includes(b.status));
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Inspectors</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Sakhas</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
       ${lockedRows.length ? `<div class="card" style="border-color:var(--teal);margin-bottom:14px"><b>🔒 Visit code locked on ${lockedRows.length === 1 ? "a visit" : lockedRows.length + " visits"}</b>
-        <p class="small" style="margin:4px 0 8px">The inspector typed a wrong code 5 times, so they can't record. Call them and the owner, then let them try again or check them in yourself.</p>
+        <p class="small" style="margin:4px 0 8px">The sakha typed a wrong code 5 times, so they can't record. Call them and the owner, then let them try again or check them in yourself.</p>
         ${lockedRows.map((b) => `<a class="btn btn-accent" href="#admin/${esc(b.ref)}">${esc(b.ref)}</a>`).join(" ")}</div>` : ""}
       ${groups.map(([title, st]) => {
         const rows = data.filter((b) => st.includes(b.status));
@@ -1206,7 +1206,7 @@
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "rejected") f.push("waiting on the owner's papers");
     if (PAID.includes(b.status) && b.status !== "report_ready" && st === "declined") f.push("place declined");
     if (PAID.includes(b.status) && b.status !== "report_ready" && (!st || st === "none")) f.push("no papers yet");
-    if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no inspector");
+    if (["paid", "scheduled"].includes(b.status) && !b.inspector_id) f.push("no sakha");
     if (b.redo_requested_at) f.push("redo asked");
     if (b.door_code_locked_at && !b.door_verified_at && ["scheduled", "visited"].includes(b.status)) f.push("visit code locked");
     return f.length ? ` · <b style="color:var(--teal)">${f.join(", ")}</b>` : "";
@@ -1312,27 +1312,27 @@
       const lines = [
         "mamaBARI · পরিদর্শন",
         "",
-        `নমস্কার${first ? " " + first : ""}, ${o.full_name ? "মালিক " + o.full_name + "-এর হয়ে " : ""}আমাদের ইন্সপেক্টর ${insp.name} ${pl.label || "বাড়িটা"} দেখতে আসছেন।`,
+        `নমস্কার${first ? " " + first : ""}, ${o.full_name ? "মালিক " + o.full_name + "-এর হয়ে " : ""}আমাদের সখা (প্রপার্টি ইন্সপেক্টর) ${insp.name} ${pl.label || "বাড়িটা"} দেখতে আসছেন।`,
         "",
         "কবে: " + bnWhen(b),
         "কোথায়: " + (where || "—"),
       ];
-      if (inspNum) lines.push(`ইন্সপেক্টর: ${insp.name}, ${inspNum}`);
+      if (inspNum) lines.push(`সখা: ${insp.name}, ${inspNum}`);
       lines.push("", "অনুগ্রহ করে ওই সময়ে চাবি নিয়ে থাকবেন। সময়টায় অসুবিধা থাকলে আমাদের জানাবেন।");
-      lines.push("ইন্সপেক্টর মালিকের জন্য প্রতিটা ঘরের ভিডিও করবেন, কোনো জিনিস সরাবেন না বা নেবেন না। ধন্যবাদ!");
+      lines.push("সখা মালিকের জন্য প্রতিটা ঘরের ভিডিও করবেন, কোনো জিনিস সরাবেন না বা নেবেন না। ধন্যবাদ!");
       return lines.join("\n");
     }
     const lines = [
       "mamaBARI · Inspection visit",
       "",
-      `Hello${first ? " " + first : ""}, our inspector ${insp.name} is coming to check ${pl.label || "the place"}${o.full_name ? " for its owner, " + o.full_name : ""}.`,
+      `Hello${first ? " " + first : ""}, our sakha (property inspector) ${insp.name} is coming to check ${pl.label || "the place"}${o.full_name ? " for its owner, " + o.full_name : ""}.`,
       "",
       "When: " + F.visitWhen(b, null).ist,
       "Where: " + (where || "—"),
     ];
-    if (inspNum) lines.push(`Inspector: ${insp.name}, ${inspNum}`);
+    if (inspNum) lines.push(`Sakha: ${insp.name}, ${inspNum}`);
     lines.push("", "Please be there with the keys, or let us know if this time doesn't suit you.");
-    lines.push("The inspector films each room for the owner and doesn't move or take anything. Thank you!");
+    lines.push("The sakha films each room for the owner and doesn't move or take anything. Thank you!");
     return lines.join("\n");
   }
   // A ready WhatsApp message with an English / Bengali choice. msgs = { en, bn }; the choice is remembered per card.
@@ -1363,7 +1363,7 @@
     const num = contact && contact.whatsapp;
     const msgs = { insp: { num, en: visitMessage(b, insp.name, key, "en"), bn: visitMessage(b, insp.name, key, "bn") } };
     const inspCard = waCard("insp", `Send the visit to ${esc(insp.name)} on WhatsApp`,
-      `The time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Inspectors page so it opens straight in it"}.`,
+      `The time, the address, who has the keys, what to film and ${key ? "their phone page link, where they record and upload the video" : "a note to open their phone page"}. One tap opens it in WhatsApp on your phone${num ? ", in their chat" : ". Pick their chat there, or add their WhatsApp number on the Sakhas page so it opens straight in it"}.`,
       msgs.insp, num, key ? null : {
         button: `<button class="btn btn-ghost" type="button" data-act="wa-make-link" data-id="${esc(insp.id)}">Add their phone link</button>`,
         note: `<p class="muted small" style="margin:8px 0 0">${esc(insp.name)} has no phone link I can put in the message. Adding one makes a new link, and any old link of theirs stops working.</p>`,
@@ -1376,7 +1376,7 @@
         `When, who's coming${num ? " with their number" : ""} and a polite ask to be there with the keys. The visit code stays out: only the owner has it.${ktNum ? " One tap opens it in their chat." : " The booking has no phone number for them, so pick their chat in WhatsApp."}`,
         msgs.kt, ktNum);
     }
-    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Pick English or বাংলা on each message before you tap Send. Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the inspector changes. The owner's emails go out on their own.</p>`;
+    slot.innerHTML = inspCard + ktCard + `<p class="muted small" style="margin:8px 0 0">Pick English or বাংলা on each message before you tap Send. Each button opens the message in WhatsApp on this device. It goes from whichever WhatsApp account you pick if your phone asks. Send again whenever the time or the sakha changes. The owner's emails go out on their own.</p>`;
     slot._booking = b; slot._insp = insp; slot._msgs = msgs;
     slot.onchange = (e) => {
       const r = e.target;
@@ -1429,7 +1429,7 @@
 
       <div class="safe-grid">
         <div class="card" id="door-admin"><div class="muted small">Visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          <div class="muted small">Only the owner has this. On the call at the door they check the inspector and read it out, and it unlocks the inspector's recording. Don't send it to the inspector or the key holder.</div>
+          <div class="muted small">Only the owner has this. On the call at the door they check the sakha and read it out, and it unlocks the sakha's recording. Don't send it to the sakha or the key holder.</div>
           <p class="small" style="margin:8px 0 0">${b.door_verified_at ? `<b>✓ Checked in ${esc(doorWhen(b, "Asia/Kolkata"))} IST</b>${b.door_verified_how === "admin" ? " (by an admin)" : " (owner's code)"}`
             : b.door_code_locked_at ? `<b style="color:var(--teal)">🔒 Locked after 5 wrong codes</b>` : b.door_code_tries ? `${b.door_code_tries} wrong ${b.door_code_tries === 1 ? "try" : "tries"} so far` : "Not checked in yet"}</p>
           ${!b.door_verified_at && b.inspector_id && ["scheduled", "visited"].includes(b.status) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${b.door_code_locked_at ? `<button class="btn btn-accent" type="button" data-act="door-unlock" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Let them try again</button>` : ""}<button class="btn btn-ghost" type="button" data-act="door-admin" data-id="${esc(b.id)}" data-ref="${esc(b.ref)}">Check them in myself</button></div>
@@ -1437,7 +1437,7 @@
         <div class="card"><div class="muted small">Papers for this place</div>
           <div style="margin:6px 0"><span class="tag ${PROOF[proofSt][1]}">${esc(PROOF[proofSt][0])}</span></div>
           <a class="btn btn-accent" href="#admin/place/${esc(pl.id)}">${proofSt === "uploaded" ? "Check the papers" : "Open the checks"}</a>
-          ${proofSt !== "verified" ? `<div class="muted small" style="margin-top:8px">No inspector can be assigned until you approve the place.</div>` : ""}</div>
+          ${proofSt !== "verified" ? `<div class="muted small" style="margin-top:8px">No sakha can be assigned until you approve the place.</div>` : ""}</div>
         <div class="card"><div class="muted small">Redo</div>
           ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
       </div>
@@ -1448,10 +1448,10 @@
         <h3>Visit</h3>
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
-          <label class="fld">Inspector<select name="inspector_id" ${proofSt !== "verified" && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => { const lv = levelOf(i); return `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${lv === "none" && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${lv === "none" ? " (vetting not done)" : lv === "supervised" ? " (needs someone with them)" : ""}</option>`; }).join("")}</select>
+          <label class="fld">Sakha (property inspector)<select name="inspector_id" ${proofSt !== "verified" && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.active || i.id === b.inspector_id).map((i) => { const lv = levelOf(i); return `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${lv === "none" && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${lv === "none" ? " (vetting not done)" : lv === "supervised" ? " (needs someone with them)" : ""}</option>`; }).join("")}</select>
             ${proofSt !== "verified" && !b.inspector_id ? `<span class="muted small" style="display:block;margin-top:4px">Approve the place's papers first. <a href="#admin/place/${esc(pl.id)}">Check them</a></span>` : ""}</label>
         </div>
-        <label class="fld">Who goes with them (needed while an inspector is on supervised visits)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
+        <label class="fld">Who goes with them (needed while a sakha is on supervised visits)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
         <div class="row-2">
           <label class="fld">Visit date<input type="date" name="visit_date" value="${esc(b.visit_date)}"></label>
           <label class="fld">Time slot<select name="time_slot">${SLOTS.map((t) => `<option ${t === b.time_slot ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -1462,7 +1462,7 @@
             <button class="btn btn-ghost" type="button" data-act="meet-make" data-id="${esc(b.id)}" style="margin-top:6px">${b.live_link ? "Make a new Meet link" : "Make a Meet link now"}</button></div>
         </div>
         <button class="btn btn-accent" type="submit">Save visit</button>
-        <p class="muted small" style="margin:8px 0 0">When you save with an inspector, a Google Meet link is made for the call at the door if there isn't one. The owner sees the inspector, the time in their own time zone and a Join the call at the door button.</p>
+        <p class="muted small" style="margin:8px 0 0">When you save with a sakha, a Google Meet link is made for the call at the door if there isn't one. The owner sees their sakha, the time in their own time zone and a Join the call at the door button.</p>
       </form>
       <div id="wa-visit"></div>
 
@@ -1509,7 +1509,7 @@
         supervised_by: String(fd.get("supervised_by") || "").trim() || null };
       const pick = patch.inspector_id && (inspectors || []).find((i) => i.id === patch.inspector_id);
       if (pick && (patch.inspector_id !== b.inspector_id || patch.supervised_by !== (b.supervised_by || null))) {
-        if (proofSt !== "verified") { toast("Approve this place's papers before assigning an inspector."); return; }
+        if (proofSt !== "verified") { toast("Approve this place's papers before assigning a sakha."); return; }
         const lv = levelOf(pick);
         if (lv === "none") { toast("Finish " + pick.name + "'s vetting before assigning them."); return; }
         if (lv === "supervised" && !patch.supervised_by) { toast(pick.name + " is still on supervised visits. Add who goes with them."); return; }
@@ -1523,7 +1523,7 @@
       if (err) { toast("Couldn't save: " + err.message); return; }
       const changed = patch.inspector_id && ["paid", "scheduled"].includes(patch.status) && (patch.inspector_id !== b.inspector_id
         || patch.visit_date !== b.visit_date || patch.time_slot !== b.time_slot || (patch.visit_at || null) !== (b.visit_at ? new Date(b.visit_at).toISOString() : null));
-      toast((changed ? "Visit saved. Send it to the inspector with the WhatsApp button below." : "Visit saved.") + meetNote);
+      toast((changed ? "Visit saved. Send it to the sakha with the WhatsApp button below." : "Visit saved.") + meetNote);
       await renderAdminBooking(ref);
       if (changed) { const c = document.getElementById("wa-visit"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "center" }); }
     });
@@ -1595,12 +1595,12 @@
     return `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Price</h3>
       <div class="kv" style="margin-top:0">
         <div><b>Owner paid</b>${b.free_offer ? "Nothing: free first inspection" : rs(b.amount_paise)}${b.visit_no ? `<br><span class="muted small">Their ${ord(b.visit_no)} inspection${b.free_offer ? (b.offer_code ? ", free with code " + esc(b.offer_code) : ", launch offer") + ". Check the place's papers before setting it up." : q.offer ? ", launch offer" : q.intro ? ", introductory" : ""}</span>` : ""}</div>
-        <div><b>Inspector's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
+        <div><b>Sakha's pay</b>${b.inspector_paise != null ? rs(b.inspector_paise) : "—"}</div>
         ${q.rooms != null ? `<div><b>Worked out from</b>${esc(q.rooms)} rooms, ${esc(Number(q.sqft).toLocaleString("en-IN"))} sq ft, ${inr(q.rate_per_sqft)}/sq ft (${q.rate_source === "pincode" ? esc(q.rate_locality || q.pincode) : "citywide"}), ×${Number(q.multiplier).toFixed(1)}</div>` : ""}
         ${b.adjusted_amount_paise != null ? `<div><b>After the on-site count</b>${rs(b.adjusted_amount_paise)}<br><span class="small">${b.adjustment_paise > 0 ? "Owner owes " + rs(b.adjustment_paise) : b.adjustment_paise < 0 ? "Refund " + rs(-b.adjustment_paise) : "No difference"}</span></div>` : ""}
       </div>
       <form id="onsite-form" class="form-sec" style="margin-top:14px" novalidate>
-        <h4 style="margin:0 0 8px">What the inspector counted on site</h4>
+        <h4 style="margin:0 0 8px">What the sakha counted on site</h4>
         <div class="row-2">
           <label class="fld">Bedrooms<select name="bedrooms">${opt(0, 10, v("bedrooms"))}</select></label>
           <label class="fld">Bathrooms<select name="bathrooms">${opt(0, 10, v("bathrooms"))}</select></label>
@@ -1680,7 +1680,7 @@
     if (location.hash !== "#admin/places") return;
     const groups = [["To check", "uploaded"], ["Waiting on the owner", "rejected"], ["Papers not sent", "none"], ["Approved", "verified"], ["Declined", "declined"]];
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. No inspector can be assigned to a place until you approve it.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. No sakha can be assigned to a place until you approve it.</p></div></div>
       ${groups.map(([title, st]) => {
         const rows = data.filter((p) => (p.ownership_status || "none") === st);
         if (!rows.length) return "";
@@ -1795,7 +1795,7 @@
       }
       const { error: err } = await sb.rpc("review_ownership", { p_property: id, p_decision: what, p_note: t("owner_note") });
       if (err) { toast(err.message); free(); return; }
-      toast(what === "verified" ? "Approved. You can assign an inspector to its bookings now." : what === "rejected" ? "Sent. The owner sees your note on their dashboard." : "Declined. The owner sees your note.");
+      toast(what === "verified" ? "Approved. You can assign a sakha to its bookings now." : what === "rejected" ? "Sent. The owner sees your note on their dashboard." : "Declined. The owner sees your note.");
       renderAdminPlace(id);
     });
   }
@@ -1840,7 +1840,7 @@
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Inspectors</h1><p class="muted" style="margin:0">Owners see the name, photo and police verification date of the inspector on their booking.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. Owners see the name, photo and police verification date of their sakha on their booking.</p></div></div>
       ${list.map((i, n) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
         <div class="insp-card">${photos[n] ? `<img src="${esc(photos[n])}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
         <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label>
@@ -1853,24 +1853,24 @@
         <button class="btn btn-accent" type="submit">Save</button>
         <div class="insp-link" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
           <b class="small">Phone link</b>
-          <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The inspector opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
+          <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The sakha opens it on their phone to see their visits and record the walkthrough. Nothing to install."}</div>
           <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Create a new link" : "Create phone link"}</button>
           <div class="link-out"></div>
           ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
-        <h3>Add an inspector</h3>
+        <h3>Add a sakha (property inspector)</h3>
         <div class="row-2"><label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
           <label class="fld">Police-verified on<input type="date" name="police_verified_on"></label></div>
         <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
         <input type="hidden" name="active" value="on">
-        <button class="btn btn-primary" type="submit">Add inspector</button>
+        <button class="btn btn-primary" type="submit">Add sakha</button>
         <p class="muted small" style="margin:8px 0 0">Their vetting checklist shows once they're added. They can't be assigned to a visit until it's done.</p></form>`;
     view.querySelectorAll("form.insp-edit").forEach((form) => form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(form), id = form.dataset.id;
       const row = { name: String(fd.get("name") || "").trim(), police_verified_on: fd.get("police_verified_on") || null, active: fd.get("active") === "on" };
-      if (!row.name) { toast("Add the inspector's name."); return; }
+      if (!row.name) { toast("Add the sakha's name."); return; }
       const wa = String(fd.get("whatsapp") || "").trim().replace(/[-()]/g, " ").replace(/\s+/g, " ");
       if (wa && !/^\+?[0-9][0-9 ]{7,19}$/.test(wa)) { toast("Check the WhatsApp number: digits only, with + and the country code if it isn't Indian."); return; }
       const vet = id ? {
@@ -1903,7 +1903,7 @@
           const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
           if (res.error) throw res.error;
         }
-        toast(id ? "Saved." : "Inspector added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
+        toast(id ? "Saved." : "Sakha added."); if (location.hash === "#admin/inspectors") renderAdminInspectors();
       } catch (err) { toast("Couldn't save: " + (err.message || err)); btn.disabled = false; }
     }));
   }
@@ -1917,7 +1917,7 @@
     "google-no-refresh": "Google didn't give a lasting permission. Remove mamaBARI at myaccount.google.com/connections for the storage account, then press Connect again.",
     "google-failed": "Google refused the connection. Check the client secret in Supabase and try again.",
   };
-  const MSG_KIND = { booking_paid: "Booking paid", visit_set: "Inspector set", visit_assigned: "Visit to inspector", video_ready: "Video ready", report_ready: "Summary ready", repair_quote: "Repair quote request" };
+  const MSG_KIND = { booking_paid: "Booking paid", visit_set: "Sakha set", visit_assigned: "Visit to sakha", video_ready: "Video ready", report_ready: "Summary ready", repair_quote: "Repair quote request" };
   async function renderAdminSetup(note) {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
@@ -1940,17 +1940,17 @@
            <button class="btn btn-primary" data-act="setup-google">Connect Google Drive</button>
            <p class="muted small" style="margin:10px 0 0">Google needs this address listed under the OAuth client's Authorized redirect URIs: <code style="word-break:break-all">${esc(st.redirect_uri)}</code></p>`;
     const tBody = t.bot
-        ? `<p style="margin:0 0 6px">Bot ready: <b>@${esc(t.bot)}</b>.</p><p class="muted small" style="margin:0">Each inspector presses the Telegram button on their phone page once. After that, new and changed visits reach them there, with their link.</p>
+        ? `<p style="margin:0 0 6px">Bot ready: <b>@${esc(t.bot)}</b>.</p><p class="muted small" style="margin:0">Each sakha presses the Telegram button on their phone page once. After that, new and changed visits reach them there, with their link.</p>
            <button class="btn btn-ghost" data-act="setup-telegram" style="margin-top:12px">Set up again</button>`
-        : `<p class="muted small" style="margin:0 0 10px">The token is in. Press the button so Telegram knows where to send inspectors' replies.</p><button class="btn btn-primary" data-act="setup-telegram">Set up bot</button>`;
+        : `<p class="muted small" style="margin:0 0 10px">The token is in. Press the button so Telegram knows where to send sakhas' replies.</p><button class="btn btn-primary" data-act="setup-telegram">Set up bot</button>`;
     const rows = st.recent || [];
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">${t.token_set ? "Owners get emails and inspectors get Telegram messages on their own. Both are free." : "Owners get emails on their own, for free. Inspectors get each visit on WhatsApp, one tap from the booking page on your phone."}</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">${t.token_set ? "Owners get emails and sakhas get Telegram messages on their own. Both are free." : "Owners get emails on their own, for free. Sakhas get each visit on WhatsApp, one tap from the booking page on your phone."}</p></div></div>
       ${note && SETUP_NOTES[note] ? `<div class="card" style="margin-bottom:14px"><b>${esc(SETUP_NOTES[note])}</b></div>` : ""}
       <div class="card form-sec" style="max-width:720px"><h3 style="margin-top:0">Videos and owner emails: Google</h3>${gBody}</div>
-      ${t.token_set ? `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: Telegram</h3>${tBody}</div>`
-        : `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Inspector messages: WhatsApp from your phone</h3>
-          <p class="muted small" style="margin:0">When you set an inspector on a booking, its page shows a <b>Send on WhatsApp</b> button with the whole message ready: the time, the address, who has the keys, what to film and their phone page link. One tap opens it in WhatsApp. Add each inspector's number on the <a href="#admin/inspectors">Inspectors</a> page so it opens straight in their chat. Nothing to set up and nothing to pay.</p></div>`}
+      ${t.token_set ? `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: Telegram</h3>${tBody}</div>`
+        : `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: WhatsApp from your phone</h3>
+          <p class="muted small" style="margin:0">When you set a sakha on a booking, its page shows a <b>Send on WhatsApp</b> button with the whole message ready: the time, the address, who has the keys, what to film and their phone page link. One tap opens it in WhatsApp. Add each sakha's number on the <a href="#admin/inspectors">Sakhas</a> page so it opens straight in their chat. Nothing to set up and nothing to pay.</p></div>`}
       <div class="card" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Recent messages</h3>
         ${rows.length ? rows.map((r) => `<div class="insp-row" style="padding:8px 0"><div class="grow">
             <div class="small"><b>${esc(MSG_KIND[r.kind] || r.kind)}</b> · ${esc(r.bookings ? r.bookings.ref : "")}${r.inspectors ? " · " + esc(r.inspectors.name) : ""} · ${esc(fmtWhen(r.created_at))} IST</div>
@@ -2030,7 +2030,7 @@
         <h3>Value steps</h3>
         <div class="row-2">${f("band1_lakh", "Lower step: value under (₹ lakh)", st.band1_upto_rupees / 1e5, "0.1")}${f("band1_multiplier", "× multiplier", st.band1_multiplier, "0.05")}</div>
         <div class="row-2">${f("band2_lakh", "Middle step: value up to (₹ lakh)", st.band2_upto_rupees / 1e5, "0.1")}${f("band2_multiplier", "× multiplier", st.band2_multiplier, "0.05")}</div>
-        <div class="row-2">${f("top_multiplier", "Above that: × multiplier", st.top_multiplier, "0.05")}${f("inspector_pct", "Inspector's share (%)", Math.round(st.inspector_share * 1000) / 10, "0.5")}</div>
+        <div class="row-2">${f("top_multiplier", "Above that: × multiplier", st.top_multiplier, "0.05")}${f("inspector_pct", "Sakha's share (%)", Math.round(st.inspector_share * 1000) / 10, "0.5")}</div>
         <button class="btn btn-primary" type="submit">Save prices</button>
       </form>
       <div class="card form-sec" style="max-width:720px;margin-top:14px">
@@ -2209,7 +2209,7 @@
     if (a === "insp-link") {
       if (act.dataset.confirm !== "1" && act.textContent.includes("new")) {
         act.dataset.confirm = "1"; act.textContent = "Yes, create a new link";
-        act.insertAdjacentHTML("beforebegin", `<p class="muted small" style="margin:8px 0 0">A new link replaces the old one, which stops working at once. Then send the new link to the inspector on WhatsApp.</p>`);
+        act.insertAdjacentHTML("beforebegin", `<p class="muted small" style="margin:8px 0 0">A new link replaces the old one, which stops working at once. Then send the new link to the sakha on WhatsApp.</p>`);
         return;
       }
       act.disabled = true;
@@ -2221,7 +2221,7 @@
           <input readonly value="${esc(url)}" onfocus="this.select()"></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href="${esc(waHref(act.dataset.wa, msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
           <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>
-        <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this inspector's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
+        <p class="muted small" style="margin:8px 0 0">Anyone with this link sees this sakha's visits and addresses, so send it only to them. If it gets out, make a new one.</p>`;
       act.remove();
       return;
     }
@@ -2230,7 +2230,7 @@
       act.disabled = true;
       const { error } = await sb.rpc(a === "door-unlock" ? "door_code_unlock" : "door_admin_verify", { p_booking: act.dataset.id });
       if (error) { act.disabled = false; toast(error.message); return; }
-      toast(a === "door-unlock" ? "Unlocked. The inspector can type the code again." : "Checked in. The inspector can record now.");
+      toast(a === "door-unlock" ? "Unlocked. The sakha can type the code again." : "Checked in. The sakha can record now.");
       await renderAdminBooking(act.dataset.ref);
       return;
     }
@@ -2242,7 +2242,7 @@
       if (!m.url) { act.textContent = "Make a Meet link now"; toast(m.error); return; }
       form.querySelector('[name="live_link"]').value = m.url;
       act.textContent = "Make a new Meet link";
-      toast("Meet link made and saved. It's on the owner's page and in the inspector's message.");
+      toast("Meet link made and saved. It's on the owner's page and in the sakha's message.");
       if (bk) { bk.live_link = m.url; await waVisitCard(bk, slot._insp); }
       return;
     }

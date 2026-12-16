@@ -211,7 +211,7 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
 
   if (n.kind === "visit_assigned") {
     // Still theirs, and still ahead?
-    if (booking.inspector_id !== n.inspector_id) return { status: "skipped" as const, error: "Another inspector has this visit now." };
+    if (booking.inspector_id !== n.inspector_id) return { status: "skipped" as const, error: "Another sakha has this visit now." };
     const day = booking.visit_at ? Date.parse(booking.visit_at) : Date.parse(booking.visit_date + "T23:59:00+05:30");
     if (day < Date.now()) return { status: "skipped" as const, error: "The visit time has passed." };
     const earlier = await db.get(`notifications?select=id&booking_id=eq.${n.booking_id}&inspector_id=eq.${n.inspector_id}&kind=eq.visit_assigned&status=eq.sent&limit=1`);
@@ -232,7 +232,7 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
       });
       return { status: "sent" as const, channel: "email", to: contact.email };
     }
-    return { status: "skipped" as const, error: telegramReady() ? "The inspector hasn't connected Telegram yet." : "The Telegram bot isn't set up yet." };
+    return { status: "skipped" as const, error: telegramReady() ? "The sakha hasn't connected Telegram yet." : "The Telegram bot isn't set up yet." };
   }
 
   // Owner emails

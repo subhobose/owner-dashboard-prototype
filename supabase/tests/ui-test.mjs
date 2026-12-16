@@ -134,8 +134,8 @@ ok(text(p.d).includes("Paid · confirming time"), "status shows paid");
 const ref = o.notes.ref;
 const code = (await admin.from("bookings").select("visit_code").eq("ref", ref).single()).data.visit_code;
 ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("read this code out to them"), "paid booking shows the visit code " + code);
-ok(text(p.d).includes("We send an inspector once we've checked your papers") && text(p.d).includes("Papers for your place checked"), "booking page says the inspector comes once the papers are checked");
-ok(text(p.d).includes("We'll show your inspector") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
+ok(text(p.d).includes("We send your sakha (property inspector) once we've checked your papers") && text(p.d).includes("Papers for your place checked"), "booking page says the inspector comes once the papers are checked");
+ok(text(p.d).includes("We'll show your sakha") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
 
 // 4. Dismissed payment leaves an unpaid booking with a Pay button.
 p.w.location.hash = "#book/inspection";
@@ -184,10 +184,10 @@ const firstPlace = (await admin.from("properties").select("id").eq("label", "Fla
 await admin.from("profiles").update({ is_admin: true }).eq("email", email);
 let a = await page("#admin", true);
 ok(await a.until(() => text(a.d).includes("To schedule") && text(a.d).includes(ref)), "admin page lists the paid booking under To schedule");
-ok(text(a.d).includes("papers to check") && text(a.d).includes("no inspector"), "admin list flags papers to check and no inspector");
+ok(text(a.d).includes("papers to check") && text(a.d).includes("no sakha"), "admin list flags papers to check and no inspector");
 ok(text(a.d).includes("Places to check (2)"), "admin home links to the places to check, with the count");
 a.w.location.hash = "#admin/inspectors";
-ok(await a.until(() => text(a.d).includes("Add an inspector")), "admin opens the inspectors page");
+ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "admin opens the inspectors page");
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";
@@ -222,7 +222,7 @@ ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
-ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the inspector or the key holder") && text(a.d).includes("Not checked in yet"), "admin sees the visit code, marked as only for the owner, and the check-in status");
+ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the sakha or the key holder") && text(a.d).includes("Not checked in yet"), "admin sees the visit code, marked as only for the owner, and the check-in status");
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
 {
   const is0 = a.d.querySelector('#sched-form [name=inspector_id]');
@@ -251,7 +251,7 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(await a.until(() => a.d.getElementById("report-form") && !a.d.querySelector('#sched-form [name=inspector_id]').disabled), "back on the booking, the inspector can now be picked");
   ok(a.d.querySelector(".safe-grid .tag").textContent === "Papers checked", "the booking shows the papers are checked");
 }
-ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Inspector's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
+ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Sakha's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
 of.querySelector('[name=bathrooms]').value = "3";
 of.querySelector('[name=sqft]').value = "1100";
@@ -276,7 +276,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   ok(wm.includes("Call at the door (Google Meet): https://meet.google.com/abc-defg-hij") && wm.includes("show the owner your face and ID card. The owner reads you the visit code"),
     "the inspector's message has the call at the door and its Meet link");
   const [, kt] = a.d.querySelectorAll('#wa-visit textarea'), kl = a.d.querySelectorAll('#wa-visit a.btn-primary')[1];
-  ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("R. Das, 98300 12345") && kt.value.includes("with the keys"),
+  ok(kt && kt.value.includes("Hello Bikash") && kt.value.includes("our sakha (property inspector) R. Das") && kt.value.includes("Sakha: R. Das, 98300 12345") && kt.value.includes("with the keys"),
     "the key holder gets their own message: when, the inspector and their number: " + (kt && kt.value));
   ok(kt && !kt.value.includes(code) && !/visit code/i.test(kt.value), "the visit code stays out of the key holder's message");
   ok(!kt.value.includes("meet.google.com"), "the Meet link stays out of the key holder's message");
@@ -287,7 +287,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   ok(bnRadio("insp") && bnRadio("kt"), "both messages offer English and বাংলা");
   bnRadio("kt").checked = true; bnRadio("kt").dispatchEvent(new a.w.Event("change", { bubbles: true }));
   const ktb = a.d.querySelector('[data-wa="kt"] textarea').value, klb = a.d.querySelector('[data-wa="kt"] a[data-wa-send]').getAttribute("href");
-  ok(ktb.includes("নমস্কার Bikash") && ktb.includes("রবিবার, ১০ জানুয়ারি, সকাল ১০:৩০") && ktb.includes("R. Das, 98300 12345") && ktb.includes("চাবি নিয়ে")
+  ok(ktb.includes("নমস্কার Bikash") && ktb.includes("আমাদের সখা (প্রপার্টি ইন্সপেক্টর) R. Das") && ktb.includes("সখা: R. Das") && !ktb.includes("ইন্সপেক্টর:") && ktb.includes("রবিবার, ১০ জানুয়ারি, সকাল ১০:৩০") && ktb.includes("R. Das, 98300 12345") && ktb.includes("চাবি নিয়ে")
     && !ktb.includes(code) && !ktb.includes("কোড"), "the key holder's Bengali message has the time in Bengali, the inspector, no code: " + ktb);
   ok(decodeURIComponent(klb.split("text=")[1]) === ktb && klb.startsWith("https://wa.me/919830000000?text="), "and Send sends the Bengali text");
   ok(a.d.querySelector('[data-wa="insp"] textarea').value.includes("New visit"), "the inspector's message stays in English until you switch it");
@@ -301,7 +301,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
 ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join the call" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join the call next to their code: " + text(sch.d).slice(0, 400));
-ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send an inspector once"), "no papers reminder once they're checked");
+ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send your sakha (property inspector) once"), "no papers reminder once they're checked");
 // The door check: 5 wrong codes lock it; the admin sees it, unlocks it, or checks the inspector in
 await admin.from("bookings").update({ door_code_tries: 5, door_code_locked_at: new Date().toISOString() }).eq("ref", ref);
 a.w.location.hash = "#admin";
@@ -418,7 +418,7 @@ ok(rates.find((x) => x.pincode === "700091").rate_per_sqft === 16000 && rates.le
 
 // The setup page: Google, Telegram and the list of messages sent
 a.w.location.hash = "#admin/setup";
-ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Inspector messages: Telegram")), "admin opens Setup and messages");
+ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Sakha messages: Telegram")), "admin opens Setup and messages");
 ok(await a.until(() => text(a.d).includes("Recent messages") && (a.d.querySelector('[data-act="setup-google"]') || text(a.d).includes("Waiting for the Google client secret"))), "the setup page shows how Google is connected, and the recent messages");
 
 // 7. Codes for a free first inspection, with the launch price off as it is live.

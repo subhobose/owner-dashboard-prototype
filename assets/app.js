@@ -35,7 +35,7 @@
         <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>
         <details class="small" style="margin:8px 0 10px"><summary>How ${inr(after)} is worked out</summary>${lines}<div class="line total"><span>Each inspection</span><span>${inr(after)}</span></div></details>`
       : `${lines}<div class="line total"><span>Total</span><span>${inr(price)}</span></div>
-        <p class="muted small" style="margin:10px 0">If the inspector counts different rooms or area, the price is worked out again after the visit.</p>`}`;
+        <p class="muted small" style="margin:10px 0">If your sakha (property inspector) counts different rooms or area, the price is worked out again after the visit.</p>`}`;
   }
 
   document.getElementById("s-name").textContent = O.name;
@@ -248,7 +248,7 @@
       <div class="txt">
         <span class="tag green">${esc(i.status)}</span>
         <h2 id="sheet-title" style="margin-top:10px;font-size:1.5rem">Inspection summary</h2>
-        <p class="muted small">${esc(i.date)} · Inspector ${esc(i.inspector)} · ${esc(i.id)}</p>
+        <p class="muted small">${esc(i.date)} · Sakha ${esc(i.inspector)} · ${esc(i.id)}</p>
         <p><b>${esc(i.headline)}</b></p>
         ${i.findings.map((f) => `<div class="finding"><span>${icon[f.s]}</span><span>${esc(f.t)}</span></div>`).join("")}
         <div class="cta">
@@ -310,7 +310,7 @@
           <div class="card form-sec">
             <h3>5. Anything to look at closely?</h3>
             <div class="chips">${focus.map((f) => `<label class="chip"><input type="checkbox" name="focus" value="${f}"><span>${f}</span></label>`).join("")}</div>
-            <label class="fld" style="margin-top:14px">Notes for the inspector (optional)<textarea name="notes" rows="3" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label>
+            <label class="fld" style="margin-top:14px">Notes for your sakha (optional)<textarea name="notes" rows="3" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label>
           </div>
           <div class="card form-sec">
             <h3>6. Your summary</h3>
@@ -387,16 +387,16 @@
       </div>
       ${b.code ? `<div class="safe-grid" style="text-align:left">
         <div class="card"><div class="muted small">Your visit code</div><div class="visit-code">${esc(b.code)}</div>
-          <div class="muted small">Read this to the inspector on the short call at your door: only it unlocks their recording, so you know the video is from your place. Only you have it, so keep it to yourself.</div></div>
-        <div class="card"><div class="muted small">Your inspector</div>
+          <div class="muted small">Read this to your sakha on the short call at your door: only it unlocks their recording, so you know the video is from your place. Only you have it, so keep it to yourself.</div></div>
+        <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           <div class="insp-card" style="margin-top:8px"><span class="ph" aria-hidden="true">🧑</span><div><b>R. Das</b> <span class="muted small">(sample)</span>
           <div class="small"><span class="ok-badge">✓ Police-verified</span></div></div></div>
           <p class="muted small" style="margin:8px 0 0">The real name and photo show here before the visit.</p></div>
         <div class="card"><div class="muted small">Visit window</div>
           ${(() => { const w = F.visitWhen({ visit_date: b.date, time_slot: b.slot }, DEMO_TZ); return `<div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>`; })()}
-          <p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see the inspector arrive.</p></div>
+          <p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see your sakha arrive.</p></div>
       </div>` : ""}
-      ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add the papers for this place</b><div class="muted small">We send an inspector once we've checked the deed, the KMC tax bill and your ID.</div></div>` : ""}
+      ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add the papers for this place</b><div class="muted small">We send your sakha (property inspector) once we've checked the deed, the KMC tax bill and your ID.</div></div>` : ""}
       <div style="margin-top:14px">${F.flowHtml({ done: 1, current: true })}</div>
       <div style="text-align:center"><a class="btn btn-primary" href="#home">Back to my place</a></div>`;
   }

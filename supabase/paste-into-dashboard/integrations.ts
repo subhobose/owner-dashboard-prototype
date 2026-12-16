@@ -383,20 +383,19 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
         `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
-        "We'll email you again when your inspector is set, with the visit code you'll read out to them on a short call at the door.",
+        "We'll email you again when your sakha (property inspector) has been assigned, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
     case "visit_set": {
-      const who = n.inspector?.name ?? "Your inspector";
-      return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
-        `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who === "Your inspector" ? "your inspector" : who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
-        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who === "Your inspector" ? "your inspector" : who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check the inspector in for you.",
+      const name = n.inspector?.name, who = name ?? "your sakha";
+      return { to: "owner", subject: `Your sakha for ${placeName(p)} has been assigned`, ...emailBody("Your sakha (property inspector) has been assigned", [
+        `${name ? name + " will visit" : "They'll visit"} ${placeName(p)} on ${visitWhen(b, tz)}.`,
+        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
+        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check your sakha in for you.",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
       return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
-        `The inspector's video of ${placeName(p)} is on your booking page now. The one-page summary follows within 48 hours.`,
-        ctx.ownerEmail ? `It plays in Google Drive's player, so be signed in to Google as ${ctx.ownerEmail} when you open it.` : "",
+        `Your sakha's video of ${placeName(p)} is on your booking page now, and plays right there. The one-page summary follows within 48 hours.`,
       ].filter(Boolean), { text: "Watch the video", url: page }) };
     case "report_ready":
       return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [
@@ -676,7 +675,7 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
 
   if (n.kind === "visit_assigned") {
     // Still theirs, and still ahead?
-    if (booking.inspector_id !== n.inspector_id) return { status: "skipped" as const, error: "Another inspector has this visit now." };
+    if (booking.inspector_id !== n.inspector_id) return { status: "skipped" as const, error: "Another sakha has this visit now." };
     const day = booking.visit_at ? Date.parse(booking.visit_at) : Date.parse(booking.visit_date + "T23:59:00+05:30");
     if (day < Date.now()) return { status: "skipped" as const, error: "The visit time has passed." };
     const earlier = await db.get(`notifications?select=id&booking_id=eq.${n.booking_id}&inspector_id=eq.${n.inspector_id}&kind=eq.visit_assigned&status=eq.sent&limit=1`);
@@ -697,7 +696,7 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
       });
       return { status: "sent" as const, channel: "email", to: contact.email };
     }
-    return { status: "skipped" as const, error: telegramReady() ? "The inspector hasn't connected Telegram yet." : "The Telegram bot isn't set up yet." };
+    return { status: "skipped" as const, error: telegramReady() ? "The sakha hasn't connected Telegram yet." : "The Telegram bot isn't set up yet." };
   }
 
   // Owner emails

@@ -16,7 +16,7 @@
   // ---------- Words, in Bengali and English ----------
   const T = {
     bn: {
-      lang: "English", hi: "নমস্কার", visits: "আপনার ভিজিট", none: "এখন কোনো ভিজিট নেই।", today: "আজ", tomorrow: "কাল",
+      lang: "English", hi: "নমস্কার", role: "mamaBARI সখা (প্রপার্টি ইন্সপেক্টর)", visits: "আপনার ভিজিট", none: "এখন কোনো ভিজিট নেই।", today: "আজ", tomorrow: "কাল",
       open: "খুলুন", back: "← ফিরে যান", code: "মালিকের দেওয়া কোড", codeHelp: "কলে মালিক যে ৮টা সংখ্যা বলবেন, সেটা লিখুন।", check: "কোড মেলান",
       wrongCode: (n) => `কোডটা মেলেনি। আর ${n} বার চেষ্টা করতে পারবেন।`, codeDigits: "কোডে ৮টা সংখ্যা থাকে।",
       locked: "অনেকবার ভুল কোড হয়েছে, তাই এই ভিজিটের রেকর্ডিং বন্ধ। অফিসকে জানানো হয়েছে, ওঁদের ফোন করুন।",
@@ -48,7 +48,7 @@
       demoBar: "নমুনা পাতা। ভিডিও কোথাও পাঠানো হবে না।", loading: "খোলা হচ্ছে…", serverDown: "অফিসের সার্ভারের সঙ্গে এখন যোগাযোগ করা গেল না। কয়েক মিনিট পরে আবার চেষ্টা করুন, বারবার হলে অফিসকে জানান।", serverErr: "অফিসের সার্ভারে সমস্যা হয়েছে, তাই ভিজিটের তালিকা আনা গেল না। কয়েক মিনিট পরে আবার চেষ্টা করুন, বারবার হলে অফিসকে জানান।", couldntLoad: "ভিজিটের তালিকা আনা যায়নি। আগের তালিকা দেখানো হচ্ছে।",
     },
     en: {
-      lang: "বাংলা", hi: "Hello", visits: "Your visits", none: "No visits right now.", today: "Today", tomorrow: "Tomorrow",
+      lang: "বাংলা", hi: "Hello", role: "mamaBARI sakha (property inspector)", visits: "Your visits", none: "No visits right now.", today: "Today", tomorrow: "Tomorrow",
       open: "Open", back: "← Back", code: "Code from the owner", codeHelp: "Type the 8 digits the owner reads out on the call.", check: "Check code",
       wrongCode: (n) => `That's not the code. ${n} ${n === 1 ? "try" : "tries"} left.`, codeDigits: "The code has 8 digits.",
       locked: "Too many wrong codes, so recording is locked for this visit. The office has been told: call them.",
@@ -199,7 +199,7 @@
     }).join("");
     say(`${DEMO ? `<p class="tip">${t("demoBar")}</p>` : ""}
       <div class="me">${me?.photo ? `<img src="${esc(me.photo)}" alt="">` : `<div class="face">${esc(initials)}</div>`}
-        <div class="hi">${t("hi")},<br>${esc(me?.name || "")}</div></div>
+        <div><div class="hi">${t("hi")},<br>${esc(me?.name || "")}</div><div class="small muted">${t("role")}</div></div></div>
       ${loadNote ? `<p class="warn">${loadNote}</p>` : ""}
       <div id="uploads"></div>
       ${tg?.ready && !tg.linked ? `<div class="card"><button class="btn ghost" data-act="telegram"><span class="ico">💬</span>${t("tg")}</button><p class="small muted" style="margin:8px 0 0">${t("tgSub")}</p></div>`

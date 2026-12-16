@@ -146,8 +146,8 @@ ok(/New visit/.test(tgMsg?.body.text) && /Flat 2C/.test(tgMsg.body.text) && /Bik
   "Telegram message has the visit, the place, the key holder and a button with their own link");
 const paidMail = log.find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.subject));
 ok(paidMail?.to === "owner.a@example.test" && /₹750/.test(paidMail.text) && /dashboard\.html#booking\/MB-AUTO1/.test(paidMail.text), "booking email has the amount and a link to the booking");
-const setMail = log.find((e) => e.t === "email" && /Your inspector/.test(e.subject));
-ok(/R\. Das will visit/.test(setMail?.text) && new RegExp(bk.visit_code).test(setMail.text), "inspector-set email names the inspector and gives the visit code");
+const setMail = log.find((e) => e.t === "email" && /Your sakha for .* has been assigned/.test(e.subject));
+ok(/Your sakha \(property inspector\) has been assigned/.test(setMail?.text) && /R\. Das will visit/.test(setMail?.text) && new RegExp(bk.visit_code).test(setMail.text), "inspector-set email names the inspector and gives the visit code");
 ok(setMail?.text.includes("On the call at the door, check R. Das") && setMail.text.includes("Join the short call at the start of the visit") && setMail.text.includes(MEET), "the email gives the call at the door and its Meet link");
 ok(tgMsg?.body.text.includes("Call at the door (Google Meet): " + MEET), "the inspector's Telegram message has the call at the door");
 const meMeet = await insp({ key: KEY, action: "me" });
@@ -202,7 +202,7 @@ const shares = log.filter((e) => e.t === "share").map((e) => e.email);
 ok(shares.includes("owner.a@example.test") && shares.includes("admin@example.test") && log.filter((e) => e.t === "share").every((e) => e.notify === "false"),
   "shared view-only with the owner and the admin, with no email from Google");
 const vmail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /walkthrough video/.test(e.subject)));
-ok(/signed in to Google as owner\.a@example\.test/.test(vmail?.text ?? ""), "owner is emailed that the video is ready, with the Google address to use");
+ok(/Your sakha's video of .* plays right there/.test(vmail?.text ?? "") && !/Google Drive/.test(vmail?.text ?? ""), "owner is emailed that their sakha's video is ready to play on the booking page");
 ok((await admin.from("bookings").select("status").eq("id", bk.id).single()).data.status === "visited", "booking moves to visited");
 const play = await owner.functions.invoke("video-access", { body: { action: "play", video_id: vrow.id } });
 ok(play.data?.kind === "drive" && play.data.embed === `https://drive.google.com/file/d/${vrow.drive_file_id}/preview`, "owner's play gives Drive's player for that file");

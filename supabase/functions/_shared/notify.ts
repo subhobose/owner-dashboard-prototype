@@ -69,20 +69,19 @@ export function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; 
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
         `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
-        "We'll email you again when your inspector is set, with the visit code you'll read out to them on a short call at the door.",
+        "We'll email you again when your sakha (property inspector) has been assigned, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
     case "visit_set": {
-      const who = n.inspector?.name ?? "Your inspector";
-      return { to: "owner", subject: `Your inspector for ${placeName(p)}`, ...emailBody(`${who} will visit ${placeName(p)}`, [
-        `The visit is on ${visitWhen(b, tz)}.`,
-        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who === "Your inspector" ? "your inspector" : who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
-        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who === "Your inspector" ? "your inspector" : who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check the inspector in for you.",
+      const name = n.inspector?.name, who = name ?? "your sakha";
+      return { to: "owner", subject: `Your sakha for ${placeName(p)} has been assigned`, ...emailBody("Your sakha (property inspector) has been assigned", [
+        `${name ? name + " will visit" : "They'll visit"} ${placeName(p)} on ${visitWhen(b, tz)}.`,
+        b.visit_code ? `Your visit code is ${b.visit_code}. On the call at the door, check ${who}'s face and ID card, then read them this code: it unlocks their recording. Only you have it, so keep it to yourself until then.` : "",
+        b.live_link ? `Join the short call at the start of the visit. Once you've read out the code, ${who} hangs up and records the walkthrough. Call link (also on your booking page): ${b.live_link}` : "If you can't join a call, reply to this email and we'll check your sakha in for you.",
       ].filter(Boolean), { text: "See your booking", url: page }) };
     }
     case "video_ready":
       return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
-        `The inspector's video of ${placeName(p)} is on your booking page now. The one-page summary follows within 48 hours.`,
-        ctx.ownerEmail ? `It plays in Google Drive's player, so be signed in to Google as ${ctx.ownerEmail} when you open it.` : "",
+        `Your sakha's video of ${placeName(p)} is on your booking page now, and plays right there. The one-page summary follows within 48 hours.`,
       ].filter(Boolean), { text: "Watch the video", url: page }) };
     case "report_ready":
       return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [
