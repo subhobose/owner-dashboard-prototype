@@ -242,6 +242,12 @@ const drive = {
     const d = await res.json().catch(() => ({}));
     return String(d.error?.message ?? `Google said ${res.status}`).slice(0, 300);
   },
+  // The file's bytes (or the part a video player asks for), straight from Drive, to pass on as they come.
+  async media(token: string, id: string, range?: string | null) {
+    const h: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (range && /^bytes=\d*-\d*$/.test(range)) h.Range = range;
+    return await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}?alt=media`, { headers: h });
+  },
   async remove(token: string, id: string) {
     await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.body?.cancel()).catch(() => {});

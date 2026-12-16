@@ -4,15 +4,47 @@
 //   issue_link → { inspector_id }  admins only: makes (or replaces) an inspector's private phone link key
 //   share      → { video_id }      admins only: share a Drive video with the owner again (after
 //                                    they sign in with a Google address, say)
-import { cors, db, json, requestUser, serve } from "../_shared/common.ts";
+// GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
+//                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
+import { cors, db, hmacHex, json, requestUser, safeEqual, serve } from "../_shared/common.ts";
 import { presign, s3Ready } from "../_shared/s3.ts";
 import { drive } from "../_shared/google.ts";
 import { googleAccess, issueInspectorKey } from "../_shared/settings.ts";
 
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/.test(v);
 
+const FUNCTIONS = (Deno.env.get("PUBLIC_FUNCTIONS_URL") ?? `${Deno.env.get("SUPABASE_URL")}/functions/v1`).replace(/\/+$/, "");
+const SIGN_KEY = "video-stream:" + (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "");
+const STREAM_HOURS = 3;
+async function streamUrl(id: string) {
+  const e = Math.floor(Date.now() / 1000) + STREAM_HOURS * 3600;
+  return `${FUNCTIONS}/video-access?v=${id}&e=${e}&s=${await hmacHex(SIGN_KEY, `${id}.${e}`)}`;
+}
+const vcors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges" };
+const plain = (msg: string, status: number) => new Response(msg, { status, headers: { ...vcors, "Content-Type": "text/plain; charset=utf-8" } });
+
+async function stream(req: Request) {
+  const u = new URL(req.url);
+  const id = u.searchParams.get("v"), e = Number(u.searchParams.get("e")), sig = u.searchParams.get("s") ?? "";
+  if (!isUuid(id) || !e || !sig) return plain("No such video.", 404);
+  if (!safeEqual(sig, await hmacHex(SIGN_KEY, `${id}.${e}`))) return plain("No such video.", 404);
+  if (e * 1000 < Date.now()) return plain("This video link has run out. Go back to your dashboard and press Play again.", 403);
+  const v = await db.one("visit_videos", "id,status,storage,drive_file_id,mime", { id });
+  if (!v || v.status !== "ready" || v.storage !== "drive" || !v.drive_file_id) return plain("No such video.", 404);
+  const g = await googleAccess();
+  if (!g) return plain("The video can't be reached right now.", 503);
+  const r = await drive.media(g.token, v.drive_file_id, req.headers.get("range"));
+  if (!r.ok) { await r.body?.cancel(); return plain(r.status === 416 ? "Range not available." : "The video can't be reached right now.", r.status === 416 ? 416 : 502); }
+  const h = new Headers({ ...vcors, "Accept-Ranges": "bytes", "Content-Type": (v.mime || r.headers.get("content-type") || "video/mp4").split(";")[0],
+    "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline" });
+  for (const k of ["content-length", "content-range"]) { const x = r.headers.get(k); if (x) h.set(k, x); }
+  if (req.method === "HEAD") { await r.body?.cancel(); return new Response(null, { status: r.status, headers: h }); }
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method === "GET" || req.method === "HEAD") return await stream(req);
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   const user = await requestUser(req);
   if (!user) return json({ error: "Please sign in again." }, 401);
@@ -30,7 +62,7 @@ serve(async (req) => {
     }
     // Drive videos play in Drive's own player, for the Google address they're shared with.
     if (v.storage === "drive") return json({
-      kind: "drive", embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
+      kind: "drive", url: await streamUrl(v.id), embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
       open: `https://drive.google.com/file/d/${v.drive_file_id}/view`,
       shared_with: admin ? v.shared_with : v.shared_with, share_error: admin ? v.share_error : null, mime: v.mime,
     });

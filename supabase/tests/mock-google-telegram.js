@@ -48,10 +48,11 @@ http.createServer((req, res) => {
       const q = cr.match(/^bytes \*\/(\d+)$/); const r = cr.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
       if (r) {
         if (Number(r[1]) !== s.got) return send(res, 308, undefined, s.got ? { Range: `bytes=0-${s.got - 1}` } : {});
-        s.got += buf.length; log.push({ t: "piece", via: req.headers["user-agent"]?.includes("Deno") ? "server" : "browser", len: buf.length });
+        s.got += buf.length; (s.bufs = s.bufs || []).push(buf); log.push({ t: "piece", via: req.headers["user-agent"]?.includes("Deno") ? "server" : "browser", len: buf.length });
       } else if (!q) return send(res, 400, { error: "bad range" });
       if (s.got >= s.total) {
-        if (!s.file) { s.file = "f" + (++n); files[s.file] = { id: s.file, size: String(s.total), mimeType: s.mime, parents: s.meta.parents }; }
+        if (!s.file) { s.file = "f" + (++n); files[s.file] = { id: s.file, size: String(s.total), mimeType: s.mime, parents: s.meta.parents };
+          Object.defineProperty(files[s.file], "data", { value: Buffer.concat(s.bufs || []), enumerable: false }); }
         return send(res, 200, { id: s.file, size: String(s.total), mimeType: s.mime });
       }
       return send(res, 308, undefined, s.got ? { Range: `bytes=0-${s.got - 1}` } : {});
@@ -61,6 +62,17 @@ http.createServer((req, res) => {
       if (/nogoogle/.test(b.emailAddress)) return send(res, 400, { error: { message: "No Google account for that address" } });
       return send(res, 200, { id: "p" + (++n) });
     }
+    if ((m = p.match(/^\/drive\/v3\/files\/(\w+)$/)) && u.searchParams.get("alt") === "media") {
+      const f = files[m[1]]; log.push({ t: "media", file: m[1], auth: req.headers.authorization, range: req.headers.range || "" });
+      if (!f || !f.data) return send(res, 404, { error: { message: "not found" } });
+      const r = (req.headers.range || "").match(/^bytes=(\d*)-(\d*)$/);
+      if (!r) { res.writeHead(200, { "Content-Type": f.mimeType, "Content-Length": f.data.length }); return res.end(f.data); }
+      const start = r[1] === "" ? Math.max(0, f.data.length - Number(r[2])) : Number(r[1]);
+      const end = r[1] !== "" && r[2] !== "" ? Math.min(Number(r[2]), f.data.length - 1) : f.data.length - 1;
+      if (start >= f.data.length) { res.writeHead(416, { "Content-Range": `bytes */${f.data.length}` }); return res.end(); }
+      res.writeHead(206, { "Content-Type": f.mimeType, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${f.data.length}` });
+      return res.end(f.data.subarray(start, end + 1));
+    }
     if ((m = p.match(/^\/drive\/v3\/files\/(\w+)$/))) {
       if (m[1].startsWith("folder")) return send(res, 200, { id: m[1], trashed: false });
       return files[m[1]] ? send(res, 200, files[m[1]]) : send(res, 404, { error: { message: "not found" } });
@@ -69,7 +81,8 @@ http.createServer((req, res) => {
       const raw = Buffer.from(JSON.parse(body).raw, "base64url").toString();
       const to = (raw.match(/^To: (.*)$/m) || [])[1]; const subj = (raw.match(/^Subject: =\?UTF-8\?B\?(.*)\?=$/m) || [])[1];
       const parts = [...raw.matchAll(/base64\r\n\r\n([\s\S]*?)\r\n--/g)].map((x) => Buffer.from(x[1].replace(/\r\n/g, ""), "base64").toString());
-      log.push({ t: "email", auth: req.headers.authorization, to, subject: Buffer.from(subj || "", "base64").toString(), text: parts[0] });
+      const cc = (raw.match(/^Cc: (.*)$/m) || [])[1], replyTo = (raw.match(/^Reply-To: (.*)$/m) || [])[1];
+      log.push({ t: "email", auth: req.headers.authorization, to, cc, replyTo, subject: Buffer.from(subj || "", "base64").toString(), text: parts[0] });
       return send(res, 200, { id: "m" + (++n) });
     }
     if ((m = p.match(/^\/bot([^/]+)\/(\w+)$/))) {

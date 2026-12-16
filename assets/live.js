@@ -902,7 +902,17 @@
       try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
       toast(msg); btn.disabled = false; return;
     }
-    // Kept on Google Drive: it plays in Drive's own player, for the Google address it's shared with.
+    // Kept on Google Drive: streamed through our server into the site's own player, so no Google sign-in is needed.
+    if (data.kind === "drive" && data.url) {
+      const host = btn.parentElement;
+      btn.outerHTML = `<div class="video-box" style="margin-top:8px"><video controls playsinline preload="metadata" src="${esc(data.url)}"></video></div>
+        <p class="small muted walk-fallback" style="margin:6px 0 0">Doesn't play? <a href="${esc(data.open)}" target="_blank" rel="noopener noreferrer">Open it in Google Drive</a>${data.shared_with ? " (signed in to Google as " + esc(data.shared_with) + ")" : ""}.</p>`
+        + (data.share_error ? `<p class="small" style="margin:6px 0 0;color:var(--bad,#b3261e)">Not shared with the owner yet: ${esc(data.share_error)}</p>` : "");
+      const vid = host && host.querySelector("video");
+      if (vid) { vid.play().catch(() => {}); vid.addEventListener("error", () => { const f = host.querySelector(".walk-fallback"); if (f) f.classList.remove("muted"); }); }
+      return;
+    }
+    // Older answer with no stream address: Drive's own player, for the Google address it's shared with.
     if (data.kind === "drive") {
       const who = data.shared_with ? `signed in to Google as <b>${esc(data.shared_with)}</b>` : "signed in to Google with the address the video is shared with";
       btn.outerHTML = `<div class="video-box drive-box" style="margin-top:8px"><iframe src="${esc(data.embed)}" allow="autoplay; fullscreen" allowfullscreen title="Walkthrough video"></iframe></div>
