@@ -1098,6 +1098,7 @@
           ${b.door_verified_at ? `<p class="muted small" style="margin:0 0 10px">✓ ${esc(doorLine(b))}</p>` : ""}
           ${reportFindings(rep, wants)}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
+          <p class="muted small" style="margin:14px 0 0">This report shows how your place looked on the day of the visit. It isn't proof of who owns it.</p>
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
           ${b.redo_requested_at ? `<p class="small" style="margin:14px 0 0">You asked for a free redo on ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}: “${esc(b.redo_note)}”. We'll be in touch to set it up.</p>`
             : redoOpen ? `<details style="margin-top:14px"><summary class="small" style="cursor:pointer;color:var(--teal)">A room missed? Ask for a free redo</summary>
