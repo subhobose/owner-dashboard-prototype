@@ -382,7 +382,9 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
   switch (n.kind) {
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
-        `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
+        b.free_offer
+          ? `Your free first inspection of ${placeName(p)} is booked for ${visitWhen(b, tz)}. There's nothing to pay. We check your papers for the place before we send anyone.`
+          : `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
         "We'll email you again when your sakha (property inspector) has been assigned, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
     case "visit_set": {

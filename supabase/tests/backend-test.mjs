@@ -614,3 +614,28 @@ ok(!!hPaid.error, "a booking with a code has to be free");
 await boss.from("offer_codes").update({ active: false }).eq("code", "SECOND-CODE");
 ok((await H.cl.rpc("check_offer_code", { p_code: "SECOND-CODE", p_property: H.pl.id })).data?.ok === false, "a code switched off stops working");
 ok((await admin.from("bookings").select("amount_paise").eq("id", eRow.id).single()).data.amount_paise === 0, "bookings already made with a code stay free");
+
+// A free booking gets the "booking confirmed" email too
+const dNote = (await admin.from("notifications").select("kind").eq("booking_id", eRow.id).eq("kind", "booking_paid")).data;
+ok(dNote?.length === 1, "a booking made free with a code queues the booking-confirmed email");
+
+// While payments are on test keys, owners can't start a paid booking unless the admin allows it
+await admin.from("pricing_settings").update({ owners_can_pay: false }).eq("id", 1);
+const J = await ownerWithPlace("owner.j@example.test", true, "440456789012");
+const jPaid = await J.cl.functions.invoke("create-order", { body: J.body });
+let jMsg = ""; try { jMsg = (await jPaid.error.context.json()).error; } catch (e) {}
+ok(jPaid.error?.context?.status === 403 && /open soon/.test(jMsg), "with owner payments off, a paid booking is refused: " + jMsg);
+ok(!(await admin.from("bookings").select("id").eq("owner_id", J.id)).data?.length, "and no booking is saved");
+await boss.from("offer_codes").insert({ code: "TESTMODE-FREE" });
+const jFree = await J.cl.functions.invoke("create-order", { body: { ...J.body, offer_code: "TESTMODE-FREE" } });
+ok(jFree.data?.free === true && !jFree.data.order_id, "a code still books the first inspection free " + JSON.stringify(jFree.data ?? jFree.error?.message));
+const jSecond = await J.cl.functions.invoke("create-order", { body: J.body });
+ok(jSecond.error?.context?.status === 403, "a second, paid inspection is refused too");
+const jRetry = await E.cl.functions.invoke("create-order", { body: { retry_ref: "MB-NONE" } });
+ok(jRetry.error?.context?.status === 404, "paying an unknown booking still says not found");
+const bossPlace = (await boss.from("properties").insert({ label: "Admin test", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700001" }).select().single()).data;
+const bossPaid = await boss.functions.invoke("create-order", { body: { ...body, property_id: bossPlace.id } });
+ok(!!bossPaid.data?.order_id, "the admin can still start a test payment " + JSON.stringify(bossPaid.data ?? bossPaid.error?.message));
+await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
+const jOpen = await J.cl.functions.invoke("create-order", { body: J.body });
+ok(!!jOpen.data?.order_id, "with owner payments on, the owner can pay again");

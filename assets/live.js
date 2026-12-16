@@ -231,8 +231,21 @@
 
   // Mode bar: test keys say so; live keys hide the bar.
   const bar = document.querySelector(".demo-bar");
-  if (C.mode === "live") bar.remove();
-  else bar.innerHTML = "<strong>Test mode.</strong> Real sign-in, Razorpay test payments: no real money moves.";
+  // While Razorpay is on test keys, owners can't start a paid booking (a test checkout takes no real
+  // money) unless the admin ticks "Owners can pay" on the Prices page. They book their free first
+  // inspection with a code. The admin can always try a test payment.
+  let ownersCanPay = false;
+  const isAdmin = () => !!(me && me.profile && me.profile.is_admin);
+  const paidOpen = () => C.mode === "live" || ownersCanPay || isAdmin();
+  const setBar = () => {
+    if (!bar || !bar.isConnected) return;
+    if (C.mode === "live") { bar.remove(); return; }
+    bar.innerHTML = isAdmin()
+      ? "<strong>Test mode.</strong> Real sign-in, Razorpay test payments: no real money moves." + (ownersCanPay ? "" : " Owners can only book free first inspections with a code for now.")
+      : ownersCanPay ? "<strong>Test mode.</strong> Razorpay test payments: no real money moves."
+      : "<strong>Early access.</strong> Your first inspection is free with a launch code. Paid inspections open soon.";
+  };
+  setBar();
 
   // ---------- Data ----------
   async function load(force) {
@@ -242,9 +255,9 @@
       sb.from("bookings").select("*").eq("owner_id", me.user.id).order("created_at", { ascending: false }),
       sb.from("reports").select("*"),
       sb.from("inspectors").select("id, name, photo_path, police_verified_on"),
-      sb.from("pricing_settings").select("first_offer, first_price_paise, quote_email").eq("id", 1).maybeSingle(),
+      sb.from("pricing_settings").select("first_offer, first_price_paise, quote_email, owners_can_pay").eq("id", 1).maybeSingle(),
     ]);
-    if (offer.data) { offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise }; quoteAddr = offer.data.quote_email || ""; }
+    if (offer.data) { offerNow = { on: offer.data.first_offer !== false, price: offer.data.first_price_paise }; quoteAddr = offer.data.quote_email || ""; ownersCanPay = offer.data.owners_can_pay === true; setBar(); }
     const err = places.error || bookings.error || reports.error || inspectors.error;
     if (err) throw err;
     cache = { places: places.data, bookings: bookings.data, reports: reports.data, inspectors: inspectors.data };
@@ -261,6 +274,7 @@
     const ini = initials(p.full_name, me.user.email);
     document.getElementById("s-avatar").textContent = ini;
     document.getElementById("m-avatar").textContent = ini;
+    setBar();
     const nav = document.getElementById("side-nav");
     if (!nav.querySelector('[data-view="account"]')) {
       nav.insertAdjacentHTML("beforeend", `<a href="#account" data-view="account">👤 Account</a>`);
@@ -654,11 +668,13 @@
     }
     return `${head}${body}
       <div class="line"><span>Taxes</span><span class="muted">included</span></div>${codeBox(q)}
-      <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>
+      ${paidOpen() ? `<button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Pay ${rs(q.amount_paise)}</button>`
+        : `<button class="btn btn-primary btn-block" type="button" disabled style="margin-top:12px">Paid inspections open soon</button>
+      <p class="small" style="margin:10px 0 0">${n === 1 ? "Have a launch code? Add it above and your first inspection is free." : "For now we're only booking free first inspections with a launch code."}</p>`}
       <p class="muted small" style="margin:10px 0 0">${q.offer ? "Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price."
         : q.intro ? "Introductory inspections stay at " + rs(q.intro_price_paise) + " whatever the size. Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price."
         : "If our sakha (property inspector) counts different rooms or area from what you entered, the price is worked out again after the visit: you pay the difference, or we refund it."}</p>
-      <p class="muted small" style="margin:8px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>`;
+      ${paidOpen() ? `<p class="muted small" style="margin:8px 0 0">Secure payment by Razorpay: UPI, cards (Indian and international) and netbanking.${C.mode === "live" ? "" : " Test mode: no real money moves."}</p>` : ""}`;
   }
 
   async function renderBook(id) {
@@ -786,6 +802,7 @@
       const bpl = cache.places.find((p) => p.id === body.property_id), bst = (bpl && bpl.ownership_status) || "none";
       if (bst === "declined") { toast("We couldn't confirm this place is yours, so we can't book it. Write to us if you think that's wrong."); return; }
       if (!current) { toast("Wait a moment for the price to load."); return; }
+      if (!current.free && !paidOpen()) { toast("Paid inspections open soon. With a launch code, your first inspection is free."); return; }
       if (current.free && !["uploaded", "verified"].includes(bst)) { toast("Add your papers first: the free first inspection is only for the place's owner."); return; }
       const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true;
@@ -1052,9 +1069,10 @@
       </div>` : ""}
       <div id="walk-slot"></div>
       ${b.status === "awaiting_payment" ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-color:var(--teal)">
-        <div><b>Not paid yet.</b><div class="muted small">We'll set up the visit once it's paid.</div></div>
-        <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button>
-        ${b.visit_no === 1 ? `<details class="small" style="flex-basis:100%"><summary>Have a code?</summary>
+        ${paidOpen() ? `<div><b>Not paid yet.</b><div class="muted small">We'll set up the visit once it's paid.</div></div>
+        <button class="btn btn-primary" data-act="pay" data-ref="${esc(b.ref)}">Pay ${inr(b.amount_paise / 100)}</button>`
+        : `<div><b>Not booked yet.</b><div class="muted small">${b.visit_no === 1 ? "Paid inspections open soon. Add a launch code below and your first inspection is free." : "Paid inspections open soon. This booking stays saved until then."}</div></div>`}
+        ${b.visit_no === 1 ? `<details class="small" style="flex-basis:100%"${paidOpen() ? "" : " open"}><summary>Have a code?</summary>
           <div style="margin-top:8px;gap:8px;display:flex;max-width:360px">
             <input id="retry-code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" style="flex:1;text-transform:uppercase">
             <button class="btn" data-act="pay-code" data-ref="${esc(b.ref)}">Use code</button></div>
@@ -2017,6 +2035,9 @@
         </form>
       </div>
       <form class="card form-sec" id="settings-form" style="max-width:720px;margin-top:14px" novalidate>
+        ${C.mode === "live" ? "" : `<h3>Paid bookings while payments are in test mode</h3>
+        <label class="chip"><input type="checkbox" name="owners_can_pay" ${st.owners_can_pay ? "checked" : ""}><span>Owners can start a paid booking</span></label>
+        <p class="muted small" style="margin:6px 0 14px">Off for now: a test checkout takes no real money, so owners can only book their free first inspection with a code, and paid booking buttons say paid inspections open soon. You can still try a test payment yourself. With live Razorpay keys, owners can always pay.</p>`}
         <h3>Launch price for everyone's first inspection</h3>
         <label class="chip"><input type="checkbox" name="first_offer" ${st.first_offer !== false ? "checked" : ""}><span>Each owner's first inspection at a launch price, no code needed</span></label>
         <div class="row-2" style="margin-top:10px">${f("first_price", "First inspection price (₹, 0 for free)", r(st.first_price_paise ?? 75000))}<span></span></div>
@@ -2057,7 +2078,8 @@
       };
       if (Object.values(patch).some((x) => !Number.isFinite(x) || x < 0) || patch.intro_price_paise <= 0) { toast("Check the numbers: none can be blank or negative."); return; }
       if (patch.band2_upto_rupees < patch.band1_upto_rupees) { toast("The middle step has to end above the lower step."); return; }
-      const { error } = await sb.from("pricing_settings").update({ ...patch, first_offer: fd.get("first_offer") === "on" }).eq("id", 1);
+      const extra = C.mode === "live" ? {} : { owners_can_pay: fd.get("owners_can_pay") === "on" };
+      const { error } = await sb.from("pricing_settings").update({ ...patch, ...extra, first_offer: fd.get("first_offer") === "on" }).eq("id", 1);
       toast(error ? "Couldn't save: " + error.message : "Prices saved. New bookings use them.");
     });
     document.getElementById("code-add").addEventListener("submit", async (e) => {

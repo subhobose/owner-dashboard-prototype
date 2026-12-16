@@ -59,7 +59,13 @@ serve(async (req) => {
   let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
 
-  const profile = await db.one("profiles", "full_name,email,phone", { id: user.id });
+  const profile = await db.one("profiles", "full_name,email,phone,is_admin", { id: user.id });
+  // On Razorpay test keys, owners can't start a paid booking (a test checkout takes no real money)
+  // unless the admin has ticked "Owners can pay" (pricing_settings.owners_can_pay). Free first
+  // inspections with a code still work, and the admin can always try a test payment.
+  const settings = await db.one("pricing_settings", "owners_can_pay", { id: "1" });
+  const paidClosed = razorpay.keyId.startsWith("rzp_test_") && !profile?.is_admin && settings?.owners_can_pay !== true;
+  const PAID_CLOSED = "Paid inspections open soon. With a launch code, your first inspection is free.";
   const checkout = (booking: { ref: string; amount_paise: number; razorpay_order_id: string; visit_no?: number; repriced?: boolean }) => json({
     key_id: razorpay.keyId,
     order_id: booking.razorpay_order_id,
@@ -136,6 +142,7 @@ serve(async (req) => {
       return freeDone({ ref: bk.ref, visit_no: quote.visit_no });
     }
     if (!paymentsReady) return noPayments();
+    if (paidClosed) return json({ error: PAID_CLOSED }, 403);
     const repriced = quote.amount_paise !== bk.amount_paise;
     if (repriced) { bk.amount_paise = quote.amount_paise; bk.razorpay_order_id = null; }
     await db.update("bookings", { id: bk.id }, {
@@ -189,6 +196,7 @@ serve(async (req) => {
   const free = quote.free === true;
   if (free && !(await proofReady(place.id))) return json({ error: NEED_PROOF }, 400);
   if (!free && !paymentsReady) return noPayments();
+  if (!free && paidClosed) return json({ error: PAID_CLOSED }, 403);
 
   let ref = newRef();
   for (let i = 0; i < 3; i++) {

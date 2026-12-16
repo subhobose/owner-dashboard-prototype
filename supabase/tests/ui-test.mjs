@@ -69,7 +69,7 @@ await admin.from("pricing_settings").update({ first_offer: true }).eq("id", 1);
 // 1. Signed out: sign-in screen, test-mode bar, services still browsable.
 let p = await page();
 ok(await p.until(() => p.d.querySelector(".signin")), "signed-out visitor sees the sign-in screen");
-ok(p.d.querySelector(".demo-bar").textContent.includes("Test mode"), "bar says test mode");
+ok(p.d.querySelector(".demo-bar").textContent.includes("Early access"), "signed-out bar says early access, not test mode");
 ok(!!p.d.querySelector('[data-act="google"]'), "Continue with Google button is there");
 p.w.location.hash = "#services";
 ok(await p.until(() => text(p.d).includes("Available now")), "services page works signed out");
@@ -467,5 +467,14 @@ a.d.querySelector('[data-act="code-toggle"][data-code="LAUNCHUI"]').click();
 ok(await a.until(() => a.d.querySelector('[data-code="LAUNCHUI"] .tag')?.textContent === "Off"), "admin switches the code off");
 ok((await admin.from("offer_codes").select("active").eq("code", "LAUNCHUI").single()).data.active === false, "and it's saved off");
 
-for (const x of [p, a, own, q2]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
+// 8. Payments on test keys with owner payments off: no paid booking for owners
+await admin.from("pricing_settings").update({ owners_can_pay: false }).eq("id", 1);
+const q3 = await page("#book/inspection", true, sess2);
+const pb3 = () => q3.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ") ?? "";
+ok(await q3.until(() => pb3().includes("Paid inspections open soon")) && !pb3().includes("Pay ₹") && !pb3().includes("Razorpay"),
+  "with owner payments off, a second inspection says paid inspections open soon: " + pb3().slice(0, 160));
+ok(q3.d.querySelector(".demo-bar").textContent.includes("Early access"), "the owner's bar says early access");
+await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
+
+for (const x of [p, a, own, q2, q3]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);
