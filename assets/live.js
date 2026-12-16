@@ -888,7 +888,7 @@
     if (!videos.length) return "";
     return `<div class="card walk-card" style="margin-top:14px">
       <h3 style="margin:0 0 4px">Walkthrough video${videos.length > 1 ? "s" : ""}</h3>
-      <p class="muted small" style="margin:0 0 10px">Recorded in one take${inspName ? " by " + esc(inspName) : ""}, straight from your sakha's phone. It's yours to watch any time.</p>
+      <p class="muted small" style="margin:0 0 10px">Recorded in one take by your sakha${inspName ? ", " + esc(inspName) + "," : ""} straight from their phone. It's yours to watch any time.</p>
       ${videos.map((v) => `<div class="walk-row" data-video="${esc(v.id)}">
         <div class="small"><b>${esc(fmtWhen(v.started_at, tz))}</b>${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}</div>
         <button class="btn btn-primary" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button></div>`).join("")}
