@@ -184,6 +184,27 @@ async function cameraTest(req: Request, body: any, key: string) {
   return json({ error: "Unknown action" }, 400);
 }
 
+// The one shared test link (phone-test.html#s=...). Body: { key, test: true, shared: true, action }
+//   shared_me  → whether the link works and storage is ready
+//   shared_new → { name } makes this person's own test and returns its key; the page then goes on as above
+const SHARED_PER_DAY = 100;   // new tests a day through the shared link, so a leaked link can't fill the storage
+async function sharedTest(body: any, key: string) {
+  const s = await db.one("camera_test_share", "key", { key });
+  if (!s) return json({ error: "BAD_LINK" }, 401);
+  if (body.action === "shared_me") return json({ ok: true, storage_ready: !!(await storageMode()) });
+  if (body.action === "shared_new") {
+    const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+    if (name.length < 2) return json({ error: "NO_NAME" }, 400);
+    const since = new Date(Date.now() - DAY).toISOString();
+    const recent = await db.get(`camera_tests?select=id&via_shared=eq.true&created_at=gte.${encodeURIComponent(since)}&limit=${SHARED_PER_DAY}`);
+    if (recent.length >= SHARED_PER_DAY) return json({ error: "BUSY" }, 429);
+    const own = randomKey();
+    await db.insert("camera_tests", { key_hash: await sha256hex(own), name, via_shared: true, opened_at: new Date().toISOString() });
+    return json({ key: own });
+  }
+  return json({ error: "Unknown action" }, 400);
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -195,6 +216,7 @@ serve(async (req) => {
     : await req.json().catch(() => ({}));
   const key = typeof body.key === "string" ? body.key : "";
   if (key.length < 30 || key.length > 100) return json({ error: "BAD_LINK" }, 401);
+  if (body.test === true && body.shared === true) return await sharedTest(body, key);
   if (body.test === true) return await cameraTest(req, body, key);
 
   const link = await db.one("inspector_links", "inspector_id", { key_hash: await sha256hex(key) });

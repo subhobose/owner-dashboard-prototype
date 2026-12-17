@@ -5,6 +5,7 @@
 //   share      → { video_id }      admins only: share a Drive video with the owner again (after
 //                                    they sign in with a Google address, say)
 //   test_link  →                   admins only: a one-time phone test link for a sakha applicant (48 hours, one video)
+//   test_share → { reset? }        admins only: the one shared phone test link for every applicant
 //   test_play  → { test_id }       admins only: plays that test's video
 // GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
 //                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
@@ -89,6 +90,14 @@ serve(async (req) => {
     const row = await db.insert("camera_tests", { key_hash: await sha256hex(key), created_by: user.id });
     const id = Array.isArray(row) ? row[0]?.id : row?.id;
     return json({ key, id: id ?? null });
+  }
+
+  if (body.action === "test_share") {
+    if (!admin) return json({ error: "Admins only" }, 403);
+    // The one shared phone-test link. reset: true makes a new one, and the old one stops working at once.
+    let row = await db.one("camera_test_share", "key,created_at", { id: "1" });
+    if (!row || body.reset === true) row = await db.upsert("camera_test_share", { id: 1, key: randomKey(24), created_by: user.id, created_at: new Date().toISOString() });
+    return json({ key: row.key, created_at: row.created_at });
   }
 
   if (body.action === "test_play") {

@@ -215,12 +215,18 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
   const row = box && box.querySelector(`[data-test="${tSeed.id}"]`);
   ok(row && row.textContent.includes("Anil Kumar Pal") && row.textContent.includes("1920×1080") && row.textContent.includes("SM-A546E") && row.textContent.includes("10 min") && row.querySelector('[data-act="play-walk"][data-test="1"]'),
     "Sakhas lists each phone test with the applicant's name, length, resolution, phone and a Play button");
-  const n0 = (await admin.from("camera_tests").select("id")).data.length;
-  box.querySelector('[data-act="test-make"]').click();
   await a.until(() => box.querySelector(".link-out input"));
   const inp = box.querySelector(".link-out input");
-  ok(inp && /phone-test\.html#t=[\w-]{30,}$/.test(inp.value) && box.querySelector('.link-out a[href^="https://wa.me/?text="]'), "Make a test link gives a one-time phone test link to send on WhatsApp");
-  ok((await admin.from("camera_tests").select("id, name")).data.length === n0 + 1, "the new test waits for the applicant to type their name");
+  const first = inp && inp.value;
+  ok(inp && /phone-test\.html#s=[\w-]{30,}$/.test(first) && box.querySelector('.link-out a[href^="https://wa.me/?text="]') && box.querySelector('.link-out [data-act="copy-text"]'), "Sakhas shows one shared test link with WhatsApp and Copy");
+  ok(!box.querySelector('[data-act="test-make"]'), "there's no one-time link button any more");
+  const rs = box.querySelector('[data-act="test-reset"]');
+  rs.click();
+  ok(rs.textContent.includes("old link stops working"), "Change link asks first");
+  rs.click();
+  ok(await a.until(() => { const v = box.querySelector(".link-out input")?.value; return v && v !== first && /#s=[\w-]{30,}$/.test(v); }), "Change link makes a new shared link");
+  const again = (await a.w.mbSupabase.functions.invoke("video-access", { body: { action: "test_share" } })).data;
+  ok(again && box.querySelector(".link-out input").value.endsWith("#s=" + again.key), "the new link stays the same until changed again");
   await admin.from("camera_tests").delete().neq("id", "00000000-0000-0000-0000-000000000000");
 }
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;

@@ -267,6 +267,43 @@ ok(lg3.some((x) => x.t === "share"), "the test video is shared with the admins o
 pt.close();
 await admin.from("google_link").delete().eq("id", 1);
 await admin.from("camera_tests").delete().in("id", [tRow.id, dRow.id]);
+// One shared link for everyone: each person gets their own test, with their own name.
+const SK = tkey().slice(0, 32);
+await admin.from("camera_test_share").upsert({ id: 1, key: SK });
+{
+  const bad = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: tkey(), test: true, shared: true, action: "shared_me" }) });
+  ok(bad.status === 401, "a wrong shared link doesn't work");
+  const noName = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: SK, test: true, shared: true, action: "shared_new", name: " " }) });
+  ok(noName.status === 400 && (await noName.json()).error === "NO_NAME", "the shared link needs a name before a test is made");
+  const visits = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: SK, test: true, action: "me" }) });
+  ok(visits.status === 401, "the shared link can't reach a sakha's visits");
+}
+const shared = [];
+for (const who of ["Mita Sen", "Babu Roy"]) {
+  pt = await open("#s=" + SK, "phone-test.html");
+  ok(await until(() => pt.d.getElementById("who") && pt.d.querySelector('[data-act="record"]')), `the shared link opens a fresh name box for ${who}`);
+  ok(pt.w.location.hash === "", "the shared key is taken out of the address bar");
+  pt.d.getElementById("who").value = who;
+  pt.d.querySelector('[data-act="record"]').click();
+  await until(() => pt.d.getElementById("stop")); await sleep(300);
+  pt.d.getElementById("stop").click(); pt.d.getElementById("really").click();
+  const row = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("name", who).eq("via_shared", true)).data?.[0]; return r?.status === "ready" && r; }, 30000);
+  ok(row && row.width === 1920 && Number(row.bytes) > 8 * 1024 * 1024, `${who}'s video arrives as its own test`);
+  ok(await until(() => pt.text().includes("Sent to mamaBARI") && pt.d.querySelector('[data-act="again"]')), "after sending, the page offers to record a new test");
+  if (row) shared.push(row.id);
+  if (who === "Babu Roy") {
+    pt.d.querySelector('[data-act="again"]').click();
+    ok(await until(() => pt.d.getElementById("who") && pt.d.querySelector('[data-act="record"]') && !pt.text().includes("Sent to mamaBARI")), "Record a new test opens a fresh name box on the same phone");
+  }
+  pt.close();
+}
+ok(shared.length === 2 && shared[0] !== shared[1], "two people on the shared link make two separate tests");
+await admin.from("camera_test_share").upsert({ id: 1, key: tkey().slice(0, 32) });
+pt = await open("#s=" + SK, "phone-test.html");
+ok(await until(() => pt.text().includes("This link doesn't work")), "after Change link, the old shared link stops working");
+pt.close();
+await admin.from("camera_tests").delete().in("id", shared);
+await admin.from("camera_test_share").delete().eq("id", 1);
 
 for (const x of [p, bad]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 await admin.from("bookings").delete().eq("id", bk.id);

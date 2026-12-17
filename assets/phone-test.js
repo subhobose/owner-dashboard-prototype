@@ -1,5 +1,6 @@
-// The phone test for sakha applicants (phone-test.html#t=...). An admin makes a one-time link on the
-// Sakhas page. The applicant types their name and records a walk around their own home with the live
+// The phone test for sakha applicants. One shared link (phone-test.html#s=...) works for everyone:
+// each person who types their name and starts recording gets their own test, kept on this phone.
+// Older one-time links (phone-test.html#t=...) still work. The applicant types their name and records a walk around their own home with the live
 // camera (there's no way to pick a saved file). The video uploads to the same storage as visit videos,
 // and the admin watches it on the Sakhas page. The link works for 48 hours and one finished video.
 // While it uploads, the video is kept on the phone, so a closed tab or a dropped connection carries on.
@@ -33,6 +34,7 @@
       lowSpace: "The phone is low on space. Delete some photos or videos, or recording may stop halfway.",
       loading: "Opening…", serverDown: "Couldn't reach mamaBARI just now. Try again in a few minutes.", min: "min", phone: "Phone", res: "Video",
       hint1: "Start at your front door", hint2: "Walk slowly, and say what you're showing",
+      again: "Record a new test", busy: "Too many tests today. Try again tomorrow.",
     },
     bn: {
       lang: "English", title: "ফোনের ক্যামেরা পরীক্ষা", intro: `mamaBARI-র সখারা মালিকদের জন্য বাড়ির ভিডিও করেন। এই পরীক্ষায় আমরা দেখব আপনার ফোনের ক্যামেরা আর মাইক্রোফোন কেমন কাজ করে। নিজের বাড়িতে ${TARGET_MIN} মিনিট ঘুরে ভিডিও করুন।`,
@@ -53,19 +55,26 @@
       lowSpace: "ফোনে জায়গা কম। কিছু ছবি বা ভিডিও মুছে নিন, নইলে রেকর্ডিং মাঝপথে থেমে যেতে পারে।",
       loading: "খোলা হচ্ছে…", serverDown: "এখন mamaBARI-র সঙ্গে যোগাযোগ করা গেল না। কয়েক মিনিট পরে আবার চেষ্টা করুন।", min: "মিনিট", phone: "ফোন", res: "ভিডিও",
       hint1: "সদর দরজা থেকে শুরু করুন", hint2: "ধীরে হাঁটুন, আর যা দেখাচ্ছেন বলে যান",
+      again: "নতুন পরীক্ষা রেকর্ড করুন", busy: "আজ অনেক পরীক্ষা হয়ে গেছে। কাল আবার চেষ্টা করুন।",
     },
   };
   let lang = "en";
   const t = (k) => T[lang][k];
 
   // ---------- The key from the link ----------
-  const m = location.hash.match(/[#&]t=([\w-]{30,100})/);
-  if (m) { localStorage.setItem("mb-test-key", m[1]); history.replaceState(null, "", location.pathname + location.search); }
-  window.addEventListener("hashchange", () => {
-    const n = location.hash.match(/[#&]t=([\w-]{30,100})/);
-    if (n) { localStorage.setItem("mb-test-key", n[1]); history.replaceState(null, "", location.pathname + location.search); location.reload(); }
-  });
-  const KEY = localStorage.getItem("mb-test-key");
+  // #s= is the shared link; #t= is one person's own test. Opening the shared link again starts fresh
+  // unless this phone still has a video waiting to be sent.
+  const takeHash = () => {
+    const own = location.hash.match(/[#&]t=([\w-]{30,100})/), shared = location.hash.match(/[#&]s=([\w-]{30,100})/);
+    if (own) localStorage.setItem("mb-test-key", own[1]);
+    if (shared) { localStorage.setItem("mb-test-shared", shared[1]); sessionStorage.setItem("mb-test-fresh", "1"); }
+    if (own || shared) history.replaceState(null, "", location.pathname + location.search);
+    return !!(own || shared);
+  };
+  takeHash();
+  window.addEventListener("hashchange", () => { if (takeHash()) location.reload(); });
+  let KEY = localStorage.getItem("mb-test-key");
+  const SHARED = localStorage.getItem("mb-test-shared");
 
   // ---------- The recording on the phone (IndexedDB), kept until it's sent ----------
   let dbp;
@@ -91,7 +100,8 @@
 
   // ---------- Talking to mamaBARI ----------
   async function api(action, extra = {}) {
-    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, test: true, action, ...extra }) });
+    const who = action.startsWith("shared_") ? { key: SHARED, shared: true } : { key: KEY };
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...who, test: true, action, ...extra }) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; e.data = data; throw e; }
     return data;
@@ -117,19 +127,32 @@
   const fmtLen = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   let info = null, rec = null, prog = { state: "wait", sent: 0, total: 0 };
 
-  async function home() {
-    if (!KEY) return say(`<h1>${t("title")}</h1><p>${t("noLink")}</p>`);
-    say(`<p class="muted">${t("loading")}</p>`);
-    rec = await getRec().catch(() => null);
-    try { info = await api("test_me"); }
+  // Forgets a finished test so the shared link can record a new one on this phone.
+  const forget = () => { localStorage.removeItem("mb-test-key"); KEY = null; rec = null; };
+  async function sharedHome() {
+    try { await api("shared_me"); }
     catch (e) {
       if (e.status === 401) return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`);
+      return say(`<p class="warn">${!navigator.onLine ? t("waitNet") : t("serverDown")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
+    }
+    info = { can_record: true };
+    draw();
+  }
+  async function home() {
+    if (!KEY && !SHARED) return say(`<h1>${t("title")}</h1><p>${t("noLink")}</p>`);
+    say(`<p class="muted">${t("loading")}</p>`);
+    rec = KEY ? await getRec().catch(() => null) : null;
+    if (SHARED && (!KEY || (rec?.status === "done" && sessionStorage.getItem("mb-test-fresh")))) { forget(); return sharedHome(); }
+    try { info = await api("test_me"); }
+    catch (e) {
+      if (e.status === 401) { if (SHARED && (!rec || rec.status === "done")) { forget(); return sharedHome(); } return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`); }
       if (rec && rec.status !== "done") return draw();
       return say(`<p class="warn">${!navigator.onLine ? t("waitNet") : t("serverDown")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
     }
-    if (info.status === "ready" && (!rec || rec.status === "done")) return say(`<div class="big-ok">✅</div><h1>${t("done")}</h1><p>${t("doneSub")}</p>`);
+    const again = SHARED ? `<button class="btn ghost" data-act="again">${t("again")}</button>` : "";
+    if (info.status === "ready" && (!rec || rec.status === "done")) return say(`<div class="big-ok">✅</div><h1>${t("done")}</h1><p>${t("doneSub")}</p>${again}`);
     if (rec && rec.status !== "done") return draw();
-    if (!info.can_record) return say(`<h1>${t("expired")}</h1><p>${t("expiredSub")}</p>`);
+    if (!info.can_record) { if (SHARED) { forget(); return sharedHome(); } return say(`<h1>${t("expired")}</h1><p>${t("expiredSub")}</p>`); }
     draw();
   }
 
@@ -165,7 +188,7 @@
         <div class="small">${done ? t("sent") : `${esc(msg)} ${prog.state === "sending" ? `${pct}% · ${mb(prog.sent)}/${mb(prog.total)} MB` : ""}`}</div>
         ${!done && (prog.state === "failed" || prog.state === "offline") ? `<button class="btn small ghost" data-act="retry">${t("retry")}</button>` : ""}
       </div>
-      ${done ? "" : `<p class="warn">${t("keepOpen")}</p>`}`);
+      ${done ? (SHARED ? `<button class="btn ghost" data-act="again">${t("again")}</button>` : "") : `<p class="warn">${t("keepOpen")}</p>`}`);
   }
 
   // ---------- Recording ----------
@@ -182,6 +205,16 @@
     localStorage.setItem("mb-test-name", name);
     const mime = pickMime();
     if (mime === null || !navigator.mediaDevices?.getUserMedia) { warn.innerHTML = `<p class="warn">${t("noRecorder")}</p>`; return; }
+    if (!KEY && SHARED) {
+      // This person's own test, made from the shared link with the name they typed.
+      const btn = $("[data-act=record]"); if (btn) btn.disabled = true;
+      try { KEY = (await api("shared_new", { name })).key; localStorage.setItem("mb-test-key", KEY); sessionStorage.removeItem("mb-test-fresh"); }
+      catch (e) {
+        if (btn) btn.disabled = false;
+        warn.innerHTML = `<p class="warn">${e.status === 401 ? t("badLinkSub") : e.code === "BUSY" ? t("busy") : !navigator.onLine ? t("waitNet") : t("serverDown")}</p>`;
+        return;
+      }
+    }
     try {
       const est = await navigator.storage?.estimate?.();
       if (est && est.quota - est.usage < 1e9) warn.innerHTML = `<p class="warn">${t("lowSpace")}</p>`;
@@ -421,6 +454,7 @@
     else if (act === "close") closeSheet();
     else if (act === "home") home();
     else if (act === "retry") { wake?.(); pump(); }
+    else if (act === "again") { forget(); sharedHome(); }
   });
   document.addEventListener("submit", (e) => { if (e.target.id === "name-form") { e.preventDefault(); record(); } });
   $("#lang").onclick = () => {
