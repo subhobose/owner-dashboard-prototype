@@ -95,7 +95,8 @@ p.d.querySelector(`[data-visit="${bk.id}"]`).click();
 ok(p.d.getElementById("door-code") && !p.text().includes(bk.visit_code) && !p.text().includes(bk.visit_code.replace(" ", "")), "the visit page asks for the owner's code and never shows it");
 ok(p.d.querySelector(`[data-record="${bk.id}"]`).disabled && p.text().includes("Recording unlocks with the code"), "Record is locked until the code is typed");
 ok(p.d.querySelector('.key-call[href^="tel:+919830000000"]')?.textContent.includes("Call Bikash") && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "the key holder's call is a link beside their name, with the map");
-ok(p.d.querySelectorAll(".steps li").length === 8 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+ok(p.d.querySelectorAll(".steps li").length === 9 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+ok(p.d.querySelectorAll(".steps li")[2].textContent.includes("daylight") && p.d.querySelector(".steps").textContent.includes("hold still 3 seconds") && p.d.querySelector(".steps").textContent.includes("meter reading") && p.d.querySelector(".tip").textContent.includes("Stay inside"), "the checklist says daylight with lights on, hold still on each wall, the meter reading, and stay inside");
 {
   const map = decodeURIComponent(p.d.querySelector('a[href^="https://www.google.com/maps/search/"]').getAttribute("href").split("query=")[1]);
   ok(map === "Green Park Apartments, 12 Lake Road, Salt Lake, Kolkata, 700091", "the map searches the building, street, area and pin, without the flat number: " + map);

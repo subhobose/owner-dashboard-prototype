@@ -26,13 +26,13 @@
       rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
       show: "যা যা দেখাতে হবে", callHint: "দরজায় পৌঁছে কলে ঢুকুন। মালিককে আপনার মুখ আর আইডি কার্ড দেখান। মালিক ভিজিট কোডটা বলবেন: নিচে লিখলে রেকর্ডিং চালু হবে।", callStep: "দরজায় কলে ঢুকে মালিককে মুখ আর আইডি দেখান",
       codeStep: "মালিকের বলা কোড লিখে রেকর্ডিং চালু করুন",
-      steps: ["প্রথমে সদর দরজাটা দেখান, তারপর ভেতরে ঢুকুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
-      tips: "ফোনটা আড়াআড়ি ধরুন, ধীরে হাঁটুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
+      steps: ["দিনের আলোয় ভিজিট করুন। ঢুকেই সব লাইট আর ফ্যান চালিয়ে দিন", "সদর দরজা আর তার তালা দেখান, তারপর ভেতরে ঢুকুন", "একটা একটা ঘর: প্রতিটা দেওয়াল, কোণ আর সিলিংয়ে ৩ সেকেন্ড ফোন স্থির রাখুন", "রান্নাঘর আর বাথরুম: কল খুলুন, ফ্লাশ টানুন, সিঙ্কের নিচে দেখান", "জানালা, দরজা আর তালা দেখান। কোনো ফাটল, ড্যাম্প বা লিক থাকলে কাছে গিয়ে স্থির রাখুন", "ইলেকট্রিক মিটারের রিডিং কাছ থেকে পরিষ্কার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
+      tips: "ফোনটা আড়াআড়ি, বুকের উচ্চতায় ধরে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
       start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
       sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
       saved: "ভিডিও ফোনে সেভ হয়েছে", savedSub: "এবার এটা অফিসে যাবে। পাতাটা খোলা রাখুন।", ok: "ঠিক আছে",
       minutes: "মিনিট", autoStop: `${MAX_MIN} মিনিট হয়ে গেছে, তাই রেকর্ডিং থেমে গেছে।`,
-      hintCode: "সদর দরজা থেকে শুরু করুন", hintWalk: "ধীরে ধীরে সব ঘর ঘুরে দেখান",
+      hintCode: "সদর দরজা থেকে শুরু করুন", hintWalk: "ধীরে হাঁটুন, প্রতিটা দেওয়ালে ৩ সেকেন্ড থামুন",
       uploads: "ভিডিও পাঠানো", uploading: "পাঠানো হচ্ছে…", uploaded: "অফিসে পৌঁছে গেছে ✓", waitingWifi: "ওয়াই-ফাই পেলে পাঠাবে",
       sendNow: "মোবাইল ডেটায় এখনই পাঠান", offline: "ইন্টারনেট নেই। নেট এলে নিজে থেকেই পাঠাবে।", retry: "আবার চেষ্টা করুন",
       notSetUp: "অফিস এখনও ভিডিও পাঠানোর ব্যবস্থা চালু করেনি। ভিডিও এই ফোনেই নিরাপদে আছে।",
@@ -58,13 +58,13 @@
       rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
       show: "What to show", callHint: "At the door, join the call. Show the owner your face and your ID card. They read you the visit code: type it below to unlock recording.", callStep: "At the door, join the call: show the owner your face and ID",
       codeStep: "Type the code the owner reads out to unlock recording",
-      steps: ["Show the front door first, then go in", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
-      tips: "Hold the phone sideways and walk slowly. Record everything in one go, without stopping.",
+      steps: ["Visit in daylight. Switch on every light and fan as you go in", "Show the front door and its lock, then go in", "Room by room: hold still 3 seconds on each wall, corner and the ceiling", "Kitchen and bathrooms: run the taps, flush, show under the sinks", "Show windows, doors and locks. Go close and hold still on any crack, damp patch or leak", "Show the electric meter reading up close", "Show the door being locked as you leave"],
+      tips: "Hold the phone sideways at chest height and walk slowly. Stay inside the home. Record everything in one go, without stopping.",
       start: "Start recording", again: "Record again", stop: "Stop",
       sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going",
       saved: "Video saved on the phone", savedSub: "Now it goes to the office. Keep this page open.", ok: "OK",
       minutes: "min", autoStop: `It reached ${MAX_MIN} minutes, so recording stopped.`,
-      hintCode: "Start at the front door", hintWalk: "Walk slowly through every room",
+      hintCode: "Start at the front door", hintWalk: "Walk slowly, stop 3 seconds on each wall",
       uploads: "Sending videos", uploading: "Sending…", uploaded: "Reached the office ✓", waitingWifi: "Will send on Wi-Fi",
       sendNow: "Send now on mobile data", offline: "No internet. It will send by itself when the net is back.", retry: "Try again",
       notSetUp: "The office hasn't turned on video sending yet. The video is safe on this phone.",
@@ -239,7 +239,7 @@
     const where = fullAddress(p);
     const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${lang === "en" ? ordinal(p.floor_no) : p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
-    const icons = v.live_link ? ["📹", "🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
+    const icons = v.live_link ? ["📹", "🔢", "☀️", "🚪", "🏠", "🚿", "🪟", "🔌", "🔒"] : ["🔢", "☀️", "🚪", "🏠", "🚿", "🪟", "🔌", "🔒"];
     const ok = !!v.door_verified_at, locked = !ok && !!v.door_code_locked_at;
     const checkedAt = ok ? new Date(v.door_verified_at).toLocaleTimeString(lang === "bn" ? "bn-IN" : "en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
     const door = ok ? `<div class="code ok"><div class="lbl">${t("verified")}</div><div class="say">${esc(checkedAt)}</div></div>`

@@ -18,7 +18,7 @@
     en: {
       lang: "বাংলা", title: "Phone camera test", intro: `mamaBARI sakhas film homes for their owners. This test shows us how your phone's camera and microphone do. Record a ${TARGET_MIN}-minute walk around your own home.`,
       name: "Your full name", nameHelp: "As on your ID card.", nameNeed: "Type your full name first.",
-      show: "What to show", steps: ["Start at your front door, then go in", "Walk slowly through every room", "Show corners, the ceiling and the floor", "Point at a window, so we see bright light", "Go close to small writing, like a meter or a label, and hold still", "Say out loud what you're showing as you go"],
+      show: "What to show", steps: ["Film in daylight, with every light switched on", "Start at your front door, then go in", "Walk slowly, phone at chest height. Stay inside", "In each room, hold still 3 seconds on each wall, corner and the ceiling", "Go close to small writing, like a meter or a label, and hold still", "Say out loud what you're showing as you go"],
       tips: "Hold the phone sideways. Record in one go, without stopping. Keep this page open until the video is sent.",
       start: "Start recording", stop: "Stop", camOnly: "Uses your camera live. You can't send a saved video.",
       sure: "Finish recording?", short: (m) => `You've recorded ${m} of the ${TARGET_MIN} minutes. Finish anyway?`, sureSub: "Stopping ends the test video.", yesStop: "Yes, finish", noGo: "No, keep going",
@@ -39,7 +39,7 @@
     bn: {
       lang: "English", title: "ফোনের ক্যামেরা পরীক্ষা", intro: `mamaBARI-র সখারা মালিকদের জন্য বাড়ির ভিডিও করেন। এই পরীক্ষায় আমরা দেখব আপনার ফোনের ক্যামেরা আর মাইক্রোফোন কেমন কাজ করে। নিজের বাড়িতে ${TARGET_MIN} মিনিট ঘুরে ভিডিও করুন।`,
       name: "আপনার পুরো নাম", nameHelp: "আইডি কার্ডে যেমন লেখা।", nameNeed: "আগে আপনার পুরো নাম লিখুন।",
-      show: "যা যা দেখাতে হবে", steps: ["সদর দরজা থেকে শুরু করুন, তারপর ভেতরে ঢুকুন", "ধীরে ধীরে প্রতিটা ঘরে যান", "কোণ, সিলিং আর মেঝে দেখান", "একটা জানলার দিকে ক্যামেরা ধরুন, যাতে উজ্জ্বল আলো দেখা যায়", "ছোট লেখার কাছে যান, যেমন মিটার বা লেবেল, আর ফোন স্থির রাখুন", "যা দেখাচ্ছেন, জোরে বলে যান"],
+      show: "যা যা দেখাতে হবে", steps: ["দিনের আলোয় ভিডিও করুন, সব লাইট জ্বালিয়ে", "সদর দরজা থেকে শুরু করুন, তারপর ভেতরে ঢুকুন", "ফোন বুকের উচ্চতায় রেখে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন", "প্রতিটা ঘরে, প্রতিটা দেওয়াল, কোণ আর সিলিংয়ে ৩ সেকেন্ড ফোন স্থির রাখুন", "ছোট লেখার কাছে যান, যেমন মিটার বা লেবেল, আর ফোন স্থির রাখুন", "যা দেখাচ্ছেন, জোরে বলে যান"],
       tips: "ফোনটা আড়াআড়ি ধরুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না। ভিডিও পাঠানো শেষ না হওয়া পর্যন্ত পাতাটা খোলা রাখুন।",
       start: "রেকর্ডিং শুরু করুন", stop: "থামান", camOnly: "সরাসরি ক্যামেরা চালু হবে। আগে তোলা ভিডিও পাঠানো যাবে না।",
       sure: "রেকর্ডিং শেষ করবেন?", short: (m) => `${TARGET_MIN} মিনিটের মধ্যে ${m} রেকর্ড হয়েছে। তবুও শেষ করবেন?`, sureSub: "থামালে পরীক্ষার ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
@@ -167,7 +167,7 @@
         <div id="name-msg" role="status"></div>
       </form>
       <h2>${t("show")}</h2>
-      <ol class="steps">${T[lang].steps.map((s, i) => `<li><span class="pic">${["🚪", "🚶", "📐", "🪟", "🔍", "🗣️"][i]}</span>${esc(s)}</li>`).join("")}</ol>
+      <ol class="steps">${T[lang].steps.map((s, i) => `<li><span class="pic">${["☀️", "🚪", "🚶", "📐", "🔍", "🗣️"][i]}</span>${esc(s)}</li>`).join("")}</ol>
       <p class="tip">📱 ${t("tips")}</p>
       <div id="rec-warn"></div>
       <button class="btn rec" data-act="record" type="button"><span class="ico">⏺</span>${t("start")}</button>
