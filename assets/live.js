@@ -974,7 +974,7 @@
         const ref = earlier.filter((x) => x.start_lat != null && x.id !== v.id);
         const near = start && ref.length ? Math.min(...ref.map((x) => metres(start, { lat: x.start_lat, lng: x.start_lng }))) : null;
         const dayOff = Math.abs(Date.parse(v.started_at) - Date.parse(b.visit_date + "T06:30:00Z")) > 2 * 864e5;
-        return `<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+        return `<div data-walk="1" data-rec="${esc(v.rec_key || v.id)}" style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${v.status === "ready" ? "green" : "grey"}">${v.status === "ready" ? "Uploaded" : v.status === "uploading" ? "Uploading" : "Dropped"}</span>
             <b class="small">${esc(fmtWhen(v.started_at))} IST</b><span class="muted small">phone clock${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}${v.bytes ? " · " + Math.round(v.bytes / 1048576) + " MB" : ""}</span></div>
           <div class="small" style="margin-top:6px">Upload ${v.completed_at ? "finished " + esc(fmtWhen(v.completed_at)) : "started " + esc(fmtWhen(v.received_at))} IST (our clock)</div>
@@ -984,16 +984,72 @@
           ${dayOff ? `<div class="small">⚠ Recorded more than 2 days from the visit date</div>` : ""}
           ${!start && !end ? `<div class="small">⚠ The phone gave no location</div>` : ""}
           ${v.status === "ready" ? `<button class="btn btn-accent" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button>` : ""}
+          ${v.status === "ready" ? roomChips(v.room_marks, v.rec_key || v.id) : ""}
         </div>`;
       }).join("")}
       ${ready.length ? `<p class="muted small" style="margin:10px 0 0">The owner can already watch ${ready.length > 1 ? "these" : "it"} on their booking.</p>` : ""}</div>`;
+  }
+
+  // ---------- Photos the sakha took while recording ----------
+  // Grouped by room (meter readings on their own), each with the moment in the video it was taken.
+  const clockOf = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round(s || 0) % 60).padStart(2, "0")}`;
+  const photoMap = {};
+  async function loadPhotos(body) {
+    const { data, error } = await sb.functions.invoke("video-access", { body: { action: "photos", ...body } });
+    if (error || !data || !Array.isArray(data.photos)) return null;
+    for (const p of data.photos) photoMap[p.id] = p;
+    return data.photos;
+  }
+  function byRoom(photos) {
+    const groups = new Map();
+    for (const p of photos) { const k = p.kind === "meter" ? "Meter" : p.room || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+    return [...groups.entries()].sort((a, b) => (a[0] === "Meter") - (b[0] === "Meter"));
+  }
+  // where: "booking" (admin, can attach and delete) or "test" (admin, can delete).
+  function photosHtml(photos, where) {
+    if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo and Meter buttons while recording."}</p>`;
+    return byRoom(photos).map(([room, list]) => `<div class="ph-room"><div class="small"><b>${esc(room)}</b> <span class="muted">· ${list.length}</span></div>
+      <div class="ph-grid">${list.map((p) => `<figure class="ph" data-photo="${esc(p.id)}">
+        <a href="${esc(p.url || "")}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.url || "")}" alt="${esc(room)} photo" loading="lazy"></a>
+        <figcaption class="small">${p.rec_key ? `<button class="linkish" type="button" data-act="photo-jump" data-rec="${esc(p.rec_key)}" data-at="${Number(p.at_s) || 0}">▶ ${clockOf(p.at_s)}</button>` : ""}
+          ${p.note ? `<div>“${esc(p.note)}”</div>` : ""}
+          ${where === "booking" ? `<button class="linkish" type="button" data-act="photo-attach" data-id="${esc(p.id)}">Attach to a finding</button>` : ""}
+          <button class="linkish danger" type="button" data-act="photo-del" data-id="${esc(p.id)}">Delete</button></figcaption></figure>`).join("")}</div></div>`).join("");
+  }
+  // Chapters under a recording: where each room starts, to jump straight there.
+  const roomChips = (marks, rec) => Array.isArray(marks) && marks.length ? `<div class="ph-chapters small">${marks.map((m) => `<button class="chip-btn" type="button" data-act="photo-jump" data-rec="${esc(rec)}" data-at="${Number(m.s) || 0}">${esc(m.r)} ${clockOf(m.s)}</button>`).join("")}</div>` : "";
+  // Opens the recording with that rec_key (if it isn't playing yet) and moves it to the moment.
+  async function jumpTo(btn) {
+    const at = Number(btn.dataset.at) || 0;
+    const box = document.querySelector(`[data-rec="${CSS.escape(btn.dataset.rec)}"][data-walk]`);
+    if (!box) { toast("That recording isn't on this page."); return; }
+    let vid = box.querySelector("video");
+    if (!vid) {
+      const play = box.querySelector('[data-act="play-walk"]');
+      if (!play) { toast("That recording isn't uploaded yet."); return; }
+      await playWalk(play); vid = box.querySelector("video");
+      if (!vid) return;
+    }
+    const go = () => { try { vid.currentTime = at; } catch (e) { /* not seekable yet */ } vid.play().catch(() => {}); };
+    if (vid.readyState >= 1) go(); else vid.addEventListener("loadedmetadata", go, { once: true });
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  // The little pictures under a finding (admin's editor and the owner's report).
+  const findingThumbs = (ids) => (ids || []).filter((id) => photoMap[id]).map((id) => `<a class="f-thumb" href="${esc(photoMap[id].url || "")}" target="_blank" rel="noopener noreferrer"><img src="${esc(photoMap[id].url || "")}" alt="Photo"></a>`).join("");
+  function refreshFindingThumbs() {
+    document.querySelectorAll("#findings .f-row").forEach((row) => {
+      const ids = (row.dataset.p || "").split(",").filter(Boolean);
+      const box = row.querySelector(".f-photos");
+      if (box) box.innerHTML = ids.map((id) => photoMap[id] ? `<span class="f-ph"><img src="${esc(photoMap[id].url || "")}" alt="Photo"><button type="button" data-act="f-photo-off" data-id="${esc(id)}" aria-label="Take this photo off">✕</button></span>` : "").join("");
+    });
   }
 
   // Each item to watch or to fix shows how urgent it is and who usually fixes it, with a button that
   // only records interest: we don't offer repairs yet.
   function reportFindings(rep, wants) {
     return (rep.findings || []).map((f, i) => {
-      const row = `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`;
+      const row = `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`
+        + (Array.isArray(f.p) && f.p.length ? `<div class="f-thumbs" data-photos="${esc(f.p.join(","))}" style="margin:-4px 0 10px 30px"></div>` : "");
       if (f.s !== "watch" && f.s !== "bad") return row;
       const wanted = wants.some((x) => x.item_no === i);
       return row + `<div class="fix-line" style="margin:0 0 12px 30px">
@@ -1258,6 +1314,12 @@
       if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="${esc(insp.name)}">`;
     }
     if (rep) { const slot = document.getElementById("vid-slot"); slot.innerHTML = await videoBlock(rep); }
+    if (rep && (rep.findings || []).some((f) => Array.isArray(f.p) && f.p.length)) {
+      loadPhotos({ booking_id: b.id }).then((ph) => {
+        if (!ph) return;
+        document.querySelectorAll(".f-thumbs[data-photos]").forEach((el) => { el.innerHTML = findingThumbs(el.dataset.photos.split(",")); });
+      });
+    }
     const { data: vids } = await sb.from("visit_videos").select("id, started_at, duration_s, mime").eq("booking_id", b.id).eq("status", "ready").order("started_at");
     const ws = document.getElementById("walk-slot");
     if (ws && vids && vids.length) ws.innerHTML = walkCard(vids, insp && insp.name, myTz());
@@ -1662,6 +1724,7 @@
         ${fb && fb.stars ? `<p style="margin:6px 0 0">${starsHtml(fb.stars)} <b>${esc(STAR_WORDS[fb.stars])}</b></p>${fb.liked && fb.liked.length ? `<div class="small">Went well: ${esc(likedText(fb.liked))}</div>` : ""}${fb.comment ? `<div class="small" style="margin-top:4px">“${esc(fb.comment)}”</div>` : ""}`
           : `<p class="muted small" style="margin:6px 0 0">${fb && fb.skipped ? "The owner closed the feedback pop-up without rating." : "Not rated yet. Owners are asked once, when the report opens."}</p>`}</div>` : ""}
       <div id="walk-admin"></div>
+      <div class="card" id="photos-admin" style="margin-top:14px"><h3 style="margin:0 0 4px">Photos from the visit</h3><p class="muted small" style="margin:0">Loading…</p></div>
       ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
@@ -1714,6 +1777,14 @@
     ]).then(([mine, other]) => {
       const slot = document.getElementById("walk-admin");
       if (slot && !mine.error) slot.innerHTML = walkAdminCard(mine.data || [], [...(other.data || []), ...(mine.data || []).filter((v) => v.status === "ready")], b);
+    });
+    loadPhotos({ booking_id: b.id }).then((ph) => {
+      const box = document.getElementById("photos-admin");
+      if (!box) return;
+      box.innerHTML = `<h3 style="margin:0 0 4px">Photos from the visit</h3>
+        <p class="muted small" style="margin:0 0 10px">Taken by the sakha while recording. ▶ opens the video at that moment. Attach a photo to a finding and the owner sees it under that finding once you publish. Owners see no other photos.</p>`
+        + (ph ? photosHtml(ph, "booking") : `<p class="warn small">Couldn't load the photos. Reload the page.</p>`);
+      refreshFindingThumbs();
     });
 
     const insp = (inspectors || []).find((i) => i.id === b.inspector_id);
@@ -1784,6 +1855,8 @@
       const findings = [...form.querySelectorAll("#findings .f-row")].map((row) => {
         const f = { s: row.querySelector(".f-s").value, t: row.querySelector(".f-t").value.trim() };
         if (f.s !== "ok") { f.u = row.querySelector(".f-u").value; f.k = row.querySelector(".f-k").value || tradeGuess(f.t); }
+        const ids = (row.dataset.p || "").split(",").filter(Boolean).slice(0, 12);
+        if (ids.length) f.p = ids;
         return f;
       }).filter((f) => f.t);
       const url = String(fd.get("video_url") || "").trim();
@@ -2063,11 +2136,13 @@
       : x.status === "uploading" ? `<span class="tag">Sending</span>`
       : Date.parse(x.expires_at) < now ? `<span class="tag grey">Ran out</span>`
       : x.opened_at ? `<span class="tag">Opened</span>` : `<span class="tag grey">Not opened</span>`;
-    const rows = tests.map((x) => `<div class="test-row" data-test="${esc(x.id)}" style="border-top:1px solid var(--line);padding:10px 0">
+    const rows = tests.map((x) => `<div class="test-row" data-test="${esc(x.id)}" data-walk="1" data-rec="${esc(x.id)}" style="border-top:1px solid var(--line);padding:10px 0">
         <div class="small"><b>${x.name ? esc(x.name) : `<span class="muted">No name yet</span>`}</b> ${state(x)}</div>
         <div class="muted small">Link made ${esc(fmtDate(x.created_at))}${x.completed_at ? ` · recorded ${esc(fmtDate(x.started_at || x.completed_at))}` : x.status !== "ready" && Date.parse(x.expires_at) >= now ? ` · works until ${esc(new Date(x.expires_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}` : ""}</div>
         ${x.started_at ? `<div class="small">${x.duration_s ? esc(mins(x.duration_s)) : "?"}${x.width ? ` · ${x.width}×${x.height}${x.frame_rate ? ` at ${Math.round(x.frame_rate)} fps` : ""}` : ""}${x.bytes ? ` · ${Math.round(x.bytes / 1048576)} MB` : ""}${x.device ? ` · ${esc(x.device)}` : ""}</div>` : ""}
         ${x.status === "ready" ? `<button class="btn btn-primary" data-act="play-walk" data-test="1" data-id="${esc(x.id)}" data-mime="${esc(x.mime || "")}" style="margin-top:8px">▶ Play</button>` : ""}
+        ${x.status === "ready" ? roomChips(x.room_marks, x.id) : ""}
+        ${x.started_at ? `<div class="test-photos" data-test-photos="${esc(x.id)}" style="margin-top:8px"></div>` : ""}
         <button class="btn btn-ghost small" type="button" data-act="test-del" data-id="${esc(x.id)}" style="margin-top:8px">Delete</button>
       </div>`).join("");
     return `<div class="card form-sec" id="phone-tests" style="max-width:720px;margin-top:14px">
@@ -2093,7 +2168,7 @@
       sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
       sb.rpc("sakha_stats").then((r) => r.data || []),
       sb.from("sakha_feedback").select("inspector_id, stars, liked, comment, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
-      sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera")
+      sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera, room_marks")
         .order("created_at", { ascending: false }).limit(50).then((r) => r.data || []),
       sb.functions.invoke("video-access", { body: { action: "test_share" } }).then((r) => r.data || null).catch(() => null),
     ]);
@@ -2164,6 +2239,11 @@
         <button class="btn btn-primary" type="submit">Add sakha</button>
         <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be given a visit until their police clearance is Clear and you set them to Verified.</p></form>
       ${phoneTestCard(tests, share)}`;
+    // Each recorded test's photos, grouped by room, under its video (the 10 newest).
+    document.querySelectorAll("[data-test-photos]").forEach((el, i) => {
+      if (i >= 10) { el.remove(); return; }
+      loadPhotos({ test_id: el.dataset.testPhotos }).then((ph) => { if (ph && ph.length) el.innerHTML = photosHtml(ph, "test"); else el.remove(); });
+    });
     // Saves the form. Returns the sakha's id, or null if something was wrong.
     async function saveSakha(form) {
       const fd = new FormData(form), id = form.dataset.id;
@@ -2440,14 +2520,16 @@
   function findingRow(f) {
     f = f || { s: "ok", t: "" };
     const fixable = f.s === "watch" || f.s === "bad";
-    return `<div class="f-row">
+    const ids = Array.isArray(f.p) ? f.p.filter((x) => typeof x === "string") : [];
+    return `<div class="f-row" data-p="${esc(ids.join(","))}">
       <select class="f-s" aria-label="How it looks">${[["ok", "✅ Fine"], ["watch", "🟡 Watch"], ["bad", "🔴 Fix"]].map(([v, l]) => `<option value="${v}" ${v === f.s ? "selected" : ""}>${l}</option>`).join("")}</select>
       <input class="f-t" maxlength="300" value="${esc(f.t)}" placeholder="e.g. Bedroom 2: damp patch on the north wall" aria-label="Finding">
       <button type="button" class="btn btn-ghost" data-act="del-finding" aria-label="Remove">✕</button>
       <div class="f-more" style="grid-column:1/-1;display:${fixable ? "flex" : "none"};gap:8px;flex-wrap:wrap">
         <select class="f-u" aria-label="How urgent" style="flex:1;min-width:150px">${Object.entries(URGENCY).map(([v, l]) => `<option value="${v}" ${v === (fixable ? urgencyOf(f) : "watch") ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select class="f-k" aria-label="Who usually fixes it" style="flex:1;min-width:150px"><option value="">Trade: guess from the words</option>${Object.entries(TRADES).map(([v, l]) => `<option value="${v}" ${v === f.k ? "selected" : ""}>${l[0]}</option>`).join("")}</select>
-      </div></div>`;
+      </div>
+      <div class="f-photos" style="grid-column:1/-1"></div></div>`;
   }
 
   // A sample report anyone can open from the landing page. Made-up data from data.js, marked as an example.
@@ -2563,7 +2645,7 @@
     if (a === "test-del") {
       if (act.dataset.confirm !== "1") {
         act.dataset.confirm = "1"; act.textContent = "Yes, delete it for good";
-        act.insertAdjacentHTML("beforebegin", `<p class="warn small test-del-warn" style="margin:8px 0 0">This deletes the video from Drive too. It can't be brought back.</p>`);
+        act.insertAdjacentHTML("beforebegin", `<p class="warn small test-del-warn" style="margin:8px 0 0">This deletes the video from Drive and its photos too. It can't be brought back.</p>`);
         return;
       }
       act.disabled = true; act.textContent = "Deleting…";
@@ -2575,7 +2657,7 @@
       }
       const box = act.closest("#phone-tests"); act.closest(".test-row").remove();
       if (box && !box.querySelector(".test-row")) box.insertAdjacentHTML("beforeend", `<p class="muted small" style="margin:10px 0 0">No tests yet.</p>`);
-      toast("Deleted, along with its video file.");
+      toast("Deleted, along with its video and photos.");
       return;
     }
     if (a && a.startsWith("setup-")) { await setupAction(act); return; }
@@ -2641,6 +2723,48 @@
     }
     if (a === "add-finding") document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow());
     if (a === "del-finding") act.closest(".f-row").remove();
+    if (a === "photo-jump") { await jumpTo(act); return; }
+    if (a === "f-photo-off") {
+      const row = act.closest(".f-row");
+      row.dataset.p = (row.dataset.p || "").split(",").filter((x) => x && x !== act.dataset.id).join(",");
+      refreshFindingThumbs(); return;
+    }
+    if (a === "photo-attach") {
+      const fig = act.closest(".ph"); const open = fig.querySelector(".ph-pick");
+      if (open) { open.remove(); return; }
+      const rows = [...document.querySelectorAll("#findings .f-row")];
+      fig.querySelector("figcaption").insertAdjacentHTML("beforeend", `<div class="ph-pick">${rows.map((r, i) => `<button class="linkish" type="button" data-act="photo-attach-to" data-id="${esc(act.dataset.id)}" data-row="${i}">${i + 1}. ${esc((r.querySelector(".f-t").value || "(no words yet)").slice(0, 60))}</button>`).join("")}
+        <button class="linkish" type="button" data-act="photo-attach-to" data-id="${esc(act.dataset.id)}" data-row="new">+ New finding from this photo</button></div>`);
+      return;
+    }
+    if (a === "photo-attach-to") {
+      const id = act.dataset.id, p = photoMap[id] || {};
+      let row;
+      if (act.dataset.row === "new") {
+        document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow({ s: "watch", t: `${p.kind === "meter" ? "Meter" : p.room || "Other"}: ${p.note || ""}`.trim() }));
+        row = [...document.querySelectorAll("#findings .f-row")].pop();
+        row.querySelector(".f-more").style.display = "flex";
+        row.querySelector(".f-t").focus();
+      } else row = document.querySelectorAll("#findings .f-row")[Number(act.dataset.row)];
+      if (!row) return;
+      const ids = (row.dataset.p || "").split(",").filter(Boolean);
+      if (!ids.includes(id)) ids.push(id);
+      row.dataset.p = ids.join(",");
+      act.closest(".ph-pick").remove(); refreshFindingThumbs();
+      toast("Attached. Save or publish the report to keep it.");
+      return;
+    }
+    if (a === "photo-del") {
+      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Yes, delete this photo"; return; }
+      act.disabled = true;
+      const { data, error } = await sb.functions.invoke("video-access", { body: { action: "photo_delete", photo_id: act.dataset.id } });
+      if (error || !data || !data.ok) { act.disabled = false; toast("Couldn't delete the photo. Try again."); return; }
+      delete photoMap[act.dataset.id];
+      document.querySelectorAll("#findings .f-row").forEach((row) => { row.dataset.p = (row.dataset.p || "").split(",").filter((x) => x && x !== act.dataset.id).join(","); });
+      const room = act.closest(".ph-room"); act.closest(".ph").remove();
+      if (room && !room.querySelector(".ph")) room.remove();
+      refreshFindingThumbs(); toast("Photo deleted."); return;
+    }
     if (a === "waitlist") {
       if (!me) { sessionStorage.setItem("mb-next", location.hash); location.hash = "#home"; toast("Sign in and we'll note your interest."); return; }
       const { error } = await sb.from("waitlist").upsert({ service_id: act.dataset.id });

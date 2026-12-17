@@ -186,9 +186,19 @@
         ${rec.autoStop ? `<p class="tip">${t("autoStop")}</p>` : ""}
         <div class="bar ${done ? "done" : ""}"><i style="width:${pct}%"></i></div>
         <div class="small">${done ? t("sent") : `${esc(msg)} ${prog.state === "sending" ? `${pct}% · ${mb(prog.sent)}/${mb(prog.total)} MB` : ""}`}</div>
+        <div class="small photos-line" id="photo-line"></div>
         ${!done && (prog.state === "failed" || prog.state === "offline") ? `<button class="btn small ghost" data-act="retry">${t("retry")}</button>` : ""}
       </div>
       ${done ? (SHARED ? `<button class="btn ghost" data-act="again">${t("again")}</button>` : "") : `<p class="warn">${t("keepOpen")}</p>`}`);
+    photoLine();
+  }
+  // "Photos: 2 of 3 sent" under the video's progress, and the keep-open warning while any wait.
+  async function photoLine() {
+    if (!rec || !window.MBWalk) return;
+    const st = await window.MBWalk.stats((p) => p.rec_key === KEY && p.scope === "test");
+    const el = $("#photo-line"); if (!el || !st.total) return;
+    el.textContent = "📷 " + window.MBWalk.W[lang].photosSent(st.sent, st.total);
+    if (rec.status === "done" && st.sent + st.rejected < st.total && !$(".warn", view)) el.insertAdjacentHTML("afterend", `<p class="warn">${t("keepOpen")}</p>`);
   }
 
   // ---------- Recording ----------
@@ -237,13 +247,20 @@
       device: await deviceName(), camera: (track?.label || "").slice(0, 120), width: st.width || null, height: st.height || null, frame_rate: st.frameRate || null };
     await putRec(rec);
 
-    const cam = document.createElement("div");
-    cam.className = "cam";
-    cam.innerHTML = `<video playsinline muted autoplay></video>
-      <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span> / ${TARGET_MIN}:00</div></div>
-      <div class="foot"><div class="hint" id="hint">📣 ${t("hint1")}</div><button class="stop" id="stop"><i></i>${t("stop")}</button></div>`;
-    document.body.appendChild(cam);
-    const vid = $("video", cam); vid.srcObject = stream; vid.play().catch(() => {});
+    // The same recording screen as a real visit (walkcam.js), with just Room 1 and Room 2.
+    const recKey = KEY;
+    const ui = window.MBWalk.overlay({
+      stream, lang: () => lang, mode: "test", target: TARGET_MIN, hint: t("hint1"), stopLabel: t("stop"),
+      scope: photoTransport.scope, owner: KEY, recKey,
+      onStop: () => {
+        const s = secs();
+        sheet(`<h1>${t("sure")}</h1><p>${s < TARGET_MIN * 60 ? esc(T[lang].short(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`)) : t("sureSub")}</p>
+          <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
+          <button class="btn ghost" id="really">${t("yesStop")}</button>`);
+        $("#really").onclick = () => finish(false);
+      },
+      onPhoto: () => window.MBWalk.pump(photoTransport),
+    });
 
     let lock = null;
     const getLock = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* fine */ } };
@@ -263,8 +280,8 @@
     const secs = () => Math.floor((Date.now() - t0) / 1000);
     const tick = setInterval(() => {
       const s = secs();
-      $("#clock", cam).textContent = fmtLen(s);
-      if (s === 20) $("#hint", cam).textContent = "🚶 " + t("hint2");
+      ui.clock(fmtLen(s));
+      if (s === 20) ui.hint("🚶 " + t("hint2"));
       if (s >= MAX_MIN * 60) finish(true);
     }, 500);
     mr.onerror = () => finish(false);
@@ -280,22 +297,42 @@
       await saving;
       rec.duration_s = Math.round((Date.now() - t0) / 1000);
       rec.autoStop = !!auto;
+      rec.rooms = ui.marks.slice(0, 100);
       rec.status = "saved";
       await putRec(rec);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("beforeunload", onLeave);
       try { await lock?.release(); } catch { /* fine */ }
-      cam.remove(); closeSheet();
-      drawSending();
+      ui.close(); closeSheet();
+      reviewing = true;
       pump();
+      await window.MBWalk.review({ lang, recKey, transport: photoTransport, onDone: () => { reviewing = false; drawSending(); } });
     }
-    $("#stop", cam).onclick = () => {
-      const s = secs();
-      sheet(`<h1>${t("sure")}</h1><p>${s < TARGET_MIN * 60 ? esc(T[lang].short(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`)) : t("sureSub")}</p>
-        <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
-        <button class="btn ghost" id="really">${t("yesStop")}</button>`);
-      $("#really").onclick = () => finish(false);
-    };
+  }
+
+  // ---------- Photos taken during the test, sent as they're taken ----------
+  let reviewing = false;
+  const photoTransport = {
+    scope: "test",
+    async upload(p) {
+      const meta = { test: true, client_id: p.client_id, rec_key: p.rec_key, room: p.room, kind: p.kind, at_s: p.at_s,
+        taken_at: p.taken_at, width: p.width, height: p.height, note: p.note || "" };
+      let r;
+      try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "image/jpeg", "x-mb-key": p.owner, "x-mb-photo": encodeURIComponent(JSON.stringify(meta)) }, body: p.blob }); }
+      catch { throw new Error("network"); }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; throw e; }
+      return data;
+    },
+    note: (p) => photoApi(p.owner, "photo_note", { client_id: p.client_id, note: p.note || "" }),
+    remove: (p) => photoApi(p.owner, "photo_remove", { client_id: p.client_id }),
+    changed: () => { if (rec && !$(".cam") && !reviewing && rec.status !== "recording") drawSending(); },
+  };
+  async function photoApi(key, action, extra) {
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, test: true, action, ...extra }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; throw e; }
+    return data;
   }
 
   function sheet(html) {
@@ -366,7 +403,7 @@
         }
         misses = 0; rec.offset = next; await putRec(rec);
       }
-      try { await api("complete", { video_id: rec.video_id, bytes: blob.size, duration_s: rec.duration_s }); }
+      try { await api("complete", { video_id: rec.video_id, bytes: blob.size, duration_s: rec.duration_s, rooms: rec.rooms || [] }); }
       catch (e) {
         if (e.code === "NOT_FINISHED") { rec.offset = Number(e.data?.offset) || 0; await putRec(rec); }
         if (e.code === "NO_UPLOAD" || e.code === "STORAGE_REFUSED") await restart();
@@ -387,7 +424,7 @@
           await putRec(rec);
         }
       }
-      try { await api("complete", { video_id: rec.video_id, parts: Object.entries(rec.parts).map(([n, etag]) => ({ n: Number(n), etag })), bytes: blob.size, duration_s: rec.duration_s }); }
+      try { await api("complete", { video_id: rec.video_id, parts: Object.entries(rec.parts).map(([n, etag]) => ({ n: Number(n), etag })), bytes: blob.size, duration_s: rec.duration_s, rooms: rec.rooms || [] }); }
       catch (e) { if (e.code === "NO_UPLOAD" || e.code === "STORAGE_REFUSED") await restart(); throw e; }
     }
     rec.status = "done"; await putRec(rec); await dropChunks();
@@ -453,7 +490,7 @@
     if (act === "record") record();
     else if (act === "close") closeSheet();
     else if (act === "home") home();
-    else if (act === "retry") { wake?.(); pump(); }
+    else if (act === "retry") { wake?.(); pump(); window.MBWalk?.pump(photoTransport); }
     else if (act === "again") { forget(); sharedHome(); }
   });
   document.addEventListener("submit", (e) => { if (e.target.id === "name-form") { e.preventDefault(); record(); } });
@@ -467,7 +504,8 @@
     if (rec && rec.status !== "recording") drawSending(); else if (info && info.can_record) draw(); else home();
   };
   const netBar = () => { const n = $("#net"); n.hidden = navigator.onLine; n.textContent = t("waitNet"); };
-  window.addEventListener("online", () => { netBar(); wake?.(); pump(); });
+  window.addEventListener("online", () => { netBar(); wake?.(); pump(); window.MBWalk?.pump(photoTransport); });
+  if (window.MBWalk) { window.MBWalk.tidy(); window.MBWalk.pump(photoTransport); setInterval(() => window.MBWalk.pump(photoTransport), 120000); }
   window.addEventListener("offline", netBar);
 
   (async () => {

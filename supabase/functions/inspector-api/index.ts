@@ -9,12 +9,17 @@
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
 //   discard   → { video_id } drops an upload that won't be finished
 //   telegram  → the inspector's one-time link to the mamaBARI Telegram bot, for visit messages
+//   photo       → raw JPEG bytes, with x-mb-key and x-mb-photo (URL-encoded JSON: client_id, booking_id,
+//                 rec_key, room, kind, at_s, taken_at, width, height, note) headers: a photo taken during
+//                 the recording. Sending the same client_id again is fine. The phone test sends test: true.
+//   photo_note   → { client_id, note } a word on a photo, from the review screen after recording
+//   photo_remove → { client_id } takes back a photo the sakha didn't mean to take
 // With Google Drive as the storage (an admin connected the storage Google account), "start" answers
 // with an upload address on Google and these take over from "sign":
 //   drive_state → { video_id } how many bytes Google has, or that the file is finished
 //   drive_piece → raw bytes, with x-mb-key, x-mb-video and x-mb-offset headers: a piece sent through
 //                 here, for phones whose browser can't send it to Google directly
-import { cors, db, json, serve, storageLink } from "../_shared/common.ts";
+import { cors, db, json, serve, storageLink, storagePut, storageRemove } from "../_shared/common.ts";
 import { multipart, s3Ready } from "../_shared/s3.ts";
 import { drive } from "../_shared/google.ts";
 import { telegramReady } from "../_shared/notify.ts";
@@ -58,6 +63,60 @@ async function shareVideo(token: string, fileId: string, bookingId: string) {
 //   start     → { name, mime, started_at, bytes, width, height, frame_rate, device, camera } starts the upload
 //   drive_state, drive_piece, sign, complete, discard: as for a visit video, with video_id the test's id
 const TEST_GRACE = DAY;   // an upload started before the link ran out may finish within a day after
+// ---------- Photos taken during a recording ----------
+const PHOTO_MAX = 8 * 1024 * 1024;
+const PHOTOS_PER_VISIT = 200, PHOTOS_PER_TEST = 40;
+const clip = (v: unknown, n: number) => typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n) : "";
+const CLIENT_ID = /^[\w-]{8,64}$/;
+async function savePhoto(req: Request, meta: any, owner: { booking_id?: string; test_id?: string; inspector_id?: string }) {
+  if (!meta || !CLIENT_ID.test(String(meta.client_id || ""))) return json({ error: "BAD_PHOTO" }, 400);
+  const had = await db.one("visit_photos", "id,booking_id,test_id", { client_id: meta.client_id });
+  if (had) {
+    // A photo sent again after a dropped answer.
+    const same = owner.booking_id ? had.booking_id === owner.booking_id : had.test_id === owner.test_id;
+    return same ? json({ ok: true, id: had.id, already: true }) : json({ error: "BAD_PHOTO" }, 400);
+  }
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (!bytes.length || bytes.length > PHOTO_MAX) return json({ error: "BAD_SIZE" }, 413);
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "BAD_TYPE" }, 400);   // JPEG only
+  const col = owner.booking_id ? "booking_id" : "test_id";
+  const ownerId = (owner.booking_id ?? owner.test_id)!;
+  const count = await db.get(`visit_photos?select=id&${col}=eq.${ownerId}&limit=${PHOTOS_PER_VISIT}`);
+  if (count.length >= (owner.booking_id ? PHOTOS_PER_VISIT : PHOTOS_PER_TEST)) return json({ error: "TOO_MANY" }, 429);
+  const path = `${owner.booking_id ? "visits/" + owner.booking_id : "tests/" + owner.test_id}/${meta.client_id}.jpg`;
+  if (!(await storagePut("visit-photos", path, bytes, "image/jpeg"))) return json({ error: "STORAGE_REFUSED" }, 502);
+  const row = await db.insert("visit_photos", {
+    ...owner, client_id: meta.client_id, rec_key: clip(meta.rec_key, 64) || null,
+    kind: meta.kind === "meter" ? "meter" : "photo", room: clip(meta.room, 40) || "Other",
+    at_s: num(meta.at_s, 0, 86400) === null ? null : Math.round(meta.at_s), taken_at: when(meta.taken_at),
+    path, bytes: bytes.length, width: num(meta.width, 1, 20000), height: num(meta.height, 1, 20000), note: clip(meta.note, 300) || null,
+  });
+  return json({ ok: true, id: row?.id ?? null });
+}
+async function photoOf(clientId: unknown, owner: { booking_id?: string; test_id?: string }) {
+  if (!CLIENT_ID.test(String(clientId || ""))) return null;
+  const p = await db.one("visit_photos", "id,booking_id,test_id,path", { client_id: String(clientId) });
+  if (!p) return null;
+  return (owner.booking_id ? p.booking_id === owner.booking_id : p.test_id === owner.test_id) ? p : null;
+}
+async function notePhoto(body: any, owner: { booking_id?: string; test_id?: string }) {
+  const p = await photoOf(body.client_id, owner);
+  if (!p) return json({ error: "NO_PHOTO" }, 404);
+  await db.update("visit_photos", { id: p.id }, { note: clip(body.note, 300) || null });
+  return json({ ok: true });
+}
+async function removePhoto(body: any, owner: { booking_id?: string; test_id?: string }) {
+  const p = await photoOf(body.client_id, owner);
+  if (!p) return json({ ok: true, gone: true });
+  await storageRemove("visit-photos", [p.path]);
+  await db.del("visit_photos", { id: p.id });
+  return json({ ok: true });
+}
+// Rooms the sakha tapped while recording: [{ r: "Kitchen", s: 95 }, ...]
+const roomMarks = (v: unknown) => Array.isArray(v)
+  ? v.slice(0, 100).map((m: any) => ({ r: clip(m?.r, 40), s: num(m?.s, 0, 86400) === null ? null : Math.round(m.s) })).filter((m) => m.r && m.s !== null)
+  : null;
+
 async function cameraTest(req: Request, body: any, key: string) {
   const t = await db.one("camera_tests", "*", { key_hash: await sha256hex(key) });
   if (!t) return json({ error: "BAD_LINK" }, 401);
@@ -65,6 +124,13 @@ async function cameraTest(req: Request, body: any, key: string) {
   const short = (v: unknown, n: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null;
   const mine = (id: unknown) => id === t.id;
   switch (body.action) {
+    case "photo":
+    case "photo_note":
+    case "photo_remove": {
+      if (Date.parse(t.expires_at) + TEST_GRACE < Date.now()) return json({ error: "EXPIRED" }, 410);
+      if (body.action === "photo") return await savePhoto(req, body.meta, { test_id: t.id });
+      return body.action === "photo_note" ? await notePhoto(body, { test_id: t.id }) : await removePhoto(body, { test_id: t.id });
+    }
     case "test_me": {
       if (!t.opened_at) await db.update("camera_tests", { id: t.id }, { opened_at: new Date().toISOString() });
       const mode = await storageMode();
@@ -142,7 +208,7 @@ async function cameraTest(req: Request, body: any, key: string) {
       if (!mine(body.video_id)) return json({ error: "NO_UPLOAD" }, 404);
       if (t.status === "ready") return json({ ok: true, already: true });
       if (t.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
-      const finish = { completed_at: new Date().toISOString(), status: "ready", duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s) };
+      const finish = { completed_at: new Date().toISOString(), status: "ready", duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s), room_marks: roomMarks(body.rooms) };
       if (t.storage === "drive") {
         const up = await db.one("camera_test_uploads", "session_url,total_bytes", { test_id: t.id });
         if (!up?.session_url) return json({ error: "NO_UPLOAD" }, 404);
@@ -209,8 +275,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   // A piece of video sent through here comes as raw bytes, with what we need in its headers.
-  const raw = (req.headers.get("content-type") ?? "").startsWith("application/octet-stream");
-  const body = raw
+  const ctype = req.headers.get("content-type") ?? "";
+  const raw = ctype.startsWith("application/octet-stream");
+  let photoMeta: any = null;
+  if (ctype.startsWith("image/jpeg")) { try { photoMeta = JSON.parse(decodeURIComponent(req.headers.get("x-mb-photo") ?? "")); } catch { photoMeta = {}; } }
+  const body = photoMeta ? { key: req.headers.get("x-mb-key"), action: "photo", meta: photoMeta, test: photoMeta.test === true }
+    : raw
     ? { key: req.headers.get("x-mb-key"), action: "drive_piece", video_id: req.headers.get("x-mb-video"), offset: Number(req.headers.get("x-mb-offset")),
         test: req.headers.get("x-mb-test") === "1" }
     : await req.json().catch(() => ({}));
@@ -281,6 +351,7 @@ serve(async (req) => {
       const objectKey = `visits/${b.id}/${started.slice(0, 10)}-${id}.${MIMES[mime]}`;
       const where = {
         start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6),
+        rec_key: clip(body.rec_key, 64) || null,
       };
       if (mode === "drive") {
         const bytes = num(body.bytes, 1, 1e11);
@@ -301,6 +372,19 @@ serve(async (req) => {
         id, booking_id: b.id, inspector_id: me.id, object_key: objectKey, mime, upload_id: uploadId, started_at: started, ...where,
       });
       return json({ video_id: id, mode: "s3", part_size: PART });
+    }
+
+    case "photo": {
+      const b = await visit(body.meta?.booking_id);
+      if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
+      return await savePhoto(req, body.meta, { booking_id: b.id, inspector_id: me.id });
+    }
+    case "photo_note":
+    case "photo_remove": {
+      const b = await visit(body.booking_id);
+      if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      return body.action === "photo_note" ? await notePhoto(body, { booking_id: b.id }) : await removePhoto(body, { booking_id: b.id });
     }
 
     case "drive_state":
@@ -341,6 +425,7 @@ serve(async (req) => {
         duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s),
         ended_at: when(body.ended_at),
         end_lat: num(body.lat, -90, 90), end_lng: num(body.lng, -180, 180), end_accuracy_m: num(body.accuracy, 0, 1e6),
+        room_marks: roomMarks(body.rooms),
       };
       if (v.storage === "drive") {
         const up = await db.one("drive_uploads", "session_url,total_bytes", { video_id: v.id });

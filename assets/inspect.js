@@ -335,15 +335,16 @@
       started_at: new Date().toISOString(), status: "recording", bytes: 0, seq: 0, parts: {}, demo: DEMO };
     await putRec(item);
 
-    // Full-screen camera
-    const cam = document.createElement("div");
-    cam.className = "cam";
-    cam.innerHTML = `<video playsinline muted autoplay></video>
-      <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span></div></div>
-      <div class="foot"><div class="hint" id="hint">📣 ${t("hintCode")}</div>
-        <button class="stop" id="stop"><i></i>${t("stop")}</button></div>`;
-    document.body.appendChild(cam);
-    const vid = $("video", cam); vid.srcObject = stream; vid.play().catch(() => {});
+    // Full-screen camera, with the room picker and the Photo and Meter buttons on top (walkcam.js)
+    const ui = window.MBWalk.overlay({
+      stream, lang: () => lang, mode: "visit", target: 0, hint: t("hintCode"), stopLabel: t("stop"),
+      scope: photoTransport.scope, owner: bookingId, recKey: id,
+      onStop: () => sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
+        <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
+        <button class="btn ghost" id="really">${t("yesStop")}</button>`, () => $("#really").onclick = () => { closeSheet(); finish(false); }),
+      onPhoto: () => window.MBWalk.pump(photoTransport),
+    });
+    const cam = ui.el;
 
     let lock = null;
     const getLock = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* fine */ } };
@@ -362,8 +363,8 @@
     const t0 = Date.now();
     const tick = setInterval(() => {
       const s = Math.floor((Date.now() - t0) / 1000);
-      $("#clock", cam).textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-      if (s === 20) $("#hint", cam).textContent = "🚶 " + t("hintWalk");
+      ui.clock(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+      if (s === 20) ui.hint("🚶 " + t("hintWalk"));
       if (s >= MAX_MIN * 60) finish(true);
     }, 500);
     // If the camera or the recorder stops by itself (a call comes in, the phone locks), keep what was recorded.
@@ -383,22 +384,40 @@
       item.ended_at = new Date().toISOString();
       item.duration_s = Math.round((Date.now() - t0) / 1000);
       item.end = await endLoc;
+      item.rooms = ui.marks.slice(0, 100);
       item.status = "saved";
       await putRec(item);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("beforeunload", onLeave);
       try { await lock?.release(); } catch { /* fine */ }
-      cam.remove();
-      sheet(`<div class="big-ok">✅</div><h1>${t("saved")}</h1>
+      ui.close(); closeSheet();
+      pump();
+      // The photos, room by room, with a note each if it helps; then the saved screen.
+      await window.MBWalk.review({ lang, recKey: id, transport: photoTransport, onDone: () => sheet(`<div class="big-ok">✅</div><h1>${t("saved")}</h1>
         ${auto ? `<p class="tip">${t("autoStop")}</p>` : ""}
         ${item.start || item.end ? "" : `<p class="warn">${t("noLocation")}</p>`}
-        <p>${t("savedSub")}</p><button class="btn" data-act="close-home">${t("ok")}</button>`);
-      pump();
+        <p>${t("savedSub")}</p><button class="btn" data-act="close-home">${t("ok")}</button>`) });
     }
-    $("#stop", cam).onclick = () => sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
-      <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
-      <button class="btn ghost" id="really">${t("yesStop")}</button>`, () => $("#really").onclick = () => { closeSheet(); finish(false); });
   }
+
+  // ---------- Photos taken during the recording, sent one by one as they're taken ----------
+  const photoTransport = {
+    scope: DEMO ? "visit-demo" : "visit",
+    async upload(p) {
+      if (DEMO) return new Promise((res) => setTimeout(res, 300));
+      const meta = { client_id: p.client_id, booking_id: p.owner, rec_key: p.rec_key, room: p.room, kind: p.kind, at_s: p.at_s,
+        taken_at: p.taken_at, width: p.width, height: p.height, note: p.note || "" };
+      let r;
+      try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "image/jpeg", "x-mb-key": KEY, "x-mb-photo": encodeURIComponent(JSON.stringify(meta)) }, body: p.blob }); }
+      catch { throw new Error("network"); }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(data.error || String(r.status)); e.code = data.error; e.status = r.status; throw e; }
+      return data;
+    },
+    note: (p) => DEMO ? null : api("photo_note", { booking_id: p.owner, client_id: p.client_id, note: p.note || "" }),
+    remove: (p) => DEMO ? null : api("photo_remove", { booking_id: p.owner, client_id: p.client_id }),
+    changed: () => drawUploads(),
+  };
 
   // ---------- Bottom sheet ----------
   function sheet(html, after) {
@@ -446,7 +465,7 @@
     const blob = new Blob(chunks, { type: r.mime });
     if (!blob.size) { r.status = "done"; await putRec(r); return; }
     if (!r.video_id) {
-      const s = await api("start", { booking_id: r.booking_id, mime: r.mime, started_at: r.started_at, bytes: blob.size, ...(r.start || {}) });
+      const s = await api("start", { booking_id: r.booking_id, mime: r.mime, started_at: r.started_at, bytes: blob.size, rec_key: r.id, ...(r.start || {}) });
       r.video_id = s.video_id; r.part_size = s.part_size; r.parts = {}; r.status = "uploading";
       r.mode = s.mode === "drive" ? "drive" : "s3"; r.upload_url = s.upload_url || null; r.offset = 0; r.via = "direct";
       await putRec(r);
@@ -474,7 +493,7 @@
       }
     }
     const parts = Object.entries(r.parts).map(([n, etag]) => ({ n: Number(n), etag }));
-    await api("complete", { video_id: r.video_id, parts, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, ...(r.end || {}) });
+    await api("complete", { video_id: r.video_id, parts, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, rooms: r.rooms || [], ...(r.end || {}) });
     await finished(r, blob);
   }
   async function finished(r, blob) {
@@ -516,7 +535,7 @@
       misses = 0; r.offset = next; await putRec(r);
     }
     try {
-      if (!DEMO) await api("complete", { video_id: r.video_id, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, ...(r.end || {}) });
+      if (!DEMO) await api("complete", { video_id: r.video_id, bytes: blob.size, duration_s: r.duration_s, ended_at: r.ended_at, rooms: r.rooms || [], ...(r.end || {}) });
     } catch (e) {
       if (e.code === "NOT_FINISHED") { r.offset = Number(e.data?.offset) || 0; await putRec(r); }
       if (e.code === "NO_UPLOAD" || e.code === "STORAGE_REFUSED") await restart(r);
@@ -608,6 +627,8 @@
     const recs = (await allRecs()).filter((r) => !!r.demo === DEMO && (r.status !== "done" || (r.done_at && Date.now() - Date.parse(r.done_at) < 3600e3)));
     if (!recs.length) { box.innerHTML = ""; return; }
     const msg = { offline: t("offline"), wifi: t("waitingWifi"), notsetup: t("notSetUp"), failed: t("failed"), rejected: t("rejected"), badlink: t("badLinkSub"), sending: t("uploading"), done: t("uploaded") };
+    const shots = {};
+    for (const r of recs) shots[r.id] = await window.MBWalk.stats((p) => p.rec_key === r.id);
     box.innerHTML = `<h2>${t("uploads")}</h2>` + recs.map((r) => {
       const p = progress[r.id] || { state: r.status === "done" ? "done" : r.status === "rejected" ? "rejected" : "wait", sent: 0, total: r.bytes };
       const pct = r.status === "done" ? 100 : p.total ? Math.round((p.sent / p.total) * 100) : 0;
@@ -616,6 +637,7 @@
         <div><b>${esc(r.place || r.ref || "")}</b> <span class="muted small">· ${esc(new Date(r.started_at).toLocaleString(lang === "bn" ? "bn-IN" : "en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}${r.duration_s ? ` · ${Math.max(1, Math.round(r.duration_s / 60))} ${t("minutes")}` : ""}</span></div>
         <div class="bar ${r.status === "done" ? "done" : ""}"><i style="width:${pct}%"></i></div>
         <div class="small">${r.status === "done" ? t("uploaded") : `${msg[p.state] || t("uploading")} ${p.state === "sending" ? `${pct}% · ${mb(p.sent)}/${mb(p.total)} MB` : ""}`}</div>
+        ${shots[r.id]?.total ? `<div class="small photos-line">📷 ${esc(window.MBWalk.W[lang].photosSent(shots[r.id].sent, shots[r.id].total))}</div>` : ""}
         ${p.state === "wifi" ? `<button class="btn small" data-act="mobile">📶 ${t("sendNow")}</button>` : ""}
         ${p.state === "failed" || p.state === "offline" ? `<button class="btn small ghost" data-act="retry">${t("retry")}</button>` : ""}
         ${p.state === "sending" ? `<p class="small muted">${t("keepOpen")}</p>` : ""}
@@ -635,7 +657,7 @@
     if (act === "close") return closeSheet();
     if (act === "close-home") { closeSheet(); return renderHome(); }
     if (act === "mobile") { mobileOK = true; wake?.(); pump(); }
-    if (act === "retry") { wake?.(); pump(); }
+    if (act === "retry") { wake?.(); pump(); window.MBWalk.pump(photoTransport); }
     if (act === "telegram") return openTelegram(a);
   });
   document.addEventListener("submit", (e) => {
@@ -665,7 +687,7 @@
     open ? renderVisit(open) : renderHome();
   };
   const netBar = () => { const n = $("#net"); n.hidden = navigator.onLine; n.textContent = t("offline"); };
-  window.addEventListener("online", () => { netBar(); wake?.(); pump(); });
+  window.addEventListener("online", () => { netBar(); wake?.(); pump(); window.MBWalk.pump(photoTransport); });
   window.addEventListener("offline", netBar);
   navigator.connection?.addEventListener?.("change", () => { wake?.(); pump(); });
 
@@ -676,7 +698,7 @@
     // A recording cut off by a closed tab or a crash still has its pieces: send what was saved.
     for (const r of await allRecs()) if (r.status === "recording") { r.status = "saved"; r.ended_at ??= new Date().toISOString(); await putRec(r); }
     await home();
-    if (KEY || DEMO) pump();
-    setInterval(() => { wake?.(); pump(); }, 120000);
+    if (KEY || DEMO) { pump(); window.MBWalk.tidy().catch(() => {}); window.MBWalk.pump(photoTransport); }
+    setInterval(() => { wake?.(); pump(); window.MBWalk.pump(photoTransport); }, 120000);
   })();
 })();

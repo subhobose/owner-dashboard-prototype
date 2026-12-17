@@ -5,7 +5,7 @@
 const ORIGIN = Deno.env.get("SITE_ORIGIN") ?? "*";
 export const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset, x-mb-test",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset, x-mb-test, x-mb-photo",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -64,6 +64,25 @@ export async function storageLink(bucket: string, path: string, expires = 3600):
   if (!res.ok) return null;
   const d = await res.json();
   return d.signedURL ? `${BASE}/storage/v1${d.signedURL}` : null;
+}
+
+// Puts a file into a private Storage bucket (replacing one at the same path). Returns true when stored.
+export async function storagePut(bucket: string, path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+  const res = await fetch(`${BASE}/storage/v1/object/${bucket}/${path}`, {
+    method: "POST", headers: { ...keyHeaders(), "Content-Type": type, "x-upsert": "true", "cache-control": "3600" }, body: bytes,
+  });
+  if (!res.ok) console.error("storage put", res.status, await res.text().catch(() => ""));
+  else await res.body?.cancel();
+  return res.ok;
+}
+// Removes files from a Storage bucket. Missing files are fine.
+export async function storageRemove(bucket: string, paths: string[]): Promise<boolean> {
+  if (!paths.length) return true;
+  const res = await fetch(`${BASE}/storage/v1/object/${bucket}`, {
+    method: "DELETE", headers: { ...keyHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: paths }),
+  });
+  await res.body?.cancel();
+  return res.ok;
 }
 
 // Returns the signed-in user ({ id, email }) for this request, or null.
