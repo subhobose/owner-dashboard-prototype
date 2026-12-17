@@ -190,3 +190,14 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 .sakha-mini { display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .sakha-mini .ph, .sakha-mini img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; display: grid; place-items: center; font-size: 1.3rem; }
 @media (max-width: 760px) { .star-pick button { font-size: 2.2rem; } }
+/* Admin guide: short steps on each admin screen and the guide page */
+.guide ol, .guide ul { padding-left: 20px; margin: 6px 0; }
+.guide li { margin: 0 0 6px; line-height: 1.45; }
+.guide p { margin: 8px 0 4px; }
+.guide-box summary { list-style-position: inside; }
+/* Folded sections (Checks, History, Owner reviews, How to): dark like everything else.
+   The base styles give details a white panel, which hid the white labels in dark mode. */
+details { background: var(--card); border-color: var(--line); color: var(--ink); }
+.card details { background: transparent; }
+details summary { color: var(--ink); }
+details p { color: var(--ink-2); }

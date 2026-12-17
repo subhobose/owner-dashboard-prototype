@@ -189,6 +189,12 @@ ok(text(a.d).includes("Places to check (2)"), "admin home links to the places to
 ok(a.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "the admin's bar says only the code line too");
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "admin opens the inspectors page");
+ok(a.d.querySelector(".guide-box summary")?.textContent.includes("checking a new sakha") && a.d.querySelector(".guide-box").textContent.includes("eCourts"), "the Sakhas page has its how-to steps, folded");
+a.w.location.hash = "#admin/guide";
+ok(await a.until(() => text(a.d).includes("Admin guide")), "the Admin guide page opens");
+ok(["Each day", "Checking a new sakha", "Checking a place", "Giving a sakha a visit", "Codes and prices", "Keeping messages and videos working"].every((t) => text(a.d).includes(t)), "the guide has every admin how-to on one page");
+a.w.location.hash = "#admin/inspectors";
+ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "back to the inspectors page");
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";
@@ -229,6 +235,7 @@ ok(!text(a.d).includes("Telegram:"), "no Telegram line for an inspector who hasn
 ok(!!a.d.querySelector('[data-view="admin"]'), "Admin link shows in the menu for admins");
 a.w.location.hash = "#admin/" + ref;
 ok(await a.until(() => a.d.getElementById("report-form")), "admin opens the booking");
+ok(a.d.querySelector("#sched-form .guide-box")?.textContent.includes("Giving a sakha a visit".toLowerCase()), "the Visit section has its how-to steps");
 ok(text(a.d).includes("Bikash") && text(a.d).includes("Bedroom 2 damp"), "admin sees key holder and notes");
 ok(a.d.querySelector(".visit-code").textContent === code && text(a.d).includes("Don't send it to the sakha or the key holder") && text(a.d).includes("Not checked in yet"), "admin sees the visit code, marked as only for the owner, and the check-in status");
 ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner's time"), "admin sees the owner's time zone");
@@ -239,6 +246,7 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(await a.until(() => text(a.d).includes("To check") && text(a.d).includes("Flat 2C, Green Park") && text(a.d).includes("Garia house")), "the places page lists both places to check");
   a.w.location.hash = "#admin/place/" + firstPlace;
   ok(await a.until(() => a.d.getElementById("review-form")), "admin opens the place's checks");
+  ok(text(a.d).includes("How to: checking a place"), "the place page has its how-to steps");
   ok(text(a.d).includes("110123456789") && text(a.d).includes("I-04512") && text(a.d).includes("A.D.S.R. Bidhannagar") && text(a.d).includes("Passport"), "it shows the assessee number, the deed details and the ID");
   ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the deed") && !!a.d.querySelector('a[href="https://wbregistration.gov.in/"]') && !!a.d.querySelector('a[href^="https://www.kmcgov.in/"]'),
     "with the files and links to the registration and KMC websites");
@@ -444,6 +452,7 @@ ok(await own.until(() => own.d.getElementById("s-loc").textContent === "Lives in
 a.w.location.hash = "#admin/pricing";
 ok(await a.until(() => a.d.getElementById("settings-form") && a.d.querySelector('[data-pin="700091"]')), "admin opens prices and area rates");
 ok(a.d.querySelector('#settings-form [name=intro_price]').value === "1499" && a.d.querySelector('#settings-form [name=band1_lakh]').value === "50", "settings show ₹1,499 and the ₹50 lakh step");
+ok(text(a.d).includes("How to: codes and prices"), "Prices has its how-to steps");
 ok(a.d.querySelector('#settings-form [name=first_price]').value === "750" && a.d.querySelector('#settings-form [name=first_offer]').checked, "settings show the launch offer on at ₹750");
 const rr = a.d.querySelector('[data-pin="700091"]');
 rr.querySelector('[name=rate]').value = "16000";
@@ -459,6 +468,7 @@ ok(rates.find((x) => x.pincode === "700091").rate_per_sqft === 16000 && rates.le
 // The setup page: Google, Telegram and the list of messages sent
 a.w.location.hash = "#admin/setup";
 ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Sakha messages: Telegram")), "admin opens Setup and messages");
+ok(text(a.d).includes("How to: keeping messages and videos working"), "Setup has its how-to steps");
 ok(await a.until(() => text(a.d).includes("Recent messages") && (a.d.querySelector('[data-act="setup-google"]') || text(a.d).includes("Waiting for the Google client secret"))), "the setup page shows how Google is connected, and the recent messages");
 
 // 7. Codes for a free first inspection, with the launch price off as it is live.

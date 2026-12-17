@@ -1295,6 +1295,65 @@
   }
 
   // ---------- Admin: every booking, and the report editor ----------
+  // ---------- Admin guide ----------
+  // Every admin how-to lives here, once. The Admin guide page shows them all, and each admin
+  // screen shows its own one folded up at the top, so nothing needs a separate document.
+  const ext = (href, label) => `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
+  const GUIDE = {
+    daily: { title: "Each day", body: `<ol>
+      <li><b>Places to check:</b> clear that count first, so free visits can go ahead.</li>
+      <li><b>To schedule:</b> give each booking a sakha and a time.</li>
+      <li><b>Reports to write:</b> check the video, write the summary, press <b>Publish to owner</b>.</li>
+      <li>A locked visit code shows at the top of Admin. Call the sakha and the owner, then sort it on the booking.</li></ol>` },
+    sakha: { title: "Checking a new sakha", href: "#admin/inspectors", body: `
+      <p><b>Statuses:</b> Applied (no visits) → Provisional (up to 3 visits, key holder there, you on the live call) → Verified (any visit). Paused and Removed stop visits and their phone link.</p><ol>
+      <li>Under <b>Add a sakha</b>, add their name, WhatsApp number and photo. They start as Applied.</li>
+      <li>Meet them in person. Under <b>Checks</b>, set <b>Met in person on</b>.</li>
+      <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save only the last 4 digits and keep no copy.</li>
+      <li>On ${ext("https://services.ecourts.gov.in/ecourtindia_v6/", "eCourts")}, use Case Status → Party Name, West Bengal, Kolkata, status Both. Search their name and their father's name, and their home district too. Tick <b>Court search is clear</b> only if there's no conviction for theft, fraud, violence or sexual offences.</li>
+      <li>They apply for police clearance on the ${ext("https://pcc.wb.gov.in", "West Bengal police portal")}. Set <b>Police clearance</b> to Applied, waiting.</li>
+      <li>Change to <b>Provisional</b>, press <b>Save checks and change status</b>, then <b>Create phone link</b> and send it on WhatsApp.</li>
+      <li>While provisional, don't send them where an elderly person or a child is alone at home.</li>
+      <li>When the certificate comes, check the name, photo and remarks. Set it to Clear with the date, then <b>Verified</b>. Nothing after 10 working days, or a problem: set Something came up, then <b>Paused</b> with a note.</li></ol>` },
+    place: { title: "Checking a place", href: "#admin/places", body: `
+      <p><b>Statuses:</b> Papers sent → OK for free visit (the free first inspection only) → Fully verified (any visit). Needs more asks the owner for something. Decline is only for a place that isn't theirs.</p>
+      <p><b>Before the free visit</b></p><ol>
+      <li>Press <b>Open the tax bill</b> and <b>Open the ID</b>.</li>
+      <li>Press <b>Open the KMC bill page</b> and enter the assessee number. The address and ward must match, and the name must match the ID. If it finds nothing, use the KMC portal: Online Services → Assessment-Collection → Assessee Information Search.</li>
+      <li>Write the names on the ID and the KMC record. For a close spelling, let the father's or husband's name decide. Tick <b>KMC record matches</b> and <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
+      <li>Make a three-way call with the owner and the key holder (both numbers are on the place's page). The key holder must say they hold the keys, expect the visit and name the owner. Tick <b>Call with the key holder done</b>.</li>
+      <li>Press <b>OK for free visit</b>.</li></ol>
+      <p><b>Before a paid visit</b> (the owner sends the deed)</p><ol start="6">
+      <li>Press <b>Open the deed</b>, then search it on wbregistration.gov.in under e-Services by the owner's name and year. The number, date, office and address must match.</li>
+      <li>Search later years for a sale. Write the name on the deed and tick <b>Deed found</b> and <b>No later sale</b>.</li>
+      <li>Press <b>Fully verified</b>.</li></ol>
+      <p>Two people claim it, or it was sold later: press Needs more, take no paid booking and get a title search. <b>Back to Papers sent</b> undoes a status set by mistake.</p>` },
+    visit: { title: "Giving a sakha a visit", body: `<ol>
+      <li>Under <b>Visit</b>, pick the sakha. Their card shows their stars and visits done. The place must be OK for free visit (free first inspection) or Fully verified.</li>
+      <li>For a provisional sakha, fill <b>Who's on the live call</b> and stay on the call for the whole visit.</li>
+      <li>Set the time, press <b>Save visit</b>, then <b>Send on WhatsApp</b>.</li>
+      <li>At the door they enter the visit code on a call with the owner. If they're locked out, press <b>Let them try again</b> or <b>Check them in myself</b>.</li>
+      <li>After the visit, check the video, write the summary and press <b>Publish to owner</b>. The owner is then asked once to rate the sakha, and their rating shows here and on the Sakhas page.</li></ol>` },
+    codes: { title: "Codes and prices", href: "#admin/pricing", body: `<ul>
+      <li>A code like BARIFREE makes a first inspection free, once per owner, after they send their papers. Add or switch off codes under <b>Codes for a free first inspection</b>.</li>
+      <li>Payments are on Razorpay test keys, so no real money moves. Leave <b>Owners can pay</b> off until real payments are switched on.</li>
+      <li>Price changes apply to new bookings only.</li></ul>` },
+    setup: { title: "Keeping messages and videos working", href: "#admin/setup", body: `<ul>
+      <li>Google must stay connected to the storage account. It saves videos, sends owners' emails and makes the Meet links.</li>
+      <li>If it shows an error or Meet links are off, press <b>Connect again</b>, sign in as the storage account and tick every box. <b>Send me a test email</b> checks it.</li>
+      <li>Anything not sent shows under <b>Recent messages</b>. Press <b>Send the unsent ones again</b>.</li>
+      <li>Sakhas get their visits on WhatsApp, one tap from each booking.</li></ul>` },
+  };
+  const guideBox = (key) => `<details class="card guide-box" style="margin:0 0 14px;max-width:760px"><summary class="small" style="cursor:pointer"><b>How to: ${GUIDE[key].title.toLowerCase()}</b></summary>
+    <div class="guide small">${GUIDE[key].body}<p style="margin:8px 0 0"><a href="#admin/guide">All admin steps</a></p></div></details>`;
+  function renderAdminGuide() {
+    if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
+    setActive("admin");
+    view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
+      <div class="top-row" style="margin-top:12px"><div><h1>Admin guide</h1><p class="muted" style="margin:0">Everything you do as admin, in short steps. Each screen also shows its own steps at the top.</p></div></div>
+      ${Object.entries(GUIDE).map(([k, g]) => `<div class="card guide" id="guide-${k}" style="margin-bottom:14px;max-width:760px"><h3 style="margin-top:0">${g.title}${g.href ? ` <a class="small" href="${g.href}" style="font-weight:400">Open</a>` : ""}</h3>${g.body}</div>`).join("")}`;
+  }
+
   async function renderAdmin() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
@@ -1311,7 +1370,7 @@
     ];
     const lockedRows = (data || []).filter((b) => b.door_code_locked_at && !b.door_verified_at && ["scheduled", "visited"].includes(b.status));
     view.innerHTML = `<div class="top-row"><div><h1>Admin</h1><p class="muted" style="margin:0">Every booking. Open one to schedule it or attach the video and your summary.</p></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Sakhas</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn ${toCheck ? "btn-primary" : "btn-accent"}" href="#admin/places">Places to check${toCheck ? " (" + toCheck + ")" : ""}</a><a class="btn btn-accent" href="#admin/repairs">Repairs${quoteCount ? " (" + quoteCount + " quote " + (quoteCount === 1 ? "request" : "requests") + ")" : ""}</a><a class="btn btn-accent" href="#admin/inspectors">Sakhas</a><a class="btn btn-accent" href="#admin/pricing">Prices and area rates</a><a class="btn btn-accent" href="#admin/setup">Setup and messages</a><a class="btn btn-accent" href="#admin/guide">Admin guide</a></div></div>
       ${lockedRows.length ? `<div class="card" style="border-color:var(--teal);margin-bottom:14px"><b>🔒 Visit code locked on ${lockedRows.length === 1 ? "a visit" : lockedRows.length + " visits"}</b>
         <p class="small" style="margin:4px 0 8px">The sakha typed a wrong code 5 times, so they can't record. Call them and the owner, then let them try again or check them in yourself.</p>
         ${lockedRows.map((b) => `<a class="btn btn-accent" href="#admin/${esc(b.ref)}">${esc(b.ref)}</a>`).join(" ")}</div>` : ""}
@@ -1589,6 +1648,7 @@
       ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
+        ${guideBox("visit")}
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
           <label class="fld">Sakha (property inspector)<select name="inspector_id" ${!placeOk && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.status !== "removed" || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${!canPick(i) && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${esc(pickNote(i))}${esc(optStat(i))}</option>`).join("")}</select>
@@ -1909,6 +1969,7 @@
       </div>
       <p class="muted small">These open the government websites, which only work well from India. If a page has moved, start from the site's home page.</p>
 
+      <div style="margin-top:14px">${guideBox("place")}</div>
       <form class="card form-sec" id="review-form" style="margin-top:14px;max-width:760px" novalidate>
         <h3>Your checks</h3>
         <div class="row-2">${txt("name_on_id", "Name on the ID")}${txt("name_on_deed", "Name on the deed")}</div>
@@ -2031,6 +2092,7 @@
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Provisional, Verified, Paused or Removed. Owners see their sakha's name, photo and, once Verified, the police clearance date.</p></div></div>
+      ${guideBox("sakha")}
       ${sorted.map((i) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
         <div class="insp-card">${photoOf(i) ? `<img src="${esc(photoOf(i))}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
         <label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label></div></div>
@@ -2158,6 +2220,7 @@
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Setup and messages</h1><p class="muted" style="margin:0">${t.token_set ? "Owners get emails and sakhas get Telegram messages on their own. Both are free." : "Owners get emails on their own, for free. Sakhas get each visit on WhatsApp, one tap from the booking page on your phone."}</p></div></div>
       ${note && SETUP_NOTES[note] ? `<div class="card" style="margin-bottom:14px"><b>${esc(SETUP_NOTES[note])}</b></div>` : ""}
+      ${guideBox("setup")}
       <div class="card form-sec" style="max-width:720px"><h3 style="margin-top:0">Videos and owner emails: Google</h3>${gBody}</div>
       ${t.token_set ? `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: Telegram</h3>${tBody}</div>`
         : `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: WhatsApp from your phone</h3>
@@ -2210,6 +2273,7 @@
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Prices and area rates</h1><p class="muted" style="margin:0">Changes apply to new bookings. Booked ones keep their price.</p></div></div>
+      ${guideBox("codes")}
       <div class="card form-sec" style="max-width:720px">
         <h3>Codes for a free first inspection</h3>
         <p class="muted small" style="margin-top:0">An owner types a code when booking and their first inspection is free. Each owner account gets one free inspection, and you still approve the place's papers before anyone goes. A cancelled booking gives its use back.</p>
@@ -2350,7 +2414,7 @@
         case "booking": await renderBooking(arg, extra === "paid"); break;
         case "place": extra === "papers" ? await renderPapers(arg) : await renderPlace(arg); break;
         case "account": await renderAccount(); break;
-        case "admin": arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "repairs" || arg === "fixes" ? await renderAdminRepairs() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
+        case "admin": arg === "guide" ? renderAdminGuide() : arg === "places" ? await renderAdminPlaces() : arg === "place" ? await renderAdminPlace(extra) : arg === "pricing" ? await renderAdminPricing() : arg === "repairs" || arg === "fixes" ? await renderAdminRepairs() : arg === "inspectors" ? await renderAdminInspectors() : arg === "setup" ? await renderAdminSetup(extra) : arg ? await renderAdminBooking(arg) : await renderAdmin(); break;
         default: await renderHome();
       }
     } catch (err) {
