@@ -8,8 +8,8 @@
   "use strict";
   const CFG = window.MB_CONFIG || {};
   const API = (CFG.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/inspector-api";
-  const TARGET_MIN = 10;             // what we ask for
-  const MAX_MIN = 15;                // stops by itself after this
+  const TARGET_MIN = 5;              // what we ask for
+  const MAX_MIN = 8;                 // stops by itself after this
   const VIDEO_BPS = 4_000_000;       // the same quality as a visit video
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

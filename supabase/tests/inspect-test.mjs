@@ -222,10 +222,10 @@ pt.d.querySelector('[data-act="record"]').click();
 ok(await until(() => pt.text().includes("Type your full name first")) && !pt.d.querySelector(".cam"), "recording needs their name first");
 pt.d.getElementById("who").value = "Anil Kumar Pal";
 pt.d.querySelector('[data-act="record"]').click();
-ok(await until(() => pt.d.querySelector(".cam #stop")) && pt.text().includes("/ 10:00"), "the live camera opens with a 10-minute target");
+ok(await until(() => pt.d.querySelector(".cam #stop")) && pt.text().includes("/ 5:00"), "the live camera opens with a 5-minute target");
 await sleep(300);
 pt.d.getElementById("stop").click();
-ok(await until(() => pt.text().includes("of the 10 minutes. Finish anyway?")), "stopping early says it's short of 10 minutes");
+ok(await until(() => pt.text().includes("of the 5 minutes. Finish anyway?")), "stopping early says it's short of 5 minutes");
 pt.d.getElementById("really").click();
 const tDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", tRow.id).single()).data; return r.status === "ready" && r; }, 30000);
 ok(tDone && tDone.name === "Anil Kumar Pal" && tDone.width === 1920 && tDone.height === 1080 && Number(tDone.frame_rate) === 30 && tDone.storage === "s3" && tDone.duration_s >= 0,

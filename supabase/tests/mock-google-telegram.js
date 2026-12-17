@@ -73,6 +73,12 @@ http.createServer((req, res) => {
       res.writeHead(206, { "Content-Type": f.mimeType, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${f.data.length}` });
       return res.end(f.data.subarray(start, end + 1));
     }
+    if ((m = p.match(/^\/drive\/v3\/files\/(\w+)$/)) && req.method === "DELETE") {
+      log.push({ t: "delete", file: m[1], auth: req.headers.authorization });
+      if (m[1].startsWith("fail")) return send(res, 403, { error: { message: "The user does not have sufficient permissions for this file." } });
+      if (!files[m[1]]) return send(res, 404, { error: { message: "not found" } });
+      delete files[m[1]]; res.writeHead(204, cors); return res.end();
+    }
     if ((m = p.match(/^\/drive\/v3\/files\/(\w+)$/))) {
       if (m[1].startsWith("folder")) return send(res, 200, { id: m[1], trashed: false });
       return files[m[1]] ? send(res, 200, files[m[1]]) : send(res, 404, { error: { message: "not found" } });

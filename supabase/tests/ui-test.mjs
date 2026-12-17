@@ -227,6 +227,33 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
   ok(await a.until(() => { const v = box.querySelector(".link-out input")?.value; return v && v !== first && /#s=[\w-]{30,}$/.test(v); }), "Change link makes a new shared link");
   const again = (await a.w.mbSupabase.functions.invoke("video-access", { body: { action: "test_share" } })).data;
   ok(again && box.querySelector(".link-out input").value.endsWith("#s=" + again.key), "the new link stays the same until changed again");
+  ok(box.textContent.includes("5-minute walk") && !box.textContent.includes("10-minute"), "the test card asks for a 5-minute video");
+  // Delete: asks first, then deletes the file from Drive and the row.
+  await admin.from("google_link").upsert({ id: 1, email: "store@example.test", refresh_token: "rt1", folder_id: "folder1",
+    scopes: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send", connected_at: new Date().toISOString() });
+  const GM = "http://127.0.0.1:9998";
+  await fetch(GM + "/_reset");
+  const mk = async (who, file) => (await admin.from("camera_tests").insert({ key_hash: "seed-" + who + Date.now(), name: who, status: "ready", storage: "drive", drive_file_id: file, mime: "video/mp4",
+    started_at: new Date().toISOString(), completed_at: new Date().toISOString(), duration_s: 300 }).select().single()).data;
+  const dA = await mk("Delete Me", "fgone1"), dB = await mk("Drive Refuses", "failfile1");
+  a.w.location.hash = "#admin"; await a.until(() => !a.d.getElementById("phone-tests"));
+  a.w.location.hash = "#admin/inspectors";
+  await a.until(() => a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`));
+  const delA = a.d.querySelector(`#phone-tests [data-test="${dA.id}"] [data-act="test-del"]`);
+  ok(delA && delA.textContent === "Delete", "each test video row has a Delete button");
+  delA.click();
+  ok(delA.textContent.includes("delete it for good") && a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`).textContent.includes("deletes the video from Drive too"), "Delete asks first and says the Drive file goes too");
+  ok((await admin.from("camera_tests").select("id").eq("id", dA.id)).data.length === 1, "nothing is deleted before the second tap");
+  delA.click();
+  ok(await a.until(() => !a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`)), "the second tap deletes the row from the page");
+  ok((await admin.from("camera_tests").select("id").eq("id", dA.id)).data.length === 0, "the test is gone from the database");
+  const dl = await (await fetch(GM + "/_log")).json();
+  ok(dl.some((x) => x.t === "delete" && x.file === "fgone1"), "its video file is deleted from Drive");
+  const delB = a.d.querySelector(`#phone-tests [data-test="${dB.id}"] [data-act="test-del"]`);
+  delB.click(); delB.click();
+  ok(await a.until(() => !delB.disabled && delB.textContent.includes("delete it for good")), "when Drive refuses, the button comes back");
+  ok(a.d.querySelector(`#phone-tests [data-test="${dB.id}"]`) && (await admin.from("camera_tests").select("id").eq("id", dB.id)).data.length === 1, "and the test stays, so no video is left behind without its row");
+  await admin.from("google_link").delete().eq("id", 1);
   await admin.from("camera_tests").delete().neq("id", "00000000-0000-0000-0000-000000000000");
 }
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;

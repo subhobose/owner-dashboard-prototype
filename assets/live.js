@@ -1310,7 +1310,7 @@
       <li>A locked visit code shows at the top of Admin. Call the sakha and the owner, then sort it on the booking.</li></ol>` },
     sakha: { title: "Checking a new sakha", href: "#admin/inspectors", body: `
       <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). A sakha can't be given a visit until their police clearance is Clear. Paused and Removed stop visits and their phone link.</p>
-      <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, send the test link on WhatsApp. It's one link for everyone. They type their name and record 10 minutes at home with the live camera. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
+      <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, send the test link on WhatsApp. It's one link for everyone. They type their name and record 5 minutes at home with the live camera. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
       <li>Under <b>Add a sakha</b>, add their name, WhatsApp number and photo. They start as Applied.</li>
       <li>Meet them in person. Under <b>Checks</b>, set <b>Met in person on</b>.</li>
       <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save only the last 4 digits and keep no copy.</li>
@@ -2048,7 +2048,7 @@
 
   // Phone tests for applicants: one shared link that records a walk around their own home with the live camera.
   const testPageUrl = (key) => new URL("phone-test.html", location.href.split("#")[0]).href + "#s=" + key;
-  const testShareMsg = (url) => `mamaBARI phone camera test: open this on your phone, type your name and record a 10-minute walk around your home: ${url}`;
+  const testShareMsg = (url) => `mamaBARI phone camera test: open this on your phone, type your name and record a 5-minute walk around your home: ${url}`;
   const testShareBox = (key) => {
     const url = testPageUrl(key);
     return `<label class="fld" style="margin-top:10px">The test link. It's the same for everyone.
@@ -2068,11 +2068,11 @@
         <div class="muted small">Link made ${esc(fmtDate(x.created_at))}${x.completed_at ? ` · recorded ${esc(fmtDate(x.started_at || x.completed_at))}` : x.status !== "ready" && Date.parse(x.expires_at) >= now ? ` · works until ${esc(new Date(x.expires_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}` : ""}</div>
         ${x.started_at ? `<div class="small">${x.duration_s ? esc(mins(x.duration_s)) : "?"}${x.width ? ` · ${x.width}×${x.height}${x.frame_rate ? ` at ${Math.round(x.frame_rate)} fps` : ""}` : ""}${x.bytes ? ` · ${Math.round(x.bytes / 1048576)} MB` : ""}${x.device ? ` · ${esc(x.device)}` : ""}</div>` : ""}
         ${x.status === "ready" ? `<button class="btn btn-primary" data-act="play-walk" data-test="1" data-id="${esc(x.id)}" data-mime="${esc(x.mime || "")}" style="margin-top:8px">▶ Play</button>` : ""}
-        <button class="btn btn-ghost small" type="button" data-act="test-del" data-id="${esc(x.id)}" style="margin-top:8px">Remove</button>
+        <button class="btn btn-ghost small" type="button" data-act="test-del" data-id="${esc(x.id)}" style="margin-top:8px">Delete</button>
       </div>`).join("");
     return `<div class="card form-sec" id="phone-tests" style="max-width:720px;margin-top:14px">
       <h3>Phone camera test for applicants</h3>
-      <p class="muted small" style="margin-top:0">Send this link to anyone who wants to be a sakha. On their phone they type their name and record a ${10}-minute walk around their own home with the live camera (they can't send a saved video). Each video shows here on its own row. <b>Change link</b> makes a new one and the old one stops working.</p>
+      <p class="muted small" style="margin-top:0">Send this link to anyone who wants to be a sakha. On their phone they type their name and record a 5-minute walk around their own home with the live camera (they can't send a saved video). Each video shows here on its own row. <b>Change link</b> makes a new one and the old one stops working.</p>
       <div class="link-out">${share && share.key ? testShareBox(share.key) : `<p class="warn small">Couldn't load the test link. Reload the page.</p>`}</div>
       ${rows || `<p class="muted small" style="margin:10px 0 0">No tests yet.</p>`}
     </div>`;
@@ -2561,12 +2561,21 @@
       return;
     }
     if (a === "test-del") {
-      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Yes, remove it"; return; }
-      act.disabled = true;
-      const { error } = await sb.from("camera_tests").delete().eq("id", act.dataset.id);
-      if (error) { act.disabled = false; toast(error.message); return; }
-      act.closest(".test-row").remove();
-      toast("Removed. The video stays in the storage Drive folder.");
+      if (act.dataset.confirm !== "1") {
+        act.dataset.confirm = "1"; act.textContent = "Yes, delete it for good";
+        act.insertAdjacentHTML("beforebegin", `<p class="warn small test-del-warn" style="margin:8px 0 0">This deletes the video from Drive too. It can't be brought back.</p>`);
+        return;
+      }
+      act.disabled = true; act.textContent = "Deleting…";
+      const { data, error } = await sb.functions.invoke("video-access", { body: { action: "test_delete", test_id: act.dataset.id } });
+      if (error || !data || !data.ok) {
+        let msg = "Couldn't delete the video. Try again.";
+        try { const j = error && error.context && await error.context.json(); if (j && j.error) msg = j.error; } catch (e) { /* keep the plain message */ }
+        act.disabled = false; act.textContent = "Yes, delete it for good"; toast(msg); return;
+      }
+      const box = act.closest("#phone-tests"); act.closest(".test-row").remove();
+      if (box && !box.querySelector(".test-row")) box.insertAdjacentHTML("beforeend", `<p class="muted small" style="margin:10px 0 0">No tests yet.</p>`);
+      toast("Deleted, along with its video file.");
       return;
     }
     if (a && a.startsWith("setup-")) { await setupAction(act); return; }
