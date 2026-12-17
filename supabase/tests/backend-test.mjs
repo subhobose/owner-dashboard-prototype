@@ -73,7 +73,7 @@ const body = { service_id: "inspection", property_id: place.data.id, visit_date:
 const co = await a.functions.invoke("create-order", { body });
 ok(co.data?.order_id?.startsWith("order_") && co.data.amount === 75000 && co.data.visit_no === 1 && co.data.key_id === "rzp_test_localmock", "first booking is a ₹750 launch-offer Razorpay order " + JSON.stringify(co.data ?? co.error?.message));
 const coRow = (await admin.from("bookings").select("inspector_paise, free_offer, price_detail").eq("ref", co.data.ref).single()).data;
-ok(coRow.inspector_paise === 45000 && coRow.free_offer === false && coRow.price_detail.offer === true, "launch-offer visit: inspector still gets 30% of ₹1,499, not a free booking");
+ok(coRow.inspector_paise === 50000 && coRow.free_offer === false && coRow.price_detail.offer === true, "launch-offer visit: sakha gets the fixed ₹500, not a free booking");
 const early = await a.functions.invoke("create-order", { body: { ...body, visit_date: new Date().toISOString().slice(0, 10) } });
 ok(early.error && (await early.error.context.json()).error.includes("two days"), "rejects a visit date too soon");
 const other = await b.functions.invoke("create-order", { body });
@@ -169,7 +169,7 @@ ok(q6.data?.visit_no === 6 && !q6.data.intro && q6.data.amount_paise === 258000,
 const co6 = await a.functions.invoke("create-order", { body });
 ok(co6.data?.amount === 258000 && co6.data.visit_no === 6, "create-order charges ₹2,580 for the 6th");
 const b6 = await admin.from("bookings").select("*").eq("ref", co6.data.ref).single();
-ok(b6.data.inspector_paise === 77400 && b6.data.price_detail.formula_paise === 258000, "booking keeps the breakdown and the inspector's 30% (₹774)");
+ok(b6.data.inspector_paise === 50000 && b6.data.price_detail.formula_paise === 258000, "booking keeps the breakdown and the sakha's fixed ₹500");
 const holdQ = await a.rpc("quote_inspection", { p_property: place.data.id });
 ok(holdQ.data?.visit_no === 7, "an unpaid booking from the last 2 hours counts toward the visit number");
 
@@ -204,7 +204,7 @@ ok(!!own.error, "owner can't record an on-site count");
 const adjS = await boss.rpc("apply_onsite_count", { p_booking: b6.data.id, p_bedrooms: 1, p_living: 0, p_kitchens: 1, p_bathrooms: 1, p_sqft: 300, p_update_place: false });
 ok(adjS.data?.adjusted_amount_paise === 149900 && adjS.data.adjustment_paise === -108100, "an on-site count can't take a later visit below ₹1,499 " + JSON.stringify(adjS.data ?? adjS.error?.message));
 const adj = await boss.rpc("apply_onsite_count", { p_booking: b6.data.id, p_bedrooms: 2, p_living: 1, p_kitchens: 1, p_bathrooms: 3, p_sqft: 1000, p_update_place: true });
-ok(adj.data?.adjusted_amount_paise === 288000 && adj.data.adjustment_paise === 30000 && adj.data.inspector_paise === 86400, "on-site count (7 rooms, 1,000 sq ft) gives ₹2,880: a ₹300 top-up, inspector ₹864 " + JSON.stringify(adj.data ?? adj.error?.message));
+ok(adj.data?.adjusted_amount_paise === 288000 && adj.data.adjustment_paise === 30000 && adj.data.inspector_paise === 50000, "on-site count (7 rooms, 1,000 sq ft) gives ₹2,880: a ₹300 top-up, sakha still ₹500 " + JSON.stringify(adj.data ?? adj.error?.message));
 const pl2 = await a.from("properties").select("rooms, carpet_sqft").eq("id", place.data.id).single();
 ok(pl2.data.rooms === 7 && pl2.data.carpet_sqft === 1000, "the owner's place is corrected");
 const ob = await a.from("bookings").select("adjustment_paise, onsite_detail").eq("id", b6.data.id).single();
@@ -509,7 +509,7 @@ ok(qOff.data?.offer === false && qOff.data.amount_paise === 149900, "offer switc
 // Price ₹0 makes the first visit free, with proof of ownership required
 await boss.from("pricing_settings").update({ first_offer: true, first_price_paise: 0 }).eq("id", 1);
 const qFree = await c.rpc("quote_inspection", { p_property: cPlace.data.id });
-ok(qFree.data?.free === true && qFree.data.amount_paise === 0 && qFree.data.inspector_paise === 45000, "at ₹0 the first visit is free and the inspector still gets their share");
+ok(qFree.data?.free === true && qFree.data.amount_paise === 0 && qFree.data.inspector_paise === 50000, "at ₹0 the first visit is free and the inspector still gets ₹500");
 const noProof = await c.functions.invoke("create-order", { body: cBody });
 ok(noProof.error?.context?.status === 400, "a free visit can't be booked before proof of ownership is uploaded");
 const cDoc = `${cid}/${cPlace.data.id}/${Date.now()}-deed.pdf`;
@@ -576,7 +576,7 @@ const dFree = await D.cl.functions.invoke("create-order", { body: { ...D.body, o
 ok(dFree.data?.free === true && dFree.data.amount === 0 && !dFree.data.order_id, "with papers sent, the code books the first inspection free " + JSON.stringify(dFree.data ?? dFree.error?.message));
 const dRow = (await admin.from("bookings").select("*").eq("ref", dFree.data?.ref).single()).data;
 ok(dRow?.status === "paid" && dRow.free_offer && dRow.amount_paise === 0 && dRow.offer_code === "FREEFIRST" && dRow.visit_no === 1
-   && dRow.inspector_paise === 45000 && dRow.price_detail.by_code === "FREEFIRST" && dRow.price_detail.list_price_paise === 149900,
+   && dRow.inspector_paise === 50000 && dRow.price_detail.by_code === "FREEFIRST" && dRow.price_detail.list_price_paise === 149900,
    "the booking is free, carries the code, and the inspector still gets their share");
 const dAgain = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } });
 let dAgainMsg = ""; try { dAgainMsg = (await dAgain.error.context.json()).error; } catch (e) {}
@@ -692,9 +692,14 @@ const L = await ownerWithPlace("owner.l@example.test", false);
 const noDeed = { p_deed_no: null, p_deed_year: null, p_deed_office: null, p_deed_path: null };
 const halfDeed = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_path: null });
 ok(!!halfDeed.error, "a deed number without the deed file is refused");
-const lSent = await sendPapers(L.cl, L.id, L.pl.id, noDeed);
+const lNoDeed = await sendPapers(L.cl, L.id, L.pl.id, noDeed);
+ok(!!lNoDeed.error && /deed/.test(lNoDeed.error.message), "papers without the deed are refused (" + (lNoDeed.error?.message ?? "no error") + ")");
+const lSent = await sendPapers(L.cl, L.id, L.pl.id);
+ok(lSent.data === "uploaded", "with the deed, the papers go in " + (lSent.error?.message ?? ""));
+// A place sent in before the deed was required
+const lOld = await admin.from("properties").update({ deed_no: null, deed_year: null, deed_office: null, deed_doc_path: null }).eq("id", L.pl.id).select("deed_doc_path");
 const lp = (await L.cl.from("properties").select("*").eq("id", L.pl.id).single()).data;
-ok(lSent.data === "uploaded" && !lp.deed_doc_path && !lp.deed_no && !!lp.tax_doc_path, "an owner can send the ID and tax bill without the deed " + (lSent.error?.message ?? ""));
+ok(!lOld.error && !lp.deed_doc_path && !lp.deed_no && !!lp.tax_doc_path, "an older place has the ID and tax bill but no deed " + (lOld.error?.message ?? ""));
 ok(/deed/.test((await approve(boss, L.pl.id)).error?.message ?? ""), "without the deed, the place can't be fully verified");
 const noCall = await boss.rpc("review_ownership", { p_property: L.pl.id, p_decision: "free_ok" });
 ok(!!noCall.error && /key holder/.test(noCall.error.message), "OK for free visit needs the call with the key holder ticked (" + (noCall.error?.message ?? "no error") + ")");

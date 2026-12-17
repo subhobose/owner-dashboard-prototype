@@ -201,3 +201,4 @@ details { background: var(--card); border-color: var(--line); color: var(--ink);
 .card details { background: transparent; }
 details summary { color: var(--ink); }
 details p { color: var(--ink-2); }
+.tag.red { background: rgba(229, 72, 77, .16); color: #ff8a8d; }

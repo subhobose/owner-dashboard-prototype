@@ -102,6 +102,11 @@ f.requestSubmit();
 await sleep(300);
 ok(p.d.getElementById("toast").textContent.includes("Tick the declaration"), "the declaration has to be ticked");
 f.querySelector("[name=declare]").checked = true;
+f.querySelector("[name=deed_no]").value = "";
+f.requestSubmit();
+await sleep(300);
+ok(p.d.getElementById("toast").textContent.includes("Add the deed number") && !text(p.d).includes("you can send it later"), "the deed is required with the papers");
+f.querySelector("[name=deed_no]").value = "I-04512";
 f.requestSubmit();
 ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).includes("No inspection booked"), 15000), "place saved, home shows it with no booking");
 {
@@ -247,8 +252,17 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
 {
   const is0 = a.d.querySelector('#sched-form [name=inspector_id]');
   ok(is0.disabled && text(a.d).includes("Check the place's papers first"), "no inspector can be picked until the place is checked");
+  const oldOwner = (await admin.auth.admin.createUser({ email: "ui.old@example.test", password: "Test-pass-12345", email_confirm: true })).data.user;
+  const oldPl = await admin.from("properties").insert({ owner_id: oldOwner.id, label: "Old no-deed place", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700029" }).select().single();
+  await admin.from("properties").update({ ownership_status: "free_ok", kmc_assessee_no: "110100000001", tax_doc_path: "x/tax.pdf", id_doc_path: "x/id.pdf", papers_sent_at: new Date().toISOString() }).eq("id", oldPl.data.id);
   a.w.location.hash = "#admin/places";
   ok(await a.until(() => text(a.d).includes("To check") && text(a.d).includes("Flat 2C, Green Park") && text(a.d).includes("Garia house")), "the places page lists both places to check");
+  {
+    const oldRow = [...a.d.querySelectorAll(".insp-row")].find((x) => x.textContent.includes("Old no-deed place"));
+    ok(!!oldRow && !!oldRow.querySelector(".deed-missing") && text(a.d).includes("Deed missing: ask the owner for it")
+      && ![...a.d.querySelectorAll(".insp-row")].find((x) => x.textContent.includes("Flat 2C"))?.querySelector(".deed-missing"), "a place sent without a deed shows Deed missing; one with a deed doesn't");
+  }
+  await admin.from("properties").delete().eq("id", oldPl.data.id);
   a.w.location.hash = "#admin/place/" + firstPlace;
   ok(await a.until(() => a.d.getElementById("review-form")), "admin opens the place's checks");
   ok(text(a.d).includes("How to: checking a place"), "the place page has its how-to steps");
@@ -272,7 +286,7 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(await a.until(() => a.d.getElementById("report-form") && !a.d.querySelector('#sched-form [name=inspector_id]').disabled), "back on the booking, the inspector can now be picked");
   ok(a.d.querySelector(".safe-grid .tag").textContent === "Fully verified", "the booking shows the place is fully verified");
 }
-ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Sakha's pay₹450") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
+ok(text(a.d).includes("Owner paid₹750") && text(a.d).includes("Sakha's pay₹500") && text(a.d).includes("1st inspection, launch offer"), "admin sees price, visit number and inspector pay");
 const of = a.d.getElementById("onsite-form");
 of.querySelector('[name=bathrooms]').value = "3";
 of.querySelector('[name=sqft]').value = "1100";
@@ -460,6 +474,14 @@ ok(await a.until(() => a.d.getElementById("settings-form") && a.d.querySelector(
 ok(a.d.querySelector('#settings-form [name=intro_price]').value === "1499" && a.d.querySelector('#settings-form [name=band1_lakh]').value === "50", "settings show ₹1,499 and the ₹50 lakh step");
 ok(text(a.d).includes("How to: codes and prices"), "Prices has its how-to steps");
 ok(a.d.querySelector('#settings-form [name=first_price]').value === "750" && a.d.querySelector('#settings-form [name=first_offer]').checked, "settings show the launch offer on at ₹750");
+ok(a.d.querySelector('#settings-form [name=inspector_pay]').value === "500" && !a.d.querySelector('#settings-form [name=inspector_pct]'), "Prices shows the sakha's fixed ₹500 per visit, not a share");
+{
+  const sf = a.d.getElementById("settings-form");
+  sf.querySelector("[name=inspector_pay]").value = "600";
+  sf.dispatchEvent(new a.w.Event("submit", { bubbles: true, cancelable: true }));
+  ok(await a.until(async () => (await admin.from("pricing_settings").select("inspector_pay_paise").eq("id", 1).single()).data?.inspector_pay_paise === 60000), "admin changes the sakha's pay per visit");
+  await admin.from("pricing_settings").update({ inspector_pay_paise: 50000 }).eq("id", 1);
+}
 const rr = a.d.querySelector('[data-pin="700091"]');
 rr.querySelector('[name=rate]').value = "16000";
 rr.querySelector('[data-act="rate-save"]').click();

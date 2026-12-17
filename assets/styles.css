@@ -247,3 +247,4 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 .sheet.form .txt { padding: 28px 28px 22px; }
 .sheet.form textarea { width: 100%; font: inherit; line-height: 1.45; }
 @media (max-width: 760px) { .sheet.form .txt { padding: 22px 18px 16px; } }
+.tag.red { background: #fde8e8; color: #b42318; }

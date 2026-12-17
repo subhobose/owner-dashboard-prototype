@@ -135,7 +135,7 @@
     pl = pl || {};
     const kept = (col) => pl[col] ? `<span class="muted small" style="display:block;margin-top:4px">We have the one you sent. Choose a file only to replace it.</span>` : "";
     return `<div class="papers">
-      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners. Your ID and KMC tax bill are enough for the free first inspection. We check the deed with the land registration record before any paid inspection. Only our team sees these.</p>
+      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners, so we need your ID, KMC tax bill and deed. Once your ID and tax bill check out, your free first inspection can go ahead. We check the deed with the land registration record in the background, before any paid inspection. Only our team sees these.</p>
       <label class="fld">KMC assessee number (12 digits, on your property tax bill)<input name="kmc_assessee_no" inputmode="numeric" maxlength="16" value="${esc(pl.kmc_assessee_no)}" placeholder="e.g. 110123456789"></label>
       <label class="fld">Latest KMC property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
       <div class="row-2">
@@ -143,8 +143,8 @@
         <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
       </div>
       <p class="muted small" style="margin:-6px 0 14px">For Aadhaar, send a masked e-Aadhaar with the QR code showing (download it from UIDAI's myAadhaar site, choosing Masked Aadhaar), not a cropped photocopy. Living abroad? A passport works, with your OCI card if you're not an Indian citizen.</p>
-      <h4 style="margin:6px 0 4px">The deed${pl.ownership_status === "free_ok" ? "" : " (you can send it later)"}</h4>
-      <p class="muted small" style="margin:0 0 10px">We need it before a paid inspection. Fill in all four together, or leave them all empty for now.</p>
+      <h4 style="margin:6px 0 4px">The deed</h4>
+      <p class="muted small" style="margin:0 0 10px">All four are needed. They're on the deed's first pages.</p>
       <div class="row-2">
         <label class="fld">Deed number<input name="deed_no" maxlength="40" value="${esc(pl.deed_no)}" placeholder="As written on the deed"></label>
         <label class="fld">Year registered<input name="deed_year" type="number" inputmode="numeric" min="1900" max="${THIS_YEAR}" value="${esc(pl.deed_year)}" placeholder="e.g. 2014"></label>
@@ -167,14 +167,12 @@
       files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file") },
     };
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
-    const deedAny = !!(d.deed_no || d.deed_year || d.deed_office || d.files.deed || pl.deed_doc_path);
-    if (!deedAny) d.deed_year = null;
     const bad = !/^\d{12}$/.test(d.assessee) ? ["kmc_assessee_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
       : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest KMC property tax bill or receipt."]
-      : deedAny && !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed. Or leave the deed out for now."]
-      : deedAny && !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
-      : deedAny && !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
-      : deedAny && !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed, or leave the deed out for now."]
+      : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
+      : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
+      : !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
+      : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed."]
       : !d.id_kind ? ["id_doc_kind", "Choose which ID you're sending."]
       : !d.files.id && !pl.id_doc_path ? ["id_file", "Upload your ID."]
       : big ? [big[0] + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
@@ -782,7 +780,7 @@
       const st = (pl && pl.ownership_status) || "none";
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
-            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number and photos or PDFs of your tax bill and your ID. The deed can follow before a paid inspection.</p>
+            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number, your deed's number, year and office, and photos or PDFs of your tax bill, your ID and the deed.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
@@ -1326,11 +1324,11 @@
       <li>Write the names on the ID and the KMC record. For a close spelling, let the father's or husband's name decide. Tick <b>KMC record matches</b> and <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
       <li>Make a three-way call with the owner and the key holder (both numbers are on the place's page). The key holder must say they hold the keys, expect the visit and name the owner. Tick <b>Call with the key holder done</b>.</li>
       <li>Press <b>OK for free visit</b>.</li></ol>
-      <p><b>Before a paid visit</b> (the owner sends the deed)</p><ol start="6">
+      <p><b>In the background, before a paid visit</b> (owners send the deed with their papers)</p><ol start="6">
       <li>Press <b>Open the deed</b>, then search it on wbregistration.gov.in under e-Services by the owner's name and year. The number, date, office and address must match.</li>
       <li>Search later years for a sale. Write the name on the deed and tick <b>Deed found</b> and <b>No later sale</b>.</li>
       <li>Press <b>Fully verified</b>.</li></ol>
-      <p>Two people claim it, or it was sold later: press Needs more, take no paid booking and get a title search. <b>Back to Papers sent</b> undoes a status set by mistake.</p>` },
+      <p>Two people claim it, or it was sold later: press Needs more, take no paid booking and get a title search. <b>Back to Papers sent</b> undoes a status set by mistake. A place marked <b>Deed missing</b> was sent before the deed was required: press Needs more and ask the owner for it.</p>` },
     visit: { title: "Giving a sakha a visit", body: `<ol>
       <li>Under <b>Visit</b>, pick the sakha. Only Verified sakhas, with a Clear police clearance, can be picked. Their card shows their stars and visits done. The place must be OK for free visit (free first inspection) or Fully verified.</li>
       <li>Set the time, press <b>Save visit</b>, then <b>Send on WhatsApp</b>.</li>
@@ -1339,7 +1337,8 @@
     codes: { title: "Codes and prices", href: "#admin/pricing", body: `<ul>
       <li>A code like BARIFREE makes a first inspection free, once per owner, after they send their papers. Add or switch off codes under <b>Codes for a free first inspection</b>.</li>
       <li>Payments are on Razorpay test keys, so no real money moves. Leave <b>Owners can pay</b> off until real payments are switched on.</li>
-      <li>Price changes apply to new bookings only.</li></ul>` },
+      <li>Price changes apply to new bookings only.</li>
+      <li>A sakha gets ₹500 per visit, free or paid. Change it under <b>Sakha's pay</b>.</li></ul>` },
     setup: { title: "Keeping messages and videos working", href: "#admin/setup", body: `<ul>
       <li>Google must stay connected to the storage account. It saves videos, sends owners' emails and makes the Meet links.</li>
       <li>If it shows an error or Meet links are off, press <b>Connect again</b>, sign in as the storage account and tick every box. <b>Send me a test email</b> checks it.</li>
@@ -1910,7 +1909,8 @@
       .order("papers_sent_at", { ascending: true, nullsFirst: false });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     if (location.hash !== "#admin/places") return;
-    const groups = [["To check", "uploaded"], ["Deed to check", "free_ok+deed"], ["OK for free visit, deed not sent", "free_ok"], ["Needs more from the owner", "rejected"], ["Papers not sent", "none"], ["Fully verified", "verified"], ["Declined", "declined"]];
+    const groups = [["To check", "uploaded"], ["Deed to check", "free_ok+deed"], ["Deed missing: ask the owner for it", "free_ok"], ["Needs more from the owner", "rejected"], ["Papers not sent", "none"], ["Fully verified", "verified"], ["Declined", "declined"]];
+    const deedMissing = (p) => !p.deed_doc_path && ["uploaded", "free_ok", "rejected"].includes(p.ownership_status);
     const groupOf = (p) => { const s = p.ownership_status || "none"; return s === "free_ok" && p.deed_doc_path ? "free_ok+deed" : s; };
     view.innerHTML = `<a href="#admin" class="small">← All bookings</a>
       <div class="top-row" style="margin-top:12px"><div><h1>Places</h1><p class="muted" style="margin:0">Check each owner's papers before anyone is sent. OK for free visit lets a sakha go on the free first inspection only. Fully verified allows any visit.</p></div></div>
@@ -1921,7 +1921,7 @@
           ${rows.map((p) => `<a class="insp-row" href="#admin/place/${esc(p.id)}" style="text-decoration:none;color:inherit">
             <div class="grow"><h4>${esc(p.label)}</h4>
             <div class="muted small">${esc((p.profiles && (p.profiles.full_name || p.profiles.email)) || "")} · ${esc([p.locality, p.pincode].filter(Boolean).join(" "))}${p.papers_sent_at ? " · sent " + esc(fmtDate(p.papers_sent_at.slice(0, 10))) : ""}</div></div>
-            <span class="tag ${PROOF[p.ownership_status || "none"][1]}">${esc(PLACE_ST[p.ownership_status || "none"])}</span></a>`).join("")}`;
+            ${deedMissing(p) ? `<span class="tag red deed-missing">Deed missing</span> ` : ""}<span class="tag ${PROOF[p.ownership_status || "none"][1]}">${esc(PLACE_ST[p.ownership_status || "none"])}</span></a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No places yet.</p></div>`}`;
   }
 
@@ -1951,12 +1951,12 @@
       <a href="#admin/places" class="small">← All places</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(pl.label)}</h1>
         <p class="muted" style="margin:0">${esc(o.full_name || o.email || "")} · ${esc([pl.locality, pl.pincode].filter(Boolean).join(" "))}</p></div>
-        <span class="tag ${PROOF[st][1]}">${esc(PLACE_ST[st])}</span></div>
+        <span>${!pl.deed_doc_path && ["uploaded", "free_ok", "rejected"].includes(st) ? `<span class="tag red deed-missing">Deed missing</span> ` : ""}<span class="tag ${PROOF[st][1]}">${esc(PLACE_ST[st])}</span></span></div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
         <div><b>Address</b>${esc(fullAddress(pl) || "—")}${mapQuery(pl) ? `<br><a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Open in maps</a>` : ""}</div>
         <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no || "Not sent")}${copy(pl.kmc_assessee_no)}</div>
-        <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : "Not sent"}</div>
+        <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : pl.papers_sent_at ? "Missing: sent before the deed was required. Press Needs more to ask the owner for it." : "Not sent"}</div>
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
         <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtWhen(pl.papers_sent_at)) + " IST" + (pl.owner_declared_at ? "<br>Declaration ticked" : "") : "—"}</div>
       </div>
@@ -2335,7 +2335,10 @@
         <h3>Value steps</h3>
         <div class="row-2">${f("band1_lakh", "Lower step: value under (₹ lakh)", st.band1_upto_rupees / 1e5, "0.1")}${f("band1_multiplier", "× multiplier", st.band1_multiplier, "0.05")}</div>
         <div class="row-2">${f("band2_lakh", "Middle step: value up to (₹ lakh)", st.band2_upto_rupees / 1e5, "0.1")}${f("band2_multiplier", "× multiplier", st.band2_multiplier, "0.05")}</div>
-        <div class="row-2">${f("top_multiplier", "Above that: × multiplier", st.top_multiplier, "0.05")}${f("inspector_pct", "Sakha's share (%)", Math.round(st.inspector_share * 1000) / 10, "0.5")}</div>
+        <div class="row-2">${f("top_multiplier", "Above that: × multiplier", st.top_multiplier, "0.05")}<span></span></div>
+        <h3>Sakha's pay</h3>
+        <div class="row-2">${f("inspector_pay", "Sakha's pay per visit (₹)", r(st.inspector_pay_paise ?? 50000))}<span></span></div>
+        <p class="muted small" style="margin:0">The same for every visit, free or paid. Changing it also updates visits that aren't done yet.</p>
         <button class="btn btn-primary" type="submit">Save prices</button>
       </form>
       <div class="card form-sec" style="max-width:720px;margin-top:14px">
@@ -2358,7 +2361,7 @@
         per_room_paise: paise("per_room"), per_sqft_paise: paise("per_sqft"), default_rate_per_sqft: n("default_rate_per_sqft"),
         band1_upto_rupees: Math.round(n("band1_lakh") * 1e5), band1_multiplier: n("band1_multiplier"),
         band2_upto_rupees: Math.round(n("band2_lakh") * 1e5), band2_multiplier: n("band2_multiplier"),
-        top_multiplier: n("top_multiplier"), inspector_share: n("inspector_pct") / 100,
+        top_multiplier: n("top_multiplier"), inspector_pay_paise: paise("inspector_pay"),
       };
       if (Object.values(patch).some((x) => !Number.isFinite(x) || x < 0) || patch.intro_price_paise <= 0) { toast("Check the numbers: none can be blank or negative."); return; }
       if (patch.band2_upto_rupees < patch.band1_upto_rupees) { toast("The middle step has to end above the lower step."); return; }
