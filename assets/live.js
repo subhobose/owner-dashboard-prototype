@@ -1153,7 +1153,7 @@
       ${active ? `<div class="safe-grid">
         <div class="card" id="door-card">${b.door_verified_at ? `<div class="muted small">At the door</div><p style="margin:6px 0 0"><b>✓ Checked in</b></p><div class="muted small">${esc(doorLine(b))} Recording was unlocked from then.</div>`
           : `<div class="muted small">Your visit code</div><div class="visit-code">${esc(b.visit_code || "—")}</div>
-          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin:6px 0 10px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join the call</a>` : ""}
+          ${b.live_link && b.status !== "visited" ? `<a class="btn btn-primary" style="margin:6px 0 10px" href="${esc(b.live_link)}" target="_blank" rel="noopener noreferrer">Join meeting</a>` : ""}
           <div class="muted small">At the start of the visit, join the call at the door. Check your sakha's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
@@ -1342,7 +1342,8 @@
       <li>Google must stay connected to the storage account. It saves videos, sends owners' emails and makes the Meet links.</li>
       <li>If it shows an error or Meet links are off, press <b>Connect again</b>, sign in as the storage account and tick every box. <b>Send me a test email</b> checks it.</li>
       <li>Anything not sent shows under <b>Recent messages</b>. Press <b>Send the unsent ones again</b>.</li>
-      <li>Sakhas get their visits on WhatsApp, one tap from each booking.</li></ul>` },
+      <li>Sakhas get their visits on WhatsApp, one tap from each booking.</li>
+      <li>Set the <b>Help number for sakhas</b>. Their <b>Call for help</b> button rings it, apart from <b>Join meeting</b>.</li></ul>` },
   };
   const guideBox = (key) => `<details class="card guide-box" style="margin:0 0 14px;max-width:760px"><summary class="small" style="cursor:pointer"><b>How to: ${GUIDE[key].title.toLowerCase()}</b></summary>
     <div class="guide small">${GUIDE[key].body}<p style="margin:8px 0 0"><a href="#admin/guide">All admin steps</a></p></div></details>`;
@@ -2195,7 +2196,10 @@
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
-    const { data: st, error } = await sb.functions.invoke("integrations", { body: { action: "status" } });
+    const [{ data: st, error }, { data: ps }] = await Promise.all([
+      sb.functions.invoke("integrations", { body: { action: "status" } }),
+      sb.from("pricing_settings").select("help_phone").eq("id", 1).maybeSingle(),
+    ]);
     if (!location.hash.startsWith("#admin/setup")) return;
     if (error || !st) { view.innerHTML = `<a href="#admin" class="small">← All bookings</a><div class="card" style="margin-top:12px">Couldn't read the setup. The "integrations" server function may not be deployed yet.</div>`; return; }
     const g = st.google, t = st.telegram;
@@ -2225,6 +2229,10 @@
       ${t.token_set ? `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: Telegram</h3>${tBody}</div>`
         : `<div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Sakha messages: WhatsApp from your phone</h3>
           <p class="muted small" style="margin:0">When you set a sakha on a booking, its page shows a <b>Send on WhatsApp</b> button with the whole message ready: the time, the address, who has the keys, what to film and their phone page link. One tap opens it in WhatsApp. Add each sakha's number on the <a href="#admin/inspectors">Sakhas</a> page so it opens straight in their chat. Nothing to set up and nothing to pay.</p></div>`}
+      <form class="card form-sec" id="help-form" style="max-width:720px;margin-top:14px" novalidate><h3 style="margin-top:0">Help number for sakhas</h3>
+        <p class="muted small" style="margin:0 0 8px">The <b>Call for help</b> button on every sakha's phone page rings this number.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="fld" style="flex:1;min-width:200px;margin:0">Phone number<input name="help_phone" type="tel" inputmode="tel" maxlength="18" value="${esc((ps && ps.help_phone) || "")}" placeholder="+91 98300 00000"></label>
+        <button class="btn btn-accent" type="submit">Save number</button></div></form>
       <div class="card" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Recent messages</h3>
         ${rows.length ? rows.map((r) => `<div class="insp-row" style="padding:8px 0"><div class="grow">
             <div class="small"><b>${esc(MSG_KIND[r.kind] || r.kind)}</b> · ${esc(r.bookings ? r.bookings.ref : "")}${r.inspectors ? " · " + esc(r.inspectors.name) : ""} · ${esc(fmtWhen(r.created_at))} IST</div>
@@ -2233,6 +2241,16 @@
         ${rows.some((r) => r.status === "failed" || r.status === "skipped") ? `<button class="btn btn-accent" data-act="setup-retry" style="margin-top:12px">Send the unsent ones again</button>` : ""}
       </div>`;
   }
+  // Save the Call for help number from the Setup page.
+  document.addEventListener("submit", async (e) => {
+    if (!e.target || e.target.id !== "help-form") return;
+    e.preventDefault();
+    const raw = String(new FormData(e.target).get("help_phone") || "").trim();
+    const v = raw ? raw.replace(/[^\d+ ]/g, "").replace(/\s+/g, " ") : null;
+    if (v && !/^\+?[0-9 ]{8,18}$/.test(v)) { toast("Type a phone number, like +91 98300 00000."); return; }
+    const { error } = await sb.from("pricing_settings").update({ help_phone: v }).eq("id", 1);
+    toast(error ? error.message : v ? "Saved. Sakhas' Call for help rings " + v + "." : "Removed. Call for help is greyed out until you add a number.");
+  });
   async function setupAction(act) {
     const a = act.dataset.act;
     if (a === "setup-google-off" && act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Disconnect: new videos and emails stop"; return; }

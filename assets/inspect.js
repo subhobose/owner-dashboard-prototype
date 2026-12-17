@@ -21,10 +21,10 @@
       wrongCode: (n) => `কোডটা মেলেনি। আর ${n} বার চেষ্টা করতে পারবেন।`, codeDigits: "কোডে ৮টা সংখ্যা থাকে।",
       locked: "অনেকবার ভুল কোড হয়েছে, তাই এই ভিজিটের রেকর্ডিং বন্ধ। অফিসকে জানানো হয়েছে, ওঁদের ফোন করুন।",
       verified: "দরজায় যাচাই হয়ে গেছে ✓", needCode: "কোড মেলালে রেকর্ডিং চালু হবে", demoCode: "নমুনা কোড: 4821 7730",
-      noCall: "এই ভিজিটের কলের লিঙ্ক এখনও আসেনি। দরজায় মালিকের সঙ্গে কথা বলিয়ে দিতে অফিসকে ফোন করুন।",
-      keyHolder: "চাবি যাঁর কাছে", call: "ফোন করুন", map: "ম্যাপ খুলুন", floor: "তলা", ground: "একতলা",
+      keyHolder: "চাবি যাঁর কাছে", call: "ফোন করুন", callKey: (n) => `${n || "চাবি যাঁর কাছে তাঁকে"} ফোন করুন`, joinMeeting: "মিটিংয়ে যোগ দিন", helpCall: "সাহায্যের জন্য ফোন করুন",
+      noMeet: "এই ভিজিটের মিটিং লিঙ্ক এখনও আসেনি। সাহায্যের জন্য ফোন করুন, অফিস ব্যবস্থা করে দেবে।", noHelp: "অফিস এখনও সাহায্যের নম্বর দেয়নি।", map: "ম্যাপ খুলুন", floor: "তলা", ground: "একতলা",
       rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
-      show: "যা যা দেখাতে হবে", joinCall: "দরজায় কলে ঢুকুন", callHint: "দরজায় পৌঁছে কলে ঢুকুন। মালিককে আপনার মুখ আর আইডি কার্ড দেখান। মালিক ভিজিট কোডটা বলবেন: নিচে লিখলে রেকর্ডিং চালু হবে।", callStep: "দরজায় কলে ঢুকে মালিককে মুখ আর আইডি দেখান",
+      show: "যা যা দেখাতে হবে", callHint: "দরজায় পৌঁছে কলে ঢুকুন। মালিককে আপনার মুখ আর আইডি কার্ড দেখান। মালিক ভিজিট কোডটা বলবেন: নিচে লিখলে রেকর্ডিং চালু হবে।", callStep: "দরজায় কলে ঢুকে মালিককে মুখ আর আইডি দেখান",
       codeStep: "মালিকের বলা কোড লিখে রেকর্ডিং চালু করুন",
       steps: ["প্রথমে সদর দরজাটা দেখান, তারপর ভেতরে ঢুকুন", "প্রতিটা ঘর, কোণ আর সিলিং দেখান", "কল খুলুন, ফ্লাশ টানুন", "লাইট আর ফ্যান চালান", "ইলেকট্রিক মিটার দেখান", "বেরোনোর সময় তালা দেওয়া দেখান"],
       tips: "ফোনটা আড়াআড়ি ধরুন, ধীরে হাঁটুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
@@ -53,10 +53,10 @@
       wrongCode: (n) => `That's not the code. ${n} ${n === 1 ? "try" : "tries"} left.`, codeDigits: "The code has 8 digits.",
       locked: "Too many wrong codes, so recording is locked for this visit. The office has been told: call them.",
       verified: "Checked in at the door ✓", needCode: "Recording unlocks with the code", demoCode: "Sample code: 4821 7730",
-      noCall: "There's no call link for this visit yet. At the door, call the office so they can put you through to the owner.",
-      keyHolder: "Who has the key", call: "Call", map: "Open map", floor: "floor", ground: "Ground floor",
+      keyHolder: "Who has the key", call: "Call", callKey: (n) => `Call ${n || "the key holder"}`, joinMeeting: "Join meeting", helpCall: "Call for help",
+      noMeet: "No meeting link for this visit yet. Call for help and the office will set one up.", noHelp: "The office hasn't added a help number yet.", map: "Open map", floor: "floor", ground: "Ground floor",
       rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
-      show: "What to show", joinCall: "Join the call at the door", callHint: "At the door, join the call. Show the owner your face and your ID card. They read you the visit code: type it below to unlock recording.", callStep: "At the door, join the call: show the owner your face and ID",
+      show: "What to show", callHint: "At the door, join the call. Show the owner your face and your ID card. They read you the visit code: type it below to unlock recording.", callStep: "At the door, join the call: show the owner your face and ID",
       codeStep: "Type the code the owner reads out to unlock recording",
       steps: ["Show the front door first, then go in", "Show every room, corner and ceiling", "Run the taps, flush the toilets", "Switch on lights and fans", "Show the electric meter", "Show the door being locked as you leave"],
       tips: "Hold the phone sideways and walk slowly. Record everything in one go, without stopping.",
@@ -148,6 +148,15 @@
 
   // ---------- State ----------
   let me = null, visits = [], storageReady = true, loadNote = "", tg = null;
+  let helpPhone = "";   // the office's number for Call for help, set on Admin → Setup and messages
+  async function loadHelpPhone() {
+    if (DEMO || !CFG.supabaseUrl || !CFG.supabaseAnonKey) return;
+    try {
+      const r = await fetch(CFG.supabaseUrl.replace(/\/+$/, "") + "/rest/v1/pricing_settings?select=help_phone&id=eq.1", { headers: { apikey: CFG.supabaseAnonKey } });
+      const rows = r.ok ? await r.json() : [];
+      helpPhone = String((rows[0] && rows[0].help_phone) || "").replace(/[^\d+]/g, "");
+    } catch { /* keep the last one */ }
+  }
   const progress = {};                 // rec id → { sent, total, state }
   let mobileOK = false;                // the inspector chose to send on mobile data
   const cellular = () => navigator.connection?.type === "cellular" || navigator.connection?.saveData === true;
@@ -171,13 +180,13 @@
     }
     if (!me) say(`<p class="muted">${t("loading")}</p>`);
     try {
-      const d = await api("me");
+      const [d] = await Promise.all([api("me"), loadHelpPhone()]);
       me = d.inspector; visits = d.visits || []; storageReady = d.storage_ready !== false; tg = d.telegram || null; loadNote = "";
-      if (!DEMO) localStorage.setItem("mb-insp-cache", JSON.stringify({ me, visits, storageReady }));
+      if (!DEMO) localStorage.setItem("mb-insp-cache", JSON.stringify({ me, visits, storageReady, helpPhone }));
     } catch (e) {
       if (e.status === 401) return say(`<h1>${t("badLink")}</h1><p>${t("badLinkSub")}</p>`);
       const c = JSON.parse(localStorage.getItem("mb-insp-cache") || "null");
-      if (c) { ({ me, visits, storageReady } = c); loadNote = t("couldntLoad"); }
+      if (c) { ({ me, visits, storageReady } = c); helpPhone = c.helpPhone || ""; loadNote = t("couldntLoad"); }
       else return say(`<p class="warn">${!navigator.onLine ? t("offline") : e.status ? t("serverErr") : t("serverDown")}</p><button class="btn" data-act="home">${t("retry")}</button>`);
     }
     renderHome();
@@ -234,14 +243,17 @@
       <div class="card facts">
         <div><span class="k">🏠</span><span><b>${esc(p.label || "")}</b>${floor ? ` · ${esc(floor)}` : ""}<br>${esc(where)}</span></div>
         <div><span class="k">🛏️</span><span>${esc(T[lang].rooms(p.bedrooms ?? "?", p.bathrooms ?? "?"))}</span></div>
-        ${v.key_contact_name || v.key_holder_kind ? `<div><span class="k">🔑</span><span>${t("keyHolder")}: <b>${esc(v.key_contact_name || "")}</b> ${v.key_holder_kind ? `(${esc(v.key_holder_kind)})` : ""}</span></div>` : ""}
+        ${v.key_contact_name || v.key_holder_kind || phone ? `<div><span class="k">🔑</span><span>${t("keyHolder")}: <b>${esc(v.key_contact_name || "")}</b> ${v.key_holder_kind ? `(${esc(v.key_holder_kind)})` : ""}${phone ? `<br><a class="key-call" href="tel:${esc(phone)}">📞 ${esc(T[lang].callKey(v.key_contact_name))}</a>` : ""}</span></div>` : ""}
+        <div><span class="k">🗺️</span><span><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}">${t("map")}</a></span></div>
       </div>
-      <div class="row">
-        ${phone ? `<a class="btn" href="tel:${esc(phone)}"><span class="ico">📞</span>${t("call")}</a>` : "<span></span>"}
-        <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}"><span class="ico">🗺️</span>${t("map")}</a>
+      <div class="row call-row">
+        ${v.live_link ? `<a class="btn" id="join-meeting" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinMeeting")}</a>`
+          : `<button class="btn" id="join-meeting" type="button" disabled><span class="ico">📹</span>${t("joinMeeting")}</button>`}
+        ${helpPhone ? `<a class="btn ghost" id="call-help" href="tel:${esc(helpPhone)}"><span class="ico">🆘</span>${t("helpCall")}</a>`
+          : `<button class="btn ghost" id="call-help" type="button" disabled><span class="ico">🆘</span>${t("helpCall")}</button>`}
       </div>
-      ${ok ? "" : v.live_link ? `<div class="card"><a class="btn" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinCall")}</a><p class="small" style="margin:8px 0 0">${t("callHint")}</p></div>`
-        : `<p class="tip">📞 ${t("noCall")}</p>`}
+      ${!v.live_link ? `<p class="tip">📹 ${t("noMeet")}</p>` : ok ? "" : `<p class="small" style="margin:-4px 0 12px">${t("callHint")}</p>`}
+      ${helpPhone ? "" : `<p class="small" style="margin:-4px 0 12px">🆘 ${t("noHelp")}</p>`}
       ${door}
       ${v.notes ? `<div class="card"><b>${t("ownerNote")}:</b> ${esc(v.notes)}</div>` : ""}
       ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map(esc).join(", ")}</div>` : ""}

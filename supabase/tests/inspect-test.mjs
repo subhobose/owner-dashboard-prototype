@@ -84,6 +84,7 @@ async function open(hash) {
 }
 
 // 1. The visit list, in Bengali
+await admin.from("pricing_settings").update({ help_phone: "+91 98300 12345" }).eq("id", 1);
 let p = await open("#k=" + KEY);
 ok(await until(() => p.text().includes("R. Das") && p.d.querySelector(`[data-visit="${bk.id}"]`)), "inspector opens their link and sees their visit");
 ok(p.text().includes("mamaBARI sakha (property inspector)"), "their page calls them a mamaBARI sakha (property inspector)");
@@ -92,12 +93,14 @@ ok(p.d.documentElement.lang === "en" && p.text().includes("Your visits") && p.te
 p.d.querySelector(`[data-visit="${bk.id}"]`).click();
 ok(p.d.getElementById("door-code") && !p.text().includes(bk.visit_code) && !p.text().includes(bk.visit_code.replace(" ", "")), "the visit page asks for the owner's code and never shows it");
 ok(p.d.querySelector(`[data-record="${bk.id}"]`).disabled && p.text().includes("Recording unlocks with the code"), "Record is locked until the code is typed");
-ok(p.d.querySelector('a[href^="tel:+919830000000"]') && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "one tap to call the key holder or open the map");
+ok(p.d.querySelector('.key-call[href^="tel:+919830000000"]')?.textContent.includes("Call Bikash") && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "the key holder's call is a link beside their name, with the map");
 ok(p.d.querySelectorAll(".steps li").length === 8 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
-ok(p.d.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.textContent.includes("Join the call at the door") && p.text().includes("Show the owner your face and your ID card"),
-  "one tap joins the call at the door, with what to do on it");
+const jm = p.d.getElementById("join-meeting"), ch = p.d.getElementById("call-help");
+ok(jm?.getAttribute("href") === "https://meet.google.com/abc-defg-hij" && jm.textContent.includes("Join meeting") && p.text().includes("Show the owner your face and your ID card"),
+  "Join meeting is its own button and opens the visit's Meet link, with what to do on it");
+ok(ch?.getAttribute("href") === "tel:+919830012345" && ch.textContent.includes("Call for help") && ch !== jm, "Call for help is a separate button that rings the office's help number");
 p.d.getElementById("lang").click();
-ok(p.text().includes("কোড মেলালে রেকর্ডিং চালু হবে") && p.text().includes("মালিকের দেওয়া কোড") && p.text().includes("দরজায় কলে ঢুকুন"), "Bengali at one tap");
+ok(p.text().includes("কোড মেলালে রেকর্ডিং চালু হবে") && p.text().includes("মালিকের দেওয়া কোড") && p.text().includes("মিটিংয়ে যোগ দিন") && p.text().includes("সাহায্যের জন্য ফোন করুন"), "Bengali at one tap");
 p.d.getElementById("lang").click();
 
 // 2. The owner reads the code on the call; a wrong one is refused, the right one unlocks Record

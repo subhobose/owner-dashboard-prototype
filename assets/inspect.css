@@ -92,3 +92,6 @@ p { margin: 0 0 12px; }
 .code input { display: block; width: 100%; box-sizing: border-box; margin: 10px 0 6px; padding: 10px 8px; border: 0; border-radius: 14px; background: #fff; color: #0a0a0b; text-align: center; font-family: "Anton", Impact, sans-serif; font-size: clamp(2rem, 11vw, 3rem); letter-spacing: .08em; }
 .code .warn { margin: 8px 0 0; }
 .code.ok { background: var(--green); }
+/* Join meeting and Call for help: two separate buttons. The key holder's number is a link beside their name. */
+.key-call { display: inline-block; margin-top: 6px; font-weight: 600; }
+.call-row .btn[disabled] { opacity: .45; }

@@ -316,7 +316,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
-ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join the call" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join the call next to their code: " + text(sch.d).slice(0, 400));
+ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join meeting" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join meeting next to their code: " + text(sch.d).slice(0, 400));
 ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send your sakha (property inspector) once"), "no papers reminder once they're checked");
 // The door check: 5 wrong codes lock it; the admin sees it, unlocks it, or checks the inspector in
 await admin.from("bookings").update({ door_code_tries: 5, door_code_locked_at: new Date().toISOString() }).eq("ref", ref);
@@ -469,6 +469,12 @@ ok(rates.find((x) => x.pincode === "700091").rate_per_sqft === 16000 && rates.le
 a.w.location.hash = "#admin/setup";
 ok(await a.until(() => text(a.d).includes("Setup and messages") && text(a.d).includes("Sakha messages: Telegram")), "admin opens Setup and messages");
 ok(text(a.d).includes("How to: keeping messages and videos working"), "Setup has its how-to steps");
+{
+  const hf = a.d.getElementById("help-form");
+  hf.querySelector("[name=help_phone]").value = "+91 98300 55555";
+  hf.dispatchEvent(new a.w.Event("submit", { bubbles: true, cancelable: true }));
+  ok(await a.until(async () => (await admin.from("pricing_settings").select("help_phone").eq("id", 1).single()).data?.help_phone === "+91 98300 55555"), "admin saves the sakhas' help number on Setup");
+}
 ok(await a.until(() => text(a.d).includes("Recent messages") && (a.d.querySelector('[data-act="setup-google"]') || text(a.d).includes("Waiting for the Google client secret"))), "the setup page shows how Google is connected, and the recent messages");
 
 // 7. Codes for a free first inspection, with the launch price off as it is live.
