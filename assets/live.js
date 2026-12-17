@@ -1002,13 +1002,13 @@
   }
   function byRoom(photos) {
     const groups = new Map();
-    for (const p of photos) { const k = p.kind === "meter" ? "Meter" : p.room || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
-    return [...groups.entries()].sort((a, b) => (a[0] === "Meter") - (b[0] === "Meter"));
+    for (const p of photos) { const k = p.kind === "meter" ? "Meter reading" : p.room || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+    return [...groups.entries()].sort((a, b) => (a[0] === "Meter reading") - (b[0] === "Meter reading"));
   }
   // where: "booking" (admin, can attach and delete) or "test" (admin, can delete).
   function photosHtml(photos, where) {
-    if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo and Meter buttons while recording."}</p>`;
-    return byRoom(photos).map(([room, list]) => `<div class="ph-room"><div class="small"><b>${esc(room)}</b> <span class="muted">· ${list.length}</span></div>
+    if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo of a problem and Meter reading buttons while recording."}</p>`;
+    return byRoom(photos).map(([room, list]) => `<div class="ph-room"><div class="small"><b>${room === "Meter reading" ? "⚡ " : ""}${esc(room)}</b> <span class="muted">· ${list.length}</span></div>
       <div class="ph-grid">${list.map((p) => `<figure class="ph" data-photo="${esc(p.id)}">
         <a href="${esc(p.url || "")}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.url || "")}" alt="${esc(room)} photo" loading="lazy"></a>
         <figcaption class="small">${p.rec_key ? `<button class="linkish" type="button" data-act="photo-jump" data-rec="${esc(p.rec_key)}" data-at="${Number(p.at_s) || 0}">▶ ${clockOf(p.at_s)}</button>` : ""}
@@ -2741,7 +2741,7 @@
       const id = act.dataset.id, p = photoMap[id] || {};
       let row;
       if (act.dataset.row === "new") {
-        document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow({ s: "watch", t: `${p.kind === "meter" ? "Meter" : p.room || "Other"}: ${p.note || ""}`.trim() }));
+        document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow({ s: "watch", t: `${p.kind === "meter" ? "Meter reading" : p.room || "Other"}: ${p.note || ""}`.trim() }));
         row = [...document.querySelectorAll("#findings .f-row")].pop();
         row.querySelector(".f-more").style.display = "flex";
         row.querySelector(".f-t").focus();

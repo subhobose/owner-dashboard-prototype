@@ -442,7 +442,7 @@ ok(text(av.d).includes("11 min") && text(av.d).includes("from start") && text(av
   ok(await av.until(() => av.d.querySelector("#photos-admin .ph img")), "admin sees the photos from the visit");
   const pc = av.d.getElementById("photos-admin");
   const rooms = [...pc.querySelectorAll(".ph-room > div b")].map((x) => x.textContent);
-  ok(rooms.join(",") === "Bedroom 2,Kitchen,Entrance,Meter" || (rooms.includes("Bedroom 2") && rooms.includes("Kitchen") && rooms[rooms.length - 1] === "Meter"), "grouped by room, with meter readings last: " + rooms.join(", "));
+  ok(rooms.includes("Bedroom 2") && rooms.includes("Kitchen") && /Meter reading$/.test(rooms[rooms.length - 1]), "grouped by room, with meter readings last under their own name: " + rooms.join(", "));
   ok(pc.textContent.includes("Damp above the window") && pc.querySelector('[data-act="photo-jump"][data-at="120"]')?.textContent.includes("2:00"), "each photo shows its note and the moment in the video");
   ok(await av.until(() => av.d.querySelector('#walk-admin .ph-chapters [data-at="95"]')?.textContent.includes("Bedroom 2 1:35")), "the recording lists where each room starts");
   pc.querySelector('[data-act="photo-jump"][data-at="120"]').click();

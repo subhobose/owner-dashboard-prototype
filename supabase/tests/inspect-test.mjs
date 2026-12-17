@@ -327,6 +327,8 @@ ok(await until(() => p.d.querySelector(".cam #rooms .chip.on")) && p.d.querySele
 ok(["Living room", "Bedroom", "Kitchen", "Bathroom", "Balcony", "Other"].every((r) => chips().includes(r)), "every kind of room is a button, to tap in any order: " + chips().join(", "));
 ok(p.d.getElementById("look").textContent.includes("the door and its lock") && p.d.getElementById("look").textContent.includes("Say out loud what you see"), "a few reminders for the room, and to say out loud what they see");
 ok(p.d.getElementById("photo") && p.d.getElementById("meter") && p.d.getElementById("stop"), "Photo and Meter buttons sit beside Stop");
+ok(p.d.getElementById("meter").textContent.includes("Meter reading") && p.d.getElementById("meter").textContent.includes("close enough to read the numbers"), "the meter button says what it's for: " + p.d.getElementById("meter").textContent.trim());
+ok(p.d.getElementById("photo").textContent.includes("Photo of a problem") && p.d.getElementById("photo").textContent.includes("the video keeps going"), "the photo button says what it's for: " + p.d.getElementById("photo").textContent.trim());
 await sleep(2100);
 p.d.querySelector('#rooms [data-room="Bedroom"]').click();
 ok(p.d.querySelector("#rooms .chip.on").textContent.includes("Bedroom") && p.d.getElementById("look").textContent.includes("behind the cupboard"), "tapping Bedroom moves to it, with bedroom reminders");
@@ -347,13 +349,14 @@ p.d.querySelector('#rooms [data-room="Kitchen"]').click();
 await sleep(600);
 p.d.getElementById("meter").click();
 ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk3.id).eq("kind", "meter")).data?.length === 1), "Meter takes a meter photo");
+ok(p.d.getElementById("hint").textContent.includes("Meter reading saved") && p.d.querySelector("#meter .sub").hidden, "it says the meter reading was saved, and the explaining line goes once it's been used");
 await sleep(600);
 p.d.getElementById("photo").click();
 ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk3.id)).data?.length === 3), "a third photo in the kitchen");
 p.d.getElementById("stop").click(); p.d.getElementById("really").click();
 ok(await until(() => p.d.getElementById("walk-review")), "after Stop, the photos show for a last look");
 const rv = p.d.getElementById("walk-review");
-ok(rv.textContent.includes("Bedroom 2") && rv.textContent.includes("Kitchen") && rv.textContent.includes("Meter") && rv.querySelectorAll(".shot").length === 3, "grouped by room, with the meter on its own");
+ok(rv.textContent.includes("Bedroom 2") && rv.textContent.includes("Kitchen") && rv.textContent.includes("Meter reading") && rv.querySelectorAll(".shot").length === 3, "grouped by room, with the meter on its own");
 const shots = [...rv.querySelectorAll(".shot")];
 shots[0].querySelector(".note").value = "Damp patch above the window";
 shots[0].querySelector(".note").dispatchEvent(new p.w.Event("input", { bubbles: true }));
@@ -388,7 +391,7 @@ ok(await until(() => p.text().includes("Photos: 2 of 2 sent")), "the uploads car
   ok(r.ok && r2.ok && (await r2.json()).already && (await admin.from("visit_photos").select("id").eq("client_id", cid)).data.length === 1, "a photo sent twice is kept once");
   await admin.from("bookings").delete().eq("id", bk4.id);
 }
-ok(p.w.MBWalk.roomName("Kitchen", "bn") !== "Kitchen" && p.w.MBWalk.W.bn.photo === "ছবি", "rooms and buttons have Bengali words");
+ok(p.w.MBWalk.roomName("Kitchen", "bn") !== "Kitchen" && p.w.MBWalk.W.bn.photo === "সমস্যার ছবি" && p.w.MBWalk.W.bn.meter === "মিটার রিডিং" && p.w.MBWalk.roomName("Meter", "bn") === "মিটার রিডিং", "rooms and buttons have Bengali words");
 
 // 8. The same screen on the applicant's 5-minute test, with just Room 1 and Room 2.
 const PK = tkey();

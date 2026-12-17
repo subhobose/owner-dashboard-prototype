@@ -3,7 +3,7 @@
 // top of the camera and handles the photos:
 //   • the room the sakha is in, picked in any order (a visit has room types and "another bedroom";
 //     the phone test has just Room 1 and Room 2), with a few things to look at in that room;
-//   • a big Photo button and a Meter button that take a still from the live camera without stopping
+//   • a big "Photo of a problem" button and a "Meter reading" button that take a still from the live camera without stopping
 //     the recording, tagged with the room and the second in the video;
 //   • a review screen after Stop, where each photo can get a short note or be taken back.
 // Photos are kept on the phone (IndexedDB) and sent one by one as soon as there's a connection,
@@ -20,7 +20,7 @@
   const MANY = new Set(["Living room", "Bedroom", "Kitchen", "Bathroom", "Balcony"]);   // can have a second one
   const BN = {
     "Entrance": "সদর দরজা", "Living room": "বসার ঘর", "Bedroom": "শোবার ঘর", "Kitchen": "রান্নাঘর", "Bathroom": "বাথরুম", "Balcony": "বারান্দা",
-    "Stairs and common area": "সিঁড়ি ও কমন জায়গা", "Roof or outside": "ছাদ বা বাইরে", "Other": "অন্য জায়গা", "Room": "ঘর", "Meter": "মিটার",
+    "Stairs and common area": "সিঁড়ি ও কমন জায়গা", "Roof or outside": "ছাদ বা বাইরে", "Other": "অন্য জায়গা", "Room": "ঘর", "Meter": "মিটার রিডিং",
   };
   const LOOK = {
     "Entrance": { en: ["the door and its lock", "the door frame", "the bell and the light"], bn: ["দরজা আর তালা", "দরজার ফ্রেম", "বেল আর লাইট"] },
@@ -43,15 +43,15 @@
 
   const W = {
     en: {
-      photo: "Photo", meter: "Meter", talk: "Say out loud what you see", look: "Look at", another: (r) => `+ Another ${r.toLowerCase()}`,
-      snapped: "Photo saved", noSnap: "Couldn't take the photo. Keep filming and try again.", rooms: "Room",
+      photo: "Photo of a problem", meter: "Meter reading", photoSub: "Damp, a crack, a leak… the video keeps going", meterSub: "The electricity meter, close enough to read the numbers", talk: "Say out loud what you see", look: "Look at", another: (r) => `+ Another ${r.toLowerCase()}`,
+      snapped: "Photo saved", meterSnapped: "Meter reading saved", noSnap: "Couldn't take the photo. Keep filming and try again.", rooms: "Room",
       review: "Your photos", reviewSub: "Add a word to a photo if it helps. Then send.", note: "What is it? (optional)", send: "Send", remove: "Remove",
       none: "You didn't take any photos. That's fine if nothing looked wrong.", at: "at", sent: "sent", waiting: "waiting to send",
       photosSent: (a, b) => `Photos: ${a} of ${b} sent`,
     },
     bn: {
-      photo: "ছবি", meter: "মিটার", talk: "যা দেখছেন, জোরে বলুন", look: "দেখুন", another: (r) => `+ আরেকটা ${r}`,
-      snapped: "ছবি সেভ হয়েছে", noSnap: "ছবি তোলা গেল না। ভিডিও চালিয়ে যান, আবার চেষ্টা করুন।", rooms: "ঘর",
+      photo: "সমস্যার ছবি", meter: "মিটার রিডিং", photoSub: "ড্যাম্প, ফাটল, লিক… ভিডিও চলতেই থাকবে", meterSub: "ইলেকট্রিক মিটার, এত কাছ থেকে যাতে সংখ্যা পড়া যায়", talk: "যা দেখছেন, জোরে বলুন", look: "দেখুন", another: (r) => `+ আরেকটা ${r}`,
+      snapped: "ছবি সেভ হয়েছে", meterSnapped: "মিটার রিডিং সেভ হয়েছে", noSnap: "ছবি তোলা গেল না। ভিডিও চালিয়ে যান, আবার চেষ্টা করুন।", rooms: "ঘর",
       review: "আপনার ছবি", reviewSub: "দরকার হলে ছবির পাশে একটা কথা লিখুন। তারপর পাঠান।", note: "এটা কী? (না লিখলেও চলবে)", send: "পাঠান", remove: "বাদ দিন",
       none: "কোনো ছবি তোলেননি। কিছু খারাপ না দেখলে তাতে অসুবিধা নেই।", at: "", sent: "পাঠানো হয়েছে", waiting: "পাঠানো বাকি",
       photosSent: (a, b) => `ছবি: ${b}-টার মধ্যে ${a}-টা পাঠানো হয়েছে`,
@@ -120,8 +120,8 @@
       <div class="flash" id="flash"></div>
       <div class="foot"><div class="hint" id="hint">📣 ${esc(opts.hint || "")}</div>
         <div class="snaps">
-          <button class="meter-btn" id="meter" type="button">⚡ <span>${esc(L().meter)}</span></button>
-          <button class="photo-btn" id="photo" type="button">📷 <span>${esc(L().photo)}</span></button>
+          <button class="meter-btn" id="meter" type="button"><span class="ic" aria-hidden="true">⚡</span><span class="lb"><b>${esc(L().meter)}</b><small class="sub">${esc(L().meterSub)}</small></span></button>
+          <button class="photo-btn" id="photo" type="button"><span class="ic" aria-hidden="true">📷</span><span class="lb"><b>${esc(L().photo)}</b><small class="sub">${esc(L().photoSub)}</small></span></button>
         </div>
         <button class="stop" id="stop" type="button"><i></i>${esc(opts.stopLabel || "Stop")}</button></div>`;
     document.body.appendChild(cam);
@@ -177,7 +177,9 @@
         count++;
         const sh = $("#shots", cam); sh.hidden = false; $("b", sh).textContent = String(count);
         const fl = $("#flash", cam); fl.classList.remove("go"); void fl.offsetWidth; fl.classList.add("go");
-        $("#hint", cam).textContent = "✅ " + L().snapped;
+        $("#hint", cam).textContent = "✅ " + (kind === "meter" ? L().meterSnapped : L().snapped);
+        // The line under the button explains it the first time; once used, the button speaks for itself.
+        const sub = $(`#${kind} .sub`, cam); if (sub) sub.hidden = true;
         opts.onPhoto?.(p);
       } catch { $("#hint", cam).textContent = "⚠️ " + L().noSnap; }
       finally { setTimeout(() => { busy = false; }, 500); }
@@ -211,7 +213,7 @@
     const box = document.createElement("div");
     box.className = "walk-review"; box.id = "walk-review";
     box.innerHTML = `<div class="in"><h1>${esc(L.review)}</h1><p>${esc(L.reviewSub)}</p>
-      ${groups.map((g) => `<h2>${g.room === "Meter" ? "⚡ " + esc(roomName("Meter", opts.lang)) : "📍 " + esc(roomName(g.room, opts.lang))}</h2>
+      ${groups.map((g) => `<h2>${g.room === "Meter" ? "⚡ " + esc(L.meter) : "📍 " + esc(roomName(g.room, opts.lang))}</h2>
         ${g.items.map((p) => { const u = URL.createObjectURL?.(p.blob) || ""; urls.push(u); return `<div class="shot" data-photo="${esc(p.client_id)}">
           ${u ? `<img src="${esc(u)}" alt="">` : ""}
           <div class="meta"><div class="small muted">${esc(L.at)} ${mmss(p.at_s)}${p.kind === "meter" ? " · " + esc(roomName(p.room, opts.lang)) : ""}</div>

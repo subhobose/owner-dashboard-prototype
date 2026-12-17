@@ -105,9 +105,14 @@ p { margin: 0 0 12px; }
 .walkcam .look .talk { margin-top: 4px; color: var(--yellow); font-weight: 600; }
 .walkcam .shots { background: rgba(0,0,0,.55); border-radius: 12px; padding: 6px 12px; font-weight: 700; }
 .walkcam .snaps { display: flex; gap: 10px; margin-bottom: 10px; }
-.walkcam .photo-btn, .walkcam .meter-btn { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 22px; border: 3px solid #fff; font-weight: 700; color: #0a0a0b; }
-.walkcam .photo-btn { flex: 2; min-height: 76px; background: var(--yellow); font-size: 1.35rem; }
-.walkcam .meter-btn { flex: 1; min-height: 76px; background: #fff; font-size: 1.05rem; }
+.walkcam .photo-btn, .walkcam .meter-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 22px; border: 3px solid #fff; color: #0a0a0b; text-align: left; min-height: 76px; }
+.walkcam .snaps .ic { font-size: 1.6rem; line-height: 1; flex: 0 0 auto; }
+.walkcam .snaps .lb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.walkcam .snaps .lb b { font-size: 1.1rem; line-height: 1.15; }
+.walkcam .snaps .sub { font-size: .78rem; line-height: 1.2; font-weight: 500; opacity: .85; }
+.walkcam .snaps .sub[hidden] { display: none; }
+.walkcam .photo-btn { background: var(--yellow); }
+.walkcam .meter-btn { background: #fff; }
 .walkcam .photo-btn:active, .walkcam .meter-btn:active { transform: scale(.97); }
 .walkcam .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .walkcam .flash.go { animation: flash .35s ease-out; }
