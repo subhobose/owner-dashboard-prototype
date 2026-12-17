@@ -373,6 +373,19 @@ const drive = {
     if (range && /^bytes=\d*-\d*$/.test(range)) h.Range = range;
     return await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}?alt=media`, { headers: h });
   },
+  // Deletes a file for good. Returns an error message, or null when it's gone (a missing file counts as gone).
+  async deleteFile(token: string, id: string): Promise<string | null> {
+    try {
+      const r = await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const t = await r.text().catch(() => "");
+      if (r.ok || r.status === 404) return null;
+      let msg = "";
+      try { msg = JSON.parse(t)?.error?.message ?? ""; } catch { /* not JSON */ }
+      return msg || `Drive said ${r.status}`;
+    } catch (e) {
+      return "Couldn't reach Google Drive.";
+    }
+  },
   async remove(token: string, id: string) {
     await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.body?.cancel()).catch(() => {});
@@ -602,6 +615,7 @@ async function inspectorLinkUrl(inspectorId: string) {
 //   test_link  →                   admins only: a one-time phone test link for a sakha applicant (48 hours, one video)
 //   test_share → { reset? }        admins only: the one shared phone test link for every applicant
 //   test_play  → { test_id }       admins only: plays that test's video
+//   test_delete → { test_id }      admins only: deletes that test and its video file (Drive or S3) for good
 // GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
 //                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
 
@@ -702,6 +716,26 @@ serve(async (req) => {
     });
     if (!s3Ready()) return json({ error: "Video storage isn't set up yet." }, 503);
     return json({ url: await presign("GET", v.object_key, {}, 3 * 3600), mime: v.mime });
+  }
+
+  if (body.action === "test_delete") {
+    if (!admin) return json({ error: "Admins only" }, 403);
+    if (!isUuid(body.test_id)) return json({ error: "No such test" }, 404);
+    const v = await db.one("camera_tests", "id,storage,drive_file_id,object_key", { id: body.test_id });
+    if (!v) return json({ ok: true, gone: true });
+    // The file first, so a test row is never removed while its video stays behind.
+    if (v.storage === "drive" && v.drive_file_id) {
+      const g = await googleAccess();
+      if (!g) return json({ error: "The storage Google account isn't connected, so the video can't be deleted from Drive." }, 503);
+      const err = await drive.deleteFile(g.token, v.drive_file_id);
+      if (err) return json({ error: `Couldn't delete the video from Drive: ${err}` }, 502);
+    } else if (v.storage === "s3" && v.object_key && s3Ready()) {
+      const r = await s3("DELETE", v.object_key).catch(() => null);
+      await r?.body?.cancel().catch(() => {});
+      if (!r || (!r.ok && r.status !== 404)) return json({ error: "Couldn't delete the video from storage." }, 502);
+    }
+    await db.del("camera_tests", { id: v.id });
+    return json({ ok: true });
   }
 
   if (body.action === "share") {

@@ -248,6 +248,19 @@ const drive = {
     if (range && /^bytes=\d*-\d*$/.test(range)) h.Range = range;
     return await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}?alt=media`, { headers: h });
   },
+  // Deletes a file for good. Returns an error message, or null when it's gone (a missing file counts as gone).
+  async deleteFile(token: string, id: string): Promise<string | null> {
+    try {
+      const r = await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const t = await r.text().catch(() => "");
+      if (r.ok || r.status === 404) return null;
+      let msg = "";
+      try { msg = JSON.parse(t)?.error?.message ?? ""; } catch { /* not JSON */ }
+      return msg || `Drive said ${r.status}`;
+    } catch (e) {
+      return "Couldn't reach Google Drive.";
+    }
+  },
   async remove(token: string, id: string) {
     await fetch(`${G.api}/drive/v3/files/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.body?.cancel()).catch(() => {});
