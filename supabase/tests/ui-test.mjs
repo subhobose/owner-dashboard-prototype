@@ -92,6 +92,7 @@ f.querySelector('[name=building]').value = "Green Park Apartments";
 f.querySelector('[name=address]').value = "12 Lake Road";
 ok(!f.querySelector('[name=flat_no]').closest('[data-for]').hidden, "a flat asks for its flat number apart from the building and street");
 ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=kmc_assessee_no]") && !!f.querySelector("[name=deed_file]"), "adding a place asks for the KMC number, deed and papers");
+ok(text(p.d).includes("masked e-Aadhaar with the QR code showing"), "owners are asked for a masked e-Aadhaar with its QR code, not a cropped copy");
 f.requestSubmit();
 await sleep(300);
 ok(p.d.getElementById("toast").textContent.includes("assessee number has 12 digits") && !text(p.d).includes("No inspection booked"), "the place isn't saved without the papers");
@@ -194,7 +195,8 @@ ok(text(a.d).includes("Places to check (2)"), "admin home links to the places to
 ok(a.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "the admin's bar says only the code line too");
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "admin opens the inspectors page");
-ok(a.d.querySelector(".guide-box summary")?.textContent.includes("checking a new sakha") && a.d.querySelector(".guide-box").textContent.includes("eCourts"), "the Sakhas page has its how-to steps, folded");
+ok(a.d.querySelector(".guide-box summary")?.textContent.includes("checking a new sakha") && a.d.querySelector(".guide-box").textContent.includes("police clearance") && !/eCourts|Provisional|court/i.test(a.d.querySelector(".guide-box").textContent), "the Sakhas page has its how-to steps, folded, with police clearance as the only background check");
+ok(!a.d.querySelector('[name=new_status] option[value=provisional]') && !text(a.d).includes("Provisional"), "no Provisional status anywhere on the Sakhas page");
 a.w.location.hash = "#admin/guide";
 ok(await a.until(() => text(a.d).includes("Admin guide")), "the Admin guide page opens");
 ok(["Each day", "Checking a new sakha", "Checking a place", "Giving a sakha a visit", "Codes and prices", "Keeping messages and videos working"].every((t) => text(a.d).includes(t)), "the guide has every admin how-to on one page");
@@ -208,7 +210,7 @@ nf.requestSubmit();
 ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length === before + 1), "admin adds an inspector");
 {
   const vf = [...a.d.querySelectorAll("form.insp-edit[data-id]")].find((x) => x.querySelector("[name=name]").value === "R. Das");
-  ok(vf.querySelector(".sakha-status .tag").textContent === "Applied" && !!vf.querySelector("[name=met_on]") && !!vf.querySelector("[name=court_clear]"), "a new sakha starts as Applied, with the checks to fill in");
+  ok(vf.querySelector(".sakha-status .tag").textContent === "Applied" && !!vf.querySelector("[name=met_on]") && !!vf.querySelector("[name=police_status]") && !vf.querySelector("[name=court_clear]") && !vf.querySelector("[name=court_checked_on]"), "a new sakha starts as Applied, with the checks to fill in and no court search");
   vf.querySelector("[name=met_on]").value = "2026-11-01";
   vf.querySelector("[name=aadhaar_checked_on]").value = "2026-11-01";
   vf.querySelector("[name=aadhaar_last4]").value = "12345";
@@ -216,8 +218,6 @@ ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length ==
   await sleep(300);
   ok(a.d.getElementById("toast").textContent.includes("last 4 digits"), "only the last 4 Aadhaar digits are kept");
   vf.querySelector("[name=aadhaar_last4]").value = "1234";
-  vf.querySelector("[name=court_checked_on]").value = "2026-11-02";
-  vf.querySelector("[name=court_clear]").checked = true;
   vf.querySelector("[name=police_status]").value = "clear";
   vf.querySelector("[name=new_status]").value = "verified";
   vf.querySelector('[data-act="sakha-status"]').click();
@@ -281,6 +281,7 @@ ok(await a.until(() => text(a.d).includes("After the on-site count") && text(a.d
 const sf = a.d.getElementById("sched-form");
 sf.querySelector('[name=status]').value = "visited";
 const isel = sf.querySelector('[name=inspector_id]');
+ok(!sf.querySelector('[name=supervised_by]') && !text(a.d).includes("live call for the whole visit"), "no supervised-visit field: only police-cleared sakhas go");
 isel.value = (await admin.from("inspector_contacts").select("inspector_id").eq("whatsapp", "98300 12345").single()).data.inspector_id;
 sf.querySelector('[name=status]').value = "scheduled";
 sf.querySelector('[name=visit_at]').value = "2027-01-10T10:30";
