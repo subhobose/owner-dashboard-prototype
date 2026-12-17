@@ -69,7 +69,7 @@ await admin.from("pricing_settings").update({ first_offer: true }).eq("id", 1);
 // 1. Signed out: sign-in screen, test-mode bar, services still browsable.
 let p = await page();
 ok(await p.until(() => p.d.querySelector(".signin")), "signed-out visitor sees the sign-in screen");
-ok(p.d.querySelector(".demo-bar").textContent.includes("Early access"), "signed-out bar says early access, not test mode");
+ok(p.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "signed-out bar says only the code line");
 ok(!!p.d.querySelector('[data-act="google"]'), "Continue with Google button is there");
 p.w.location.hash = "#services";
 ok(await p.until(() => text(p.d).includes("Available now")), "services page works signed out");
@@ -186,6 +186,7 @@ let a = await page("#admin", true);
 ok(await a.until(() => text(a.d).includes("To schedule") && text(a.d).includes(ref)), "admin page lists the paid booking under To schedule");
 ok(text(a.d).includes("papers to check") && text(a.d).includes("no sakha"), "admin list flags papers to check and no inspector");
 ok(text(a.d).includes("Places to check (2)"), "admin home links to the places to check, with the count");
+ok(a.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "the admin's bar says only the code line too");
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "admin opens the inspectors page");
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
@@ -512,7 +513,7 @@ const q3 = await page("#book/inspection", true, sess2);
 const pb3 = () => q3.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ") ?? "";
 ok(await q3.until(() => pb3().includes("Paid inspections open soon")) && !pb3().includes("Pay ₹") && !pb3().includes("Razorpay"),
   "with owner payments off, a second inspection says paid inspections open soon: " + pb3().slice(0, 160));
-ok(q3.d.querySelector(".demo-bar").textContent.includes("Early access"), "the owner's bar says early access");
+ok(q3.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "the owner's bar still says only the code line once signed in and loaded");
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
 
 // 9. Coming back to the tab: Supabase sends SIGNED_IN again, and a half-filled form must stay as it was

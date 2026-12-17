@@ -254,23 +254,15 @@
   }
   function loading(msg) { view.innerHTML = `<div class="card" style="text-align:center;padding:40px"><p class="muted" style="margin:0">${esc(msg || "Loading…")}</p></div>`; }
 
-  // Mode bar: test keys say so; live keys hide the bar.
-  const bar = document.querySelector(".demo-bar");
+  // The bar under the header says one thing, the same line as the home page banner. It is written
+  // in dashboard.html and never rewritten, so it doesn't change as the page loads or as you sign in.
   // While Razorpay is on test keys, owners can't start a paid booking (a test checkout takes no real
   // money) unless the admin ticks "Owners can pay" on the Prices page. They book their free first
   // inspection with a code. The admin can always try a test payment.
   let ownersCanPay = false;
   const isAdmin = () => !!(me && me.profile && me.profile.is_admin);
   const paidOpen = () => C.mode === "live" || ownersCanPay || isAdmin();
-  const setBar = () => {
-    if (!bar || !bar.isConnected) return;
-    if (C.mode === "live") { bar.remove(); return; }
-    bar.innerHTML = isAdmin()
-      ? "<strong>Test mode.</strong> Real sign-in, Razorpay test payments: no real money moves." + (ownersCanPay ? "" : " Owners can only book free first inspections with a code for now.")
-      : ownersCanPay ? "<strong>Test mode.</strong> Razorpay test payments: no real money moves."
-      : "<strong>Early access.</strong> Your first inspection is free with a launch code. Paid inspections open soon.";
-  };
-  setBar();
+  const setBar = () => {};
 
   // ---------- Data ----------
   async function load(force) {
