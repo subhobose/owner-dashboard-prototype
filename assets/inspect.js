@@ -119,6 +119,18 @@
     set(await req(s.getAll(IDBKeyRange.bound(`${id}:`, `${id}:￿`)))));
   const dropChunks = (id) => tx("chunks", "readwrite", (s) => { s.delete(IDBKeyRange.bound(`${id}:`, `${id}:￿`)); });
 
+  // ---------- Addresses ----------
+  // A flat or floor number confuses map search, so the map gets the building, street, area and pin only.
+  // Older places have everything in one address line, so bits that name a flat or floor are taken out.
+  const FLAT_BIT = /^(flat|apt\.?|apartment|unit|room|suite|#)\s*(no\.?|number)?\s*[\w\/-]+$|\bfloor\b/i;
+  const streetOnly = (addr) => String(addr || "").split(/,|\n/)
+    .map((s) => s.trim().replace(/^(flat|apt\.?|apartment|unit)\s*(no\.?|number)?\s*[\w\/-]*\d[\w\/-]*\s+/i, ""))
+    .filter((s) => s && !FLAT_BIT.test(s)).join(", ");
+  const joinNew = (parts) => parts.filter(Boolean).reduce((out, x) => out.toLowerCase().includes(String(x).toLowerCase()) ? out : (out ? out + ", " : "") + x, "");
+  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, p.pincode && "Kolkata " + p.pincode]);
+  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, "Kolkata", p.pincode]);
+  const mapUrl = (p) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQuery(p));
+
   // ---------- Talking to the office ----------
   async function api(action, extra = {}) {
     if (DEMO) return demoApi(action, extra);
@@ -135,7 +147,7 @@
         id: "00000000-0000-4000-8000-000000000001", ref: "MB-DEMO1", status: "scheduled", visit_date: d.toISOString().slice(0, 10),
         time_slot: "12 – 3 pm", visit_at: null, live_link: "https://meet.google.com/abc-defg-hij", door_verified_at: null, door_code_tries: 0, door_code_locked_at: null, key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000",
         notes: "Please check the damp patch in bedroom 2.", focus: ["Damp or seepage"],
-        properties: { label: "Flat 2C", kind: "flat", address: "12 Sample Road", locality: "Dum Dum", pincode: "700028", floor_no: 3, bedrooms: 2, bathrooms: 2 }, videos: [],
+        properties: { label: "Flat 2C", kind: "flat", flat_no: "Flat 2C", building: "Sample Apartments", address: "12 Sample Road", locality: "Dum Dum", pincode: "700028", floor_no: 3, bedrooms: 2, bathrooms: 2 }, videos: [],
       }],
     };
     if (action === "verify") {
@@ -224,8 +236,7 @@
     const p = v.properties || {};
     const f = fmtDay(v);
     const sent = (v.videos || []).some((x) => x.status === "ready");
-    const addr = String(p.address || "");
-    const where = [p.address, p.locality && !addr.includes(p.locality) && p.locality, p.pincode && !addr.includes(p.pincode) && "Kolkata " + p.pincode].filter(Boolean).join(", ");
+    const where = fullAddress(p);
     const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${lang === "en" ? ordinal(p.floor_no) : p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
     const icons = v.live_link ? ["📹", "🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"] : ["🔢", "🚪", "🏠", "🚿", "💡", "🔌", "🔒"];
@@ -244,7 +255,7 @@
         <div><span class="k">🏠</span><span><b>${esc(p.label || "")}</b>${floor ? ` · ${esc(floor)}` : ""}<br>${esc(where)}</span></div>
         <div><span class="k">🛏️</span><span>${esc(T[lang].rooms(p.bedrooms ?? "?", p.bathrooms ?? "?"))}</span></div>
         ${v.key_contact_name || v.key_holder_kind || phone ? `<div><span class="k">🔑</span><span>${t("keyHolder")}: <b>${esc(v.key_contact_name || "")}</b> ${v.key_holder_kind ? `(${esc(v.key_holder_kind)})` : ""}${phone ? `<br><a class="key-call" href="tel:${esc(phone)}">📞 ${esc(T[lang].callKey(v.key_contact_name))}</a>` : ""}</span></div>` : ""}
-        <div><span class="k">🗺️</span><span><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where || placeLine(p))}">${t("map")}</a></span></div>
+        <div><span class="k">🗺️</span><span><a target="_blank" rel="noopener" href="${esc(mapQuery(p) ? mapUrl(p) : "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(placeLine(p)))}">${t("map")}</a></span></div>
       </div>
       <div class="row call-row">
         ${v.live_link ? `<a class="btn" id="join-meeting" href="${esc(v.live_link)}" target="_blank" rel="noopener noreferrer"><span class="ico">📹</span>${t("joinMeeting")}</a>`

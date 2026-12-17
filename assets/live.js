@@ -441,7 +441,12 @@
         <label class="fld">Pin code<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(pl.pincode)}" placeholder="e.g. 700091" required></label>
       </div>
       ${sel("occupancy", "Who's living there", pl.occupancy, Object.entries(OCCUPANCY))}
-      <label class="fld">Full address<textarea name="address" rows="2" maxlength="400" placeholder="Only your sakha (property inspector) sees this">${esc(pl.address)}</textarea></label>
+      <div class="row-2">
+        <span data-for="flat"><label class="fld">Flat number<input name="flat_no" maxlength="40" value="${esc(pl.flat_no)}" placeholder="e.g. Flat 2C, Block B"></label></span>
+        <label class="fld">Building or complex name<input name="building" maxlength="120" value="${esc(pl.building)}" placeholder="e.g. Green Park Apartments (if any)"></label>
+      </div>
+      <label class="fld">Street address<textarea name="address" rows="2" maxlength="400" placeholder="e.g. 12 Lake Road (your house number goes here)">${esc(pl.address)}</textarea></label>
+      <p class="muted small" style="margin:-6px 0 14px">Only your sakha (property inspector) sees your address. Their map uses the building and street, not the flat number.</p>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
       <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our sakha (property inspector) checks them on the first visit.</p>
       ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>${papersFields()}`}
@@ -455,8 +460,8 @@
     const form = document.getElementById("place-form");
     const sync = () => {
       const fd = new FormData(form), house = fd.get("kind") === "house";
-      form.querySelector('[data-for="flat"]').hidden = house;
-      form.querySelector('[data-for="house"]').hidden = !house;
+      form.querySelectorAll('[data-for="flat"]').forEach((el) => { el.hidden = house; });
+      form.querySelectorAll('[data-for="house"]').forEach((el) => { el.hidden = !house; });
       const n = ["bedrooms", "living_rooms", "kitchens", "bathrooms"].reduce((t, k) => t + Number(fd.get(k) || 0), 0);
       document.getElementById("rooms-count").textContent = `That's ${n} rooms for pricing: bedrooms, living rooms, kitchens and bathrooms.`;
     };
@@ -469,7 +474,7 @@
       const int = (k) => (String(fd.get(k) ?? "").trim() === "" ? null : Number(fd.get(k)));
       const house = fd.get("kind") === "house";
       const row = {
-        label: txt("label"), kind: house ? "house" : "flat", locality: txt("locality"), address: txt("address"),
+        label: txt("label"), kind: house ? "house" : "flat", locality: txt("locality"), address: txt("address"), flat_no: house ? null : txt("flat_no"), building: txt("building"),
         key_holder: txt("key_holder"), pincode: txt("pincode"), occupancy: fd.get("occupancy"),
         bedrooms: int("bedrooms"), living_rooms: int("living_rooms"), kitchens: int("kitchens"), bathrooms: int("bathrooms"),
         carpet_sqft: int("carpet_sqft"), floor_no: house ? null : int("floor_no"), floors: house ? int("floors") : null,
@@ -1454,9 +1459,21 @@
     if (!msg && error && error.context && typeof error.context.json === "function") { try { msg = (await error.context.json()).error; } catch (e) { /* below */ } }
     return { error: msg || "Google Meet didn't answer. Try Make a Meet link again." };
   }
+  // ---------- Addresses ----------
+  // A flat or floor number confuses map search, so the map gets the building, street, area and pin only.
+  // Older places have everything in one address line, so bits that name a flat or floor are taken out.
+  const FLAT_BIT = /^(flat|apt\.?|apartment|unit|room|suite|#)\s*(no\.?|number)?\s*[\w\/-]+$|\bfloor\b/i;
+  const streetOnly = (addr) => String(addr || "").split(/,|\n/)
+    .map((s) => s.trim().replace(/^(flat|apt\.?|apartment|unit)\s*(no\.?|number)?\s*[\w\/-]*\d[\w\/-]*\s+/i, ""))
+    .filter((s) => s && !FLAT_BIT.test(s)).join(", ");
+  const joinNew = (parts) => parts.filter(Boolean).reduce((out, x) => out.toLowerCase().includes(String(x).toLowerCase()) ? out : (out ? out + ", " : "") + x, "");
+  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, p.pincode && "Kolkata " + p.pincode]);
+  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, "Kolkata", p.pincode]);
+  const mapUrl = (p) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQuery(p));
+
   function visitMessage(b, name, key, lang) {
     const pl = b.properties || {}, bn = lang === "bn";
-    const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
+    const where = joinNew([pl.label, fullAddress(pl)]);
     const phone = b.key_contact_phone ? ", " + b.key_contact_phone : "";
     if (bn) {
       const lines = [
@@ -1464,6 +1481,7 @@
         "",
         "কবে: " + bnWhen(b),
         "কোথায়: " + (where || "—"),
+        ...(mapQuery(pl) ? ["ম্যাপ: " + mapUrl(pl)] : []),
         "চাবি: " + keyTextBn(b) + phone,
       ];
       if ((b.focus || []).length) lines.push("ভালো করে দেখবেন: " + b.focus.map((f) => BN_FOCUS[f] || f).join(", "));
@@ -1480,6 +1498,7 @@
       "",
       "When: " + F.visitWhen(b, null).ist,
       "Where: " + (where || "—"),
+      ...(mapQuery(pl) ? ["Map: " + mapUrl(pl)] : []),
       "Keys: " + keyText(b) + phone,
     ];
     if ((b.focus || []).length) lines.push("Look closely at: " + b.focus.join(", "));
@@ -1494,7 +1513,7 @@
   // What the person opening the door gets: when and who's coming. Never the visit code: only the owner has it.
   function caretakerMessage(b, insp, inspNum, lang) {
     const pl = b.properties || {}, o = b.profiles || {};
-    const where = [pl.label, pl.address, pl.locality, pl.pincode].filter(Boolean).join(", ");
+    const where = joinNew([pl.label, fullAddress(pl)]);
     const first = (b.key_contact_name || "").trim();
     if (lang === "bn") {
       const lines = [
@@ -1504,6 +1523,7 @@
         "",
         "কবে: " + bnWhen(b),
         "কোথায়: " + (where || "—"),
+        ...(mapQuery(pl) ? ["ম্যাপ: " + mapUrl(pl)] : []),
       ];
       if (inspNum) lines.push(`সখা: ${insp.name}, ${inspNum}`);
       lines.push("", "অনুগ্রহ করে ওই সময়ে চাবি নিয়ে থাকবেন। সময়টায় অসুবিধা থাকলে আমাদের জানাবেন।");
@@ -1622,7 +1642,7 @@
         ${w.local ? `<p class="muted small" style="margin:2px 0 0">Owner's time: ${esc(w.local)}</p>` : ""}</div>${tag(b.status, b)}</div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}${o.time_zone ? "<br>Time zone " + esc(o.time_zone) : ""}</div>
-        <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(pl.address || pl.locality || "")}${pl.pincode && !String(pl.address || "").includes(pl.pincode) ? " " + esc(pl.pincode) : ""}</div>
+        <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(fullAddress(pl))}${mapQuery(pl) ? ` · <a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Map</a>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}<br>${esc(b.key_contact_phone || "")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}${b.notes ? "<br>“" + esc(b.notes) + "”" : ""}<br>Summary in ${esc(b.summary_language || "English")}</div>
       </div></div>
@@ -1941,7 +1961,7 @@
         <span class="tag ${PROOF[st][1]}">${esc(PLACE_ST[st])}</span></div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
-        <div><b>Address</b>${esc(pl.address || "—")}<br>Kolkata ${esc(pl.pincode)}</div>
+        <div><b>Address</b>${esc(fullAddress(pl) || "—")}${mapQuery(pl) ? `<br><a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Open in maps</a>` : ""}</div>
         <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no || "Not sent")}${copy(pl.kmc_assessee_no)}</div>
         <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : "Not sent"}</div>
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>

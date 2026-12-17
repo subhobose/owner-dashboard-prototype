@@ -530,7 +530,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
         "If a room was missed, you can ask for a free redo there within 7 days.",
       ], { text: "Read the summary", url: page }) };
     case "visit_assigned": {
-      const addr = [p?.label, p?.address, p?.locality, p?.pincode].filter(Boolean).join(", ");
+      const addr = [p?.label, p?.flat_no, p?.building, p?.address, p?.locality, p?.pincode].filter(Boolean).join(", ");
       const keys = [b.key_holder_kind, b.key_contact_name, b.key_contact_phone].filter(Boolean).join(" · ");
       const lines = [
         ctx.moved ? "Visit changed · ভিজিট বদলেছে" : "New visit · নতুন ভিজিট",
@@ -677,7 +677,7 @@ serve(async (req) => {
       const to = new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10);
       const rows = await db.get(
         "bookings?select=id,ref,status,visit_date,time_slot,visit_at,live_link,door_verified_at,door_code_tries,door_code_locked_at,key_holder_kind,key_contact_name,key_contact_phone,notes,focus," +
-        "properties(label,kind,address,locality,pincode,floor_no,floors,bedrooms,living_rooms,kitchens,bathrooms,has_terrace,has_garden,occupancy)," +
+        "properties(label,kind,flat_no,building,address,locality,pincode,floor_no,floors,bedrooms,living_rooms,kitchens,bathrooms,has_terrace,has_garden,occupancy)," +
         "visit_videos(id,status,bytes,duration_s,started_at,completed_at)" +
         `&inspector_id=eq.${me.id}&status=in.(scheduled,visited)&visit_date=gte.${from}&visit_date=lte.${to}&order=visit_date.asc,visit_at.asc`);
       const photo = me.photo_path ? await storageLink("inspector-photos", me.photo_path, 86400) : null;

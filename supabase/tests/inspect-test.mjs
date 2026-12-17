@@ -20,6 +20,7 @@ const tomorrow = new Date(Date.now() + 29.5 * 3600e3).toISOString().slice(0, 10)
 const bk = (await admin.from("bookings").insert({ ref: "MB-INSPUI", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
   visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id,
   key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", live_link: "https://meet.google.com/abc-defg-hij" }).select().single()).data;
+await admin.from("properties").update({ flat_no: "Flat 2C", building: "Green Park Apartments", address: "12 Lake Road", locality: "Salt Lake", pincode: "700091" }).eq("id", place.id);
 const KEY = crypto.randomBytes(32).toString("base64url");
 await admin.from("inspector_links").upsert({ inspector_id: ins.id, key_hash: crypto.createHash("sha256").update(KEY).digest("hex") });
 
@@ -95,6 +96,11 @@ ok(p.d.getElementById("door-code") && !p.text().includes(bk.visit_code) && !p.te
 ok(p.d.querySelector(`[data-record="${bk.id}"]`).disabled && p.text().includes("Recording unlocks with the code"), "Record is locked until the code is typed");
 ok(p.d.querySelector('.key-call[href^="tel:+919830000000"]')?.textContent.includes("Call Bikash") && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "the key holder's call is a link beside their name, with the map");
 ok(p.d.querySelectorAll(".steps li").length === 8 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+{
+  const map = decodeURIComponent(p.d.querySelector('a[href^="https://www.google.com/maps/search/"]').getAttribute("href").split("query=")[1]);
+  ok(map === "Green Park Apartments, 12 Lake Road, Salt Lake, Kolkata, 700091", "the map searches the building, street, area and pin, without the flat number: " + map);
+  ok(p.text().includes("Flat 2C, Green Park Apartments, 12 Lake Road, Salt Lake, Kolkata 700091"), "the full address with the flat number is shown as text");
+}
 const jm = p.d.getElementById("join-meeting"), ch = p.d.getElementById("call-help");
 ok(jm?.getAttribute("href") === "https://meet.google.com/abc-defg-hij" && jm.textContent.includes("Join meeting") && p.text().includes("Show the owner your face and your ID card"),
   "Join meeting is its own button and opens the visit's Meet link, with what to do on it");

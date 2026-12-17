@@ -87,6 +87,10 @@ f.querySelector('[name=carpet_sqft]').value = "1050";
 f.querySelector('[name=pincode]').value = "700091";
 f.querySelector('[name=floor_no]').value = "3";
 f.querySelector('[name=key_holder]').value = "Caretaker";
+f.querySelector('[name=flat_no]').value = "Flat 2C";
+f.querySelector('[name=building]').value = "Green Park Apartments";
+f.querySelector('[name=address]').value = "12 Lake Road";
+ok(!f.querySelector('[name=flat_no]').closest('[data-for]').hidden, "a flat asks for its flat number apart from the building and street");
 ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=kmc_assessee_no]") && !!f.querySelector("[name=deed_file]"), "adding a place asks for the KMC number, deed and papers");
 f.requestSubmit();
 await sleep(300);
@@ -104,6 +108,7 @@ ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).in
   const files = (await admin.storage.from("ownership-docs").list(`${sess.user.id}/${row.id}`)).data || [];
   ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && files.length === 3,
     "the papers are sent with the place: 3 files, the numbers, waiting to be checked");
+  ok(row.flat_no === "Flat 2C" && row.building === "Green Park Apartments" && row.address === "12 Lake Road", "the flat number, building and street are saved apart");
   ok(text(p.d).includes("Papers sent · we're checking them"), "the place card says the papers are being checked");
 }
 ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹750 (launch offer)")), "place card shows its details and next price");
