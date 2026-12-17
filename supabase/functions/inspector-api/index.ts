@@ -74,7 +74,9 @@ async function savePhoto(req: Request, meta: any, owner: { booking_id?: string; 
   if (had) {
     // A photo sent again after a dropped answer.
     const same = owner.booking_id ? had.booking_id === owner.booking_id : had.test_id === owner.test_id;
-    return same ? json({ ok: true, id: had.id, already: true }) : json({ error: "BAD_PHOTO" }, 400);
+    if (!same) return json({ error: "BAD_PHOTO" }, 400);
+    if (typeof meta.note === "string") await db.update("visit_photos", { id: had.id }, { note: clip(meta.note, 300) || null });
+    return json({ ok: true, id: had.id, already: true });
   }
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (!bytes.length || bytes.length > PHOTO_MAX) return json({ error: "BAD_SIZE" }, 413);
@@ -82,7 +84,7 @@ async function savePhoto(req: Request, meta: any, owner: { booking_id?: string; 
   const col = owner.booking_id ? "booking_id" : "test_id";
   const ownerId = (owner.booking_id ?? owner.test_id)!;
   const count = await db.get(`visit_photos?select=id&${col}=eq.${ownerId}&limit=${PHOTOS_PER_VISIT}`);
-  if (count.length >= (owner.booking_id ? PHOTOS_PER_VISIT : PHOTOS_PER_TEST)) return json({ error: "TOO_MANY" }, 429);
+  if (count.length >= (owner.booking_id ? PHOTOS_PER_VISIT : PHOTOS_PER_TEST)) return json({ error: "TOO_MANY" }, 409);   // not 429: the phone sets these aside instead of retrying
   const path = `${owner.booking_id ? "visits/" + owner.booking_id : "tests/" + owner.test_id}/${meta.client_id}.jpg`;
   if (!(await storagePut("visit-photos", path, bytes, "image/jpeg"))) return json({ error: "STORAGE_REFUSED" }, 502);
   const row = await db.insert("visit_photos", {

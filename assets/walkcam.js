@@ -219,18 +219,19 @@
             <button type="button" class="btn small ghost" data-photo-remove="${esc(p.client_id)}">${esc(L.remove)}</button></div></div>`; }).join("")}`).join("")}
       <button class="btn" type="button" id="review-send">${esc(L.send)}</button></div>`;
     document.body.appendChild(box);
+    // Always from the phone's latest copy: the photo may have been sent since this screen opened.
     const save = async (id, note) => {
-      const p = mine.find((x) => x.client_id === id); if (!p) return;
+      const p = await get(id); if (!p || (p.note || "") === note.slice(0, 300)) return;
       p.note = note.slice(0, 300);
-      if (p.status === "done") p.note_dirty = true;
+      if (p.status === "done" || p.status === "rejected") p.note_dirty = p.status === "done";
       await put(p);
     };
     box.addEventListener("input", (e) => { const s = e.target.closest(".shot"); if (s && e.target.classList.contains("note")) save(s.dataset.photo, e.target.value); });
     box.addEventListener("click", async (e) => {
       const r = e.target.closest("[data-photo-remove]");
       if (r) {
-        const p = mine.find((x) => x.client_id === r.dataset.photoRemove);
-        if (p) { p.status = p.status === "done" ? "removing" : "removed"; p.blob = p.status === "removed" ? null : p.blob; await put(p); }
+        const p = await get(r.dataset.photoRemove);
+        if (p && p.status !== "rejected") { p.status = p.status === "done" ? "removing" : "removed"; p.blob = p.status === "removed" ? null : p.blob; await put(p); }
         r.closest(".shot").remove();
         pump(opts.transport);
         return;

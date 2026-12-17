@@ -765,3 +765,40 @@ const newSakha = (await boss.from("inspectors").insert({ name: "Fresh Sakha" }).
 const ns = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === newSakha.id);
 ok(ns && ns.visits === 0 && ns.ratings === 0 && ns.avg_stars === null, "a new sakha has no visits and no reviews yet " + JSON.stringify(ns));
 await boss.from("inspectors").delete().eq("id", newSakha.id);
+
+// Photos taken while recording: owners see only the ones attached to a published report's findings.
+{
+  const phs = [];
+  for (const cid of ["bph-one", "bph-two"]) {
+    const path = `visits/${bid}/${cid}.jpg`;
+    await admin.storage.from("visit-photos").upload(path, new Blob([new Uint8Array([0xff, 0xd8, 1])], { type: "image/jpeg" }), { contentType: "image/jpeg" });
+    phs.push((await admin.from("visit_photos").insert({ booking_id: bid, client_id: cid, rec_key: "rec-b", room: "Kitchen", at_s: 10, path, bytes: 3 }).select().single()).data.id);
+  }
+  const photosOf = async (cl, body) => { const r = await cl.functions.invoke("video-access", { body: { action: "photos", ...body } }); return r.error ? { status: r.error.context?.status } : { status: 200, photos: r.data.photos }; };
+  ok((await photosOf(a, { booking_id: bid })).photos?.length === 0, "an owner sees no photos that aren't attached to a finding");
+  await boss.from("reports").update({ findings: [{ s: "watch", t: "Damp, bedroom 2", p: [phs[0]] }] }).eq("booking_id", bid);
+  const seen = (await photosOf(a, { booking_id: bid })).photos || [];
+  ok(seen.length === 1 && seen[0].id === phs[0] && seen[0].rec_key === null && /visit-photos/.test(seen[0].url), "once attached and published, the owner sees that photo alone, with a private link");
+  const pubAt = (await boss.from("reports").select("published_at").eq("booking_id", bid).single()).data.published_at;
+  await boss.from("reports").update({ published_at: null }).eq("booking_id", bid);
+  ok((await photosOf(a, { booking_id: bid })).photos?.length === 0, "an unpublished report shows the owner no photos");
+  await boss.from("reports").update({ published_at: pubAt }).eq("booking_id", bid);
+  ok((await photosOf(b, { booking_id: bid })).status === 404, "another owner can't see them");
+  ok((await a.from("visit_photos").select("id")).data?.length === 0, "owners can't read the photo table directly");
+  ok((await a.storage.from("visit-photos").createSignedUrl(`visits/${bid}/bph-one.jpg`, 60)).error, "owners can't open the photo files directly");
+  const del = await a.functions.invoke("video-access", { body: { action: "photo_delete", photo_id: phs[0] } });
+  ok(del.error?.context?.status === 403 && (await admin.from("visit_photos").select("id").eq("id", phs[0])).data.length === 1, "only an admin can delete a photo");
+  ok((await photosOf(boss, { booking_id: bid })).photos?.length === 2, "the admin sees every photo of the visit");
+  ok((await photosOf(a, { test_id: crypto.randomUUID() })).status === 403, "owners can't see applicants' test photos");
+  // An applicant's test takes at most 40 photos; the 41st is refused for good (not "try later").
+  const key = crypto.randomBytes(32).toString("base64url");
+  const t = (await admin.from("camera_tests").insert({ key_hash: crypto.createHash("sha256").update(key).digest("hex"), name: "Cap Test" }).select().single()).data;
+  const send = (cid) => fetch(URL + "/functions/v1/inspector-api", { method: "POST", headers: { "Content-Type": "image/jpeg", "x-mb-key": key, "x-mb-photo": encodeURIComponent(JSON.stringify({ test: true, client_id: cid, room: "Room 1" })) }, body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7]) });
+  const first = await send("captest-0000");
+  ok(first.ok && (await admin.from("visit_photos").select("room").eq("test_id", t.id)).data?.[0]?.room === "Room 1", "a test photo is kept with the test " + first.status);
+  await admin.from("visit_photos").insert(Array.from({ length: 39 }, (_, i) => ({ test_id: t.id, client_id: "capfill-" + i + "-xx", path: `tests/${t.id}/f${i}.jpg`, bytes: 1 })));
+  const over = await send("captest-9999");
+  ok(over.status === 409 && (await over.json()).error === "TOO_MANY", "the 41st test photo is refused for good");
+  await admin.from("camera_tests").delete().eq("id", t.id);
+  await admin.from("visit_photos").delete().in("id", phs);
+}

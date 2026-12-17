@@ -1021,7 +1021,7 @@
   // Opens the recording with that rec_key (if it isn't playing yet) and moves it to the moment.
   async function jumpTo(btn) {
     const at = Number(btn.dataset.at) || 0;
-    const box = document.querySelector(`[data-rec="${CSS.escape(btn.dataset.rec)}"][data-walk]`);
+    const box = [...document.querySelectorAll("[data-walk][data-rec]")].find((x) => x.dataset.rec === btn.dataset.rec);
     if (!box) { toast("That recording isn't on this page."); return; }
     let vid = box.querySelector("video");
     if (!vid) {
@@ -1032,7 +1032,7 @@
     }
     const go = () => { try { vid.currentTime = at; } catch (e) { /* not seekable yet */ } vid.play().catch(() => {}); };
     if (vid.readyState >= 1) go(); else vid.addEventListener("loadedmetadata", go, { once: true });
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    box.scrollIntoView?.({ behavior: "smooth", block: "center" });
   }
   // The little pictures under a finding (admin's editor and the owner's report).
   const findingThumbs = (ids) => (ids || []).filter((id) => photoMap[id]).map((id) => `<a class="f-thumb" href="${esc(photoMap[id].url || "")}" target="_blank" rel="noopener noreferrer"><img src="${esc(photoMap[id].url || "")}" alt="Photo"></a>`).join("");

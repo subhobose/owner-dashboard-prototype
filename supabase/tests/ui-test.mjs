@@ -236,19 +236,31 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
   const mk = async (who, file) => (await admin.from("camera_tests").insert({ key_hash: "seed-" + who + Date.now(), name: who, status: "ready", storage: "drive", drive_file_id: file, mime: "video/mp4",
     started_at: new Date().toISOString(), completed_at: new Date().toISOString(), duration_s: 300 }).select().single()).data;
   const dA = await mk("Delete Me", "fgone1"), dB = await mk("Drive Refuses", "failfile1");
+  const jpg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])], { type: "image/jpeg" });
+  const tPath = `tests/${dA.id}/uitestphoto1.jpg`;
+  await admin.storage.from("visit-photos").upload(tPath, jpg(), { contentType: "image/jpeg" });
+  await admin.from("visit_photos").insert({ test_id: dA.id, client_id: "uitestphoto1", rec_key: dA.id, room: "Room 2", at_s: 75, path: tPath, bytes: 8, note: "Crack by the switch" });
+  await admin.from("camera_tests").update({ room_marks: [{ r: "Room 1", s: 0 }, { r: "Room 2", s: 70 }] }).eq("id", dA.id);
   a.w.location.hash = "#admin"; await a.until(() => !a.d.getElementById("phone-tests"));
   a.w.location.hash = "#admin/inspectors";
   await a.until(() => a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`));
+  ok(await a.until(() => a.d.querySelector(`#phone-tests [data-test="${dA.id}"] .test-photos img`)), "a test's photos show under its video");
+  {
+    const tr = a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`);
+    ok(tr.textContent.includes("Room 2") && tr.textContent.includes("Crack by the switch") && tr.querySelector('[data-act="photo-jump"][data-at="75"]') && tr.querySelector('.ph-chapters [data-act="photo-jump"][data-at="70"]'),
+      "grouped by room, with the note, a jump to the moment and where Room 2 starts in the video");
+  }
   const delA = a.d.querySelector(`#phone-tests [data-test="${dA.id}"] [data-act="test-del"]`);
   ok(delA && delA.textContent === "Delete", "each test video row has a Delete button");
   delA.click();
-  ok(delA.textContent.includes("delete it for good") && a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`).textContent.includes("deletes the video from Drive too"), "Delete asks first and says the Drive file goes too");
+  ok(delA.textContent.includes("delete it for good") && a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`).textContent.includes("deletes the video from Drive and its photos too"), "Delete asks first and says the Drive file and photos go too");
   ok((await admin.from("camera_tests").select("id").eq("id", dA.id)).data.length === 1, "nothing is deleted before the second tap");
   delA.click();
   ok(await a.until(() => !a.d.querySelector(`#phone-tests [data-test="${dA.id}"]`)), "the second tap deletes the row from the page");
   ok((await admin.from("camera_tests").select("id").eq("id", dA.id)).data.length === 0, "the test is gone from the database");
   const dl = await (await fetch(GM + "/_log")).json();
   ok(dl.some((x) => x.t === "delete" && x.file === "fgone1"), "its video file is deleted from Drive");
+  ok((await admin.from("visit_photos").select("id").eq("test_id", dA.id)).data.length === 0 && !(await admin.storage.from("visit-photos").download(tPath)).data, "and its photos go too, from storage as well");
   const delB = a.d.querySelector(`#phone-tests [data-test="${dB.id}"] [data-act="test-del"]`);
   delB.click(); delB.click();
   ok(await a.until(() => !delB.disabled && delB.textContent.includes("delete it for good")), "when Drive refuses, the button comes back");
@@ -414,9 +426,35 @@ await admin.storage.from("visit-videos").upload(vKey, new Blob([new Uint8Array(2
 await admin.from("visit_videos").insert({ booking_id: bRow.id, inspector_id: bRow.inspector_id, object_key: vKey, mime: "video/mp4", status: "ready",
   bytes: 2048, duration_s: 640, started_at: "2027-01-10T05:02:00Z", ended_at: "2027-01-10T05:12:40Z", start_lat: 22.58, start_lng: 88.41, start_accuracy_m: 8,
   end_lat: 22.5801, end_lng: 88.4101, completed_at: new Date().toISOString() });
+// Photos the sakha took while recording (taking them is covered by inspect-test.mjs)
+const vRow = (await admin.from("visit_videos").select("id").eq("booking_id", bRow.id).single()).data;
+await admin.from("visit_videos").update({ rec_key: "rec-ui-1", room_marks: [{ r: "Entrance", s: 0 }, { r: "Bedroom 2", s: 95 }, { r: "Kitchen", s: 300 }] }).eq("id", vRow.id);
+const phIds = {};
+for (const [cid, room, kind, at, note] of [["uiph-damp", "Bedroom 2", "photo", 120, "Damp above the window"], ["uiph-meter", "Kitchen", "meter", 310, null], ["uiph-extra", "Kitchen", "photo", 330, null], ["uiph-del", "Entrance", "photo", 20, null]]) {
+  const path = `visits/${bRow.id}/${cid}.jpg`;
+  await admin.storage.from("visit-photos").upload(path, new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5])], { type: "image/jpeg" }), { contentType: "image/jpeg" });
+  phIds[cid] = (await admin.from("visit_photos").insert({ booking_id: bRow.id, inspector_id: bRow.inspector_id, client_id: cid, rec_key: "rec-ui-1", room, kind, at_s: at, path, bytes: 5, note }).select().single()).data.id;
+}
 const av = await page("#admin/" + ref, true);
 ok(await av.until(() => text(av.d).includes("Walkthrough recordings") && text(av.d).includes("Uploaded") && av.d.querySelector('a[href="https://www.google.com/maps?q=22.580000,88.410000"]')), "admin sees the recording with its phone time, our time and a map link");
 ok(text(av.d).includes("11 min") && text(av.d).includes("from start") && text(av.d).includes("The owner can already watch it"), "with its length and how far the phone moved");
+{
+  ok(await av.until(() => av.d.querySelector("#photos-admin .ph img")), "admin sees the photos from the visit");
+  const pc = av.d.getElementById("photos-admin");
+  const rooms = [...pc.querySelectorAll(".ph-room > div b")].map((x) => x.textContent);
+  ok(rooms.join(",") === "Bedroom 2,Kitchen,Entrance,Meter" || (rooms.includes("Bedroom 2") && rooms.includes("Kitchen") && rooms[rooms.length - 1] === "Meter"), "grouped by room, with meter readings last: " + rooms.join(", "));
+  ok(pc.textContent.includes("Damp above the window") && pc.querySelector('[data-act="photo-jump"][data-at="120"]')?.textContent.includes("2:00"), "each photo shows its note and the moment in the video");
+  ok(await av.until(() => av.d.querySelector('#walk-admin .ph-chapters [data-at="95"]')?.textContent.includes("Bedroom 2 1:35")), "the recording lists where each room starts");
+  pc.querySelector('[data-act="photo-jump"][data-at="120"]').click();
+  ok(await av.until(() => av.d.querySelector('#walk-admin [data-rec="rec-ui-1"] video')), "▶ on a photo opens its recording, to play from that moment");
+  const del = pc.querySelector(`[data-photo="${phIds["uiph-del"]}"] [data-act="photo-del"]`);
+  del.click();
+  ok(del.textContent.includes("Yes, delete") && (await admin.from("visit_photos").select("id").eq("id", phIds["uiph-del"])).data.length === 1, "deleting a photo asks first");
+  del.click();
+  ok(await av.until(() => !pc.querySelector(`[data-photo="${phIds["uiph-del"]}"]`)), "the second tap takes it off the page");
+  ok((await admin.from("visit_photos").select("id").eq("id", phIds["uiph-del"])).data.length === 0 && !(await admin.storage.from("visit-photos").download(`visits/${bRow.id}/uiph-del.jpg`)).data, "and deletes it from storage too");
+}
+av.w.close();
 const ow = await page("#booking/" + ref, true);
 ok(await ow.until(() => ow.d.querySelector(".walk-card [data-act=play-walk]")), "owner sees the walkthrough before any report is written");
 ow.d.querySelector(".walk-card [data-act=play-walk]").click();
@@ -441,6 +479,28 @@ own = await page("#booking/" + ref, true);
 ok(await own.until(() => text(own.d).includes("Mostly fine. One damp patch to watch.")), "owner sees the published report");
 ok(await own.until(() => own.d.querySelector("iframe") && own.d.querySelector("iframe").src === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), "YouTube link plays embedded");
 ok(own.d.querySelector(".report-text").innerHTML.includes("<br>"), "summary keeps line breaks");
+{
+  // (The owner here is also the admin; backend-test.mjs checks that owners see only attached photos.)
+  const ap = await page("#admin/" + ref, true);
+  await ap.until(() => ap.d.querySelector("#photos-admin .ph img") && ap.d.querySelectorAll("#findings .f-row").length === 2);
+  ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-damp"]}"] [data-act="photo-attach"]`).click();
+  const pick = ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-damp"]}"] .ph-pick`);
+  ok(pick && pick.textContent.includes("1. Bedroom 2: damp patch, north wall") && pick.textContent.includes("New finding from this photo"), "Attach to a finding lists the report's findings, or makes a new one");
+  pick.querySelector('[data-row="0"]').click();
+  ok(ap.d.querySelectorAll("#findings .f-row")[0].querySelector(".f-photos img"), "the photo shows under that finding");
+  ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-meter"]}"] [data-act="photo-attach"]`).click();
+  ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-meter"]}"] [data-row="new"]`).click();
+  const fr = ap.d.querySelectorAll("#findings .f-row");
+  ok(fr.length === 3 && fr[2].querySelector(".f-t").value.startsWith("Meter") && fr[2].querySelector(".f-photos img"), "a new finding can start from a photo");
+  fr[2].querySelector(".f-t").value = "Meter reads 04512 units";
+  fr[2].querySelector(".f-s").value = "ok";
+  ap.d.querySelector('#report-form [data-publish="1"]').click();
+  const saved = await (async () => { for (let i = 0; i < 80; i++) { const r = (await admin.from("reports").select("findings").eq("booking_id", bRow.id).single()).data; if (r.findings.length === 3) return r; await sleep(100); } })();
+  ok(saved && saved.findings[0].p?.[0] === phIds["uiph-damp"] && saved.findings[2].p?.[0] === phIds["uiph-meter"] && !saved.findings[1].p, "publishing saves which photo goes with which finding");
+  const o2 = await page("#booking/" + ref, true);
+  ok(await o2.until(() => o2.d.querySelectorAll(".f-thumbs img").length === 2), "the owner's report shows each photo under its finding");
+  ap.w.close(); o2.w.close();
+}
 // Feedback on the sakha: a pop-up a moment after the report opens, stars first, then what went well
 ok(await own.until(() => own.d.getElementById("fb-form") && own.d.getElementById("sheet-bg").classList.contains("open"), 6000), "a feedback pop-up opens once the report is there");
 const fbf = own.d.getElementById("fb-form");

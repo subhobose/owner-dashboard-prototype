@@ -48,6 +48,12 @@ async function open(hash, page = "inspect.html") {
       w.indexedDB = indexedDB; w.IDBKeyRange = IDBKeyRange; w.Blob = Blob;
       w.fetch = (...a) => fetch(...a); w.scrollTo = () => {};
       w.HTMLMediaElement.prototype.play = () => Promise.resolve();
+      // A camera frame for the Photo button: the canvas gives back a small JPEG.
+      Object.defineProperty(w.HTMLVideoElement.prototype, "videoWidth", { get: () => 1920 });
+      Object.defineProperty(w.HTMLVideoElement.prototype, "videoHeight", { get: () => 1080 });
+      w.HTMLCanvasElement.prototype.getContext = function () { return { drawImage() {} }; };
+      w.HTMLCanvasElement.prototype.toBlob = function (cb, type) { setTimeout(() => cb(new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...crypto.randomBytes(2000), 0xff, 0xd9])], { type })), 5); };
+      w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
       const track = { stop() {}, addEventListener() {}, label: "camera2 0, facing back", getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
       Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [track], getVideoTracks: () => [track] }) } });
       Object.defineProperty(w.navigator, "geolocation", { value: { getCurrentPosition: (ok) => setTimeout(() => ok({ coords: { latitude: 22.6, longitude: 88.4, accuracy: 10 } }), 20) } });
@@ -305,6 +311,117 @@ ok(await until(() => pt.text().includes("This link doesn't work")), "after Chang
 pt.close();
 await admin.from("camera_tests").delete().in("id", shared);
 await admin.from("camera_test_share").delete().eq("id", 1);
+
+// 7. Photos while recording: rooms in any order, Photo and Meter without stopping, a review after Stop.
+const PAPI = "http://127.0.0.1:54321/functions/v1/inspector-api";
+const bk3 = (await admin.from("bookings").insert({ ref: "MB-INSPPH", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
+  visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id,
+  door_verified_at: new Date().toISOString(), door_verified_by: ins.id, door_verified_how: "admin" }).select().single()).data;
+p.close();
+p = await open("#k=" + KEY);
+(await until(() => p.d.querySelector(`[data-visit="${bk3.id}"]`))).click();
+await until(() => p.d.querySelector(`[data-record="${bk3.id}"]`));
+p.d.querySelector(`[data-record="${bk3.id}"]`).click();
+const chips = () => [...p.d.querySelectorAll("#rooms .chip")].map((c) => c.textContent.replace("📍", "").trim());
+ok(await until(() => p.d.querySelector(".cam #rooms .chip.on")) && p.d.querySelector("#rooms .chip.on").textContent.includes("Entrance"), "recording starts at the entrance, with room buttons along the top");
+ok(["Living room", "Bedroom", "Kitchen", "Bathroom", "Balcony", "Other"].every((r) => chips().includes(r)), "every kind of room is a button, to tap in any order: " + chips().join(", "));
+ok(p.d.getElementById("look").textContent.includes("the door and its lock") && p.d.getElementById("look").textContent.includes("Say out loud what you see"), "a few reminders for the room, and to say out loud what they see");
+ok(p.d.getElementById("photo") && p.d.getElementById("meter") && p.d.getElementById("stop"), "Photo and Meter buttons sit beside Stop");
+await sleep(2100);
+p.d.querySelector('#rooms [data-room="Bedroom"]').click();
+ok(p.d.querySelector("#rooms .chip.on").textContent.includes("Bedroom") && p.d.getElementById("look").textContent.includes("behind the cupboard"), "tapping Bedroom moves to it, with bedroom reminders");
+const addB = p.d.querySelector('#rooms [data-room-add="Bedroom"]');
+ok(addB && addB.textContent.includes("Another bedroom"), "there's a button for another bedroom");
+await sleep(2100);
+addB.click();
+ok(p.d.querySelector("#rooms .chip.on").textContent.includes("Bedroom 2"), "it becomes Bedroom 2");
+p.d.getElementById("photo").click();
+ok(await until(() => !p.d.getElementById("shots").hidden && p.d.querySelector("#shots b").textContent === "1"), "Photo takes a picture without stopping, and counts it");
+const ph1 = await until(async () => (await admin.from("visit_photos").select("*").eq("booking_id", bk3.id)).data?.[0]);
+ok(ph1 && ph1.room === "Bedroom 2" && ph1.kind === "photo" && ph1.width === 1920 && ph1.inspector_id === ins.id && ph1.at_s >= 4, "the photo reaches the office straight away, tagged Bedroom 2 and the moment in the video");
+const ph1file = ph1 && (await admin.storage.from("visit-photos").download(ph1.path)).data;
+const ph1bytes = ph1file && new Uint8Array(await ph1file.arrayBuffer());
+ok(ph1bytes && ph1bytes[0] === 0xff && ph1bytes[1] === 0xd8 && ph1bytes.length === Number(ph1.bytes), "the picture itself is in private storage");
+await sleep(2100);
+p.d.querySelector('#rooms [data-room="Kitchen"]').click();
+await sleep(600);
+p.d.getElementById("meter").click();
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk3.id).eq("kind", "meter")).data?.length === 1), "Meter takes a meter photo");
+await sleep(600);
+p.d.getElementById("photo").click();
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk3.id)).data?.length === 3), "a third photo in the kitchen");
+p.d.getElementById("stop").click(); p.d.getElementById("really").click();
+ok(await until(() => p.d.getElementById("walk-review")), "after Stop, the photos show for a last look");
+const rv = p.d.getElementById("walk-review");
+ok(rv.textContent.includes("Bedroom 2") && rv.textContent.includes("Kitchen") && rv.textContent.includes("Meter") && rv.querySelectorAll(".shot").length === 3, "grouped by room, with the meter on its own");
+const shots = [...rv.querySelectorAll(".shot")];
+shots[0].querySelector(".note").value = "Damp patch above the window";
+shots[0].querySelector(".note").dispatchEvent(new p.w.Event("input", { bubbles: true }));
+const gone = shots.find((x) => x.closest("h2") || true) && shots[2];
+const goneId = gone.dataset.photo;
+gone.querySelector("[data-photo-remove]").click();
+await sleep(300);
+p.d.getElementById("review-send").click();
+ok(await until(() => p.text().includes("Video saved on the phone")), "Send goes on to the saved video");
+p.d.querySelector('[data-act="close-home"]').click();
+const v3 = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk3.id).eq("status", "ready").maybeSingle()).data, 30000);
+ok(v3 && v3.rec_key && v3.rec_key === ph1.rec_key, "the video carries the same recording key as its photos, for jumping to a moment");
+ok(v3 && Array.isArray(v3.room_marks) && v3.room_marks.map((m) => m.r).join(",") === "Entrance,Bedroom,Bedroom 2,Kitchen" && v3.room_marks[1].s >= 2, "the video keeps where each room starts: " + JSON.stringify(v3?.room_marks));
+ok(await until(async () => (await admin.from("visit_photos").select("note").eq("id", ph1.id).single()).data.note === "Damp patch above the window"), "the note typed on the review reaches the office");
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("client_id", goneId)).data.length === 0), "a photo removed on the review is gone from the office too");
+ok(await until(() => p.text().includes("Photos: 2 of 2 sent")), "the uploads card says how many photos were sent: " + (p.d.querySelector(".photos-line")?.textContent || ""));
+// The server's own checks
+{
+  const post = (meta, body, key = KEY) => fetch(PAPI, { method: "POST", headers: { "Content-Type": "image/jpeg", "x-mb-key": key, "x-mb-photo": encodeURIComponent(JSON.stringify(meta)) }, body });
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  let r = await post({ booking_id: bk3.id, client_id: "notjpeg-" + Date.now() }, Buffer.from("GIF89a....."));
+  ok(r.status === 400 && (await r.json()).error === "BAD_TYPE", "the server takes JPEG pictures only");
+  const bk4 = (await admin.from("bookings").insert({ ref: "MB-INSPNC", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
+    visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id }).select().single()).data;
+  r = await post({ booking_id: bk4.id, client_id: "nocheck-" + Date.now() }, jpg);
+  ok(r.status >= 400 && r.status < 500 && r.status !== 429 && (await admin.from("visit_photos").select("id").eq("booking_id", bk4.id)).data.length === 0, "no photo before the check-in at the door (" + r.status + ")");
+  r = await post({ booking_id: bk3.id, client_id: "wrongkey-" + Date.now() }, jpg, "x".repeat(43));
+  ok(r.status === 401, "a wrong link can't send photos");
+  const cid = "again-" + Date.now();
+  r = await post({ booking_id: bk3.id, client_id: cid, room: "Balcony" }, jpg);
+  const r2 = await post({ booking_id: bk3.id, client_id: cid, room: "Balcony" }, jpg);
+  ok(r.ok && r2.ok && (await r2.json()).already && (await admin.from("visit_photos").select("id").eq("client_id", cid)).data.length === 1, "a photo sent twice is kept once");
+  await admin.from("bookings").delete().eq("id", bk4.id);
+}
+ok(p.w.MBWalk.roomName("Kitchen", "bn") !== "Kitchen" && p.w.MBWalk.W.bn.photo === "ছবি", "rooms and buttons have Bengali words");
+
+// 8. The same screen on the applicant's 5-minute test, with just Room 1 and Room 2.
+const PK = tkey();
+const pRow = (await admin.from("camera_tests").insert({ key_hash: hash(PK) }).select().single()).data;
+pt = await open("#t=" + PK, "phone-test.html");
+await until(() => pt.d.getElementById("who"));
+pt.d.getElementById("who").value = "Photo Tester";
+pt.d.querySelector('[data-act="record"]').click();
+ok(await until(() => pt.d.querySelector(".cam #rooms .chip")), "the test opens the same recording screen");
+const tchips = [...pt.d.querySelectorAll("#rooms .chip")].map((c) => c.textContent.replace("📍", "").trim());
+ok(tchips.join(",") === "Room 1,Room 2" && !pt.d.querySelector("[data-room-add]") && pt.text().includes("/ 5:00"), "the test's rooms are just Room 1 and Room 2: " + tchips.join(", "));
+pt.d.getElementById("photo").click();
+await until(async () => (await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data?.length === 1);
+await sleep(2100);
+pt.d.querySelector('#rooms [data-room="Room 2"]').click();
+await sleep(600);
+pt.d.getElementById("photo").click();
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data?.length === 2), "test photos upload straight away while recording");
+pt.d.getElementById("stop").click(); pt.d.getElementById("really").click();
+ok(await until(() => pt.d.getElementById("walk-review")), "the test shows the same photo review after Stop");
+const tsh = pt.d.querySelector("#walk-review .shot .note");
+tsh.value = "Crack near the switch"; tsh.dispatchEvent(new pt.w.Event("input", { bubbles: true }));
+pt.d.getElementById("review-send").click();
+const pDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", pRow.id).single()).data; return r.status === "ready" && r; }, 30000);
+ok(pDone && JSON.stringify(pDone.room_marks.map((m) => m.r)) === '["Room 1","Room 2"]', "the test video keeps when Room 2 started: " + JSON.stringify(pDone?.room_marks));
+const tph = (await admin.from("visit_photos").select("*").eq("test_id", pRow.id).order("at_s")).data;
+ok(tph.length === 2 && tph[0].room === "Room 1" && tph[1].room === "Room 2" && tph[0].booking_id === null, "the test photos are kept with the test, by room");
+ok(await until(async () => (await admin.from("visit_photos").select("note").eq("test_id", pRow.id).eq("note", "Crack near the switch")).data.length === 1), "the note from the test's review reaches the office");
+ok(await until(() => pt.text().includes("Sent to mamaBARI") && pt.text().includes("Photos: 2 of 2 sent")), "the test page says the video and both photos were sent");
+pt.close();
+await admin.from("camera_tests").delete().eq("id", pRow.id);
+ok((await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data.length === 0, "deleting a test takes its photo rows with it");
+await admin.from("bookings").delete().eq("id", bk3.id);
 
 for (const x of [p, bad]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 await admin.from("bookings").delete().eq("id", bk.id);

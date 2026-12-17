@@ -8,7 +8,7 @@
 const ORIGIN = Deno.env.get("SITE_ORIGIN") ?? "*";
 const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset, x-mb-test",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset, x-mb-test, x-mb-photo",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -67,6 +67,25 @@ async function storageLink(bucket: string, path: string, expires = 3600): Promis
   if (!res.ok) return null;
   const d = await res.json();
   return d.signedURL ? `${BASE}/storage/v1${d.signedURL}` : null;
+}
+
+// Puts a file into a private Storage bucket (replacing one at the same path). Returns true when stored.
+async function storagePut(bucket: string, path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+  const res = await fetch(`${BASE}/storage/v1/object/${bucket}/${path}`, {
+    method: "POST", headers: { ...keyHeaders(), "Content-Type": type, "x-upsert": "true", "cache-control": "3600" }, body: bytes,
+  });
+  if (!res.ok) console.error("storage put", res.status, await res.text().catch(() => ""));
+  else await res.body?.cancel();
+  return res.ok;
+}
+// Removes files from a Storage bucket. Missing files are fine.
+async function storageRemove(bucket: string, paths: string[]): Promise<boolean> {
+  if (!paths.length) return true;
+  const res = await fetch(`${BASE}/storage/v1/object/${bucket}`, {
+    method: "DELETE", headers: { ...keyHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: paths }),
+  });
+  await res.body?.cancel();
+  return res.ok;
 }
 
 // Returns the signed-in user ({ id, email }) for this request, or null.
@@ -615,7 +634,11 @@ async function inspectorLinkUrl(inspectorId: string) {
 //   test_link  →                   admins only: a one-time phone test link for a sakha applicant (48 hours, one video)
 //   test_share → { reset? }        admins only: the one shared phone test link for every applicant
 //   test_play  → { test_id }       admins only: plays that test's video
-//   test_delete → { test_id }      admins only: deletes that test and its video file (Drive or S3) for good
+//   test_delete → { test_id }      admins only: deletes that test, its video file (Drive or S3) and its photos for good
+//   photos     → { booking_id } or { test_id }  photos taken during the recording, with links that work
+//                for 3 hours. Admins get every photo; the owner only those attached to a finding in
+//                their published report.
+//   photo_delete → { photo_id }    admins only: deletes one photo
 // GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
 //                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
 
@@ -734,7 +757,41 @@ serve(async (req) => {
       await r?.body?.cancel().catch(() => {});
       if (!r || (!r.ok && r.status !== 404)) return json({ error: "Couldn't delete the video from storage." }, 502);
     }
+    const shots = await db.get(`visit_photos?select=path&test_id=eq.${v.id}`);
+    if (shots.length && !(await storageRemove("visit-photos", shots.map((x: any) => x.path)))) return json({ error: "Couldn't delete the test's photos." }, 502);
     await db.del("camera_tests", { id: v.id });
+    return json({ ok: true });
+  }
+
+  if (body.action === "photos") {
+    const cols = "id,booking_id,test_id,rec_key,kind,room,at_s,taken_at,path,width,height,note,created_at";
+    let rows: any[] = [];
+    if (isUuid(body.test_id)) {
+      if (!admin) return json({ error: "Admins only" }, 403);
+      rows = await db.get(`visit_photos?select=${cols}&test_id=eq.${body.test_id}&order=created_at`);
+    } else if (isUuid(body.booking_id)) {
+      rows = await db.get(`visit_photos?select=${cols}&booking_id=eq.${body.booking_id}&order=created_at`);
+      if (!admin) {
+        const b = await db.one("bookings", "owner_id", { id: body.booking_id });
+        if (!b || b.owner_id !== user.id) return json({ error: "No such visit" }, 404);
+        const rep = await db.one("reports", "findings,published_at", { booking_id: body.booking_id });
+        const shown = new Set<string>();
+        if (rep?.published_at && Array.isArray(rep.findings)) for (const f of rep.findings) for (const id of (Array.isArray(f?.p) ? f.p : [])) shown.add(String(id));
+        rows = rows.filter((x) => shown.has(x.id)).map((x) => ({ ...x, rec_key: null }));
+      }
+    } else return json({ error: "No such visit" }, 404);
+    const photos = [];
+    for (const x of rows) photos.push({ ...x, path: undefined, url: await storageLink("visit-photos", x.path, 3 * 3600) });
+    return json({ photos });
+  }
+
+  if (body.action === "photo_delete") {
+    if (!admin) return json({ error: "Admins only" }, 403);
+    if (!isUuid(body.photo_id)) return json({ ok: true, gone: true });
+    const p = await db.one("visit_photos", "id,path", { id: body.photo_id });
+    if (!p) return json({ ok: true, gone: true });
+    if (!(await storageRemove("visit-photos", [p.path]))) return json({ error: "Couldn't delete the photo." }, 502);
+    await db.del("visit_photos", { id: p.id });
     return json({ ok: true });
   }
 
