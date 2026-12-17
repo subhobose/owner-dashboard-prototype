@@ -5,7 +5,7 @@
 const ORIGIN = Deno.env.get("SITE_ORIGIN") ?? "*";
 export const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-mb-key, x-mb-video, x-mb-offset, x-mb-test",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };

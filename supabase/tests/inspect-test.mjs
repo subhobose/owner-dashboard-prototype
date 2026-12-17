@@ -38,17 +38,17 @@ const puts = [];            // every part PUT: part number
 let holdPart = 0;           // a part number whose PUT never answers, to cut an upload halfway
 const net = { hideRange: false, blockGoogle: false, direct: 0, proxied: 0 };  // how the phone sees Google
 
-async function open(hash) {
+async function open(hash, page = "inspect.html") {
   const vc = new VirtualConsole();
   const errors = [];
   vc.on("jsdomError", (e) => { if (!/Not implemented|Could not load/.test(e.message)) errors.push(e.message); });
-  const dom = await JSDOM.fromURL("http://127.0.0.1:8000/inspect.html" + hash, {
+  const dom = await JSDOM.fromURL("http://127.0.0.1:8000/" + page + hash, {
     runScripts: "dangerously", resources: new Loader(), pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.indexedDB = indexedDB; w.IDBKeyRange = IDBKeyRange; w.Blob = Blob;
       w.fetch = (...a) => fetch(...a); w.scrollTo = () => {};
       w.HTMLMediaElement.prototype.play = () => Promise.resolve();
-      const track = { stop() {}, addEventListener() {} };
+      const track = { stop() {}, addEventListener() {}, label: "camera2 0, facing back", getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }) };
       Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [track], getVideoTracks: () => [track] }) } });
       Object.defineProperty(w.navigator, "geolocation", { value: { getCurrentPosition: (ok) => setTimeout(() => ok({ coords: { latitude: 22.6, longitude: 88.4, accuracy: 10 } }), 20) } });
       Object.defineProperty(w.navigator, "storage", { value: { persist: async () => true, estimate: async () => ({ quota: 5e10, usage: 0 }) } });
@@ -202,6 +202,71 @@ ok(dv2 && net.proxied >= 2 && lg2.filter((x) => x.t === "piece").every((x) => x.
 net.blockGoogle = false; net.hideRange = false;
 await admin.from("google_link").delete().eq("id", 1);
 await admin.from("bookings").delete().eq("id", bk2.id);
+
+// 6. The phone camera test for applicants: a one-time link, their own name, the live camera only.
+const API = "http://127.0.0.1:54321/functions/v1/inspector-api";
+const tkey = () => crypto.randomBytes(32).toString("base64url");
+const hash = (k) => crypto.createHash("sha256").update(k).digest("hex");
+const TK = tkey();
+const tRow = (await admin.from("camera_tests").insert({ key_hash: hash(TK) }).select().single()).data;
+let pt = await open("#t=" + TK, "phone-test.html");
+ok(await until(() => pt.text().includes("Phone camera test") && pt.d.getElementById("who")), "the test link opens the phone test page with a name box");
+ok(pt.w.location.hash === "", "the test key is taken out of the address bar");
+ok(!pt.d.querySelector('input[type="file"]') && pt.text().includes("You can't send a saved video"), "there's no way to pick a saved file, and the page says so");
+ok((await admin.from("camera_tests").select("opened_at").eq("id", tRow.id).single()).data.opened_at, "admin can see the link was opened");
+{
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: TK, test: true, action: "start", mime: "video/mp4", started_at: new Date().toISOString(), bytes: 100 }) });
+  ok(r.status === 400 && (await r.json()).error === "NO_NAME", "the server refuses a test video with no name");
+}
+pt.d.querySelector('[data-act="record"]').click();
+ok(await until(() => pt.text().includes("Type your full name first")) && !pt.d.querySelector(".cam"), "recording needs their name first");
+pt.d.getElementById("who").value = "Anil Kumar Pal";
+pt.d.querySelector('[data-act="record"]').click();
+ok(await until(() => pt.d.querySelector(".cam #stop")) && pt.text().includes("/ 10:00"), "the live camera opens with a 10-minute target");
+await sleep(300);
+pt.d.getElementById("stop").click();
+ok(await until(() => pt.text().includes("of the 10 minutes. Finish anyway?")), "stopping early says it's short of 10 minutes");
+pt.d.getElementById("really").click();
+const tDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", tRow.id).single()).data; return r.status === "ready" && r; }, 30000);
+ok(tDone && tDone.name === "Anil Kumar Pal" && tDone.width === 1920 && tDone.height === 1080 && Number(tDone.frame_rate) === 30 && tDone.storage === "s3" && tDone.duration_s >= 0,
+  "the video uploads with their name, the resolution and the phone");
+const tFile = tDone && (await admin.storage.from("visit-videos").download(tDone.object_key)).data;
+ok(tFile && tFile.size === Number(tDone.bytes) && tFile.size > 8 * 1024 * 1024, "the whole test video reached storage (" + tFile?.size + " bytes)");
+ok(await until(() => pt.text().includes("Sent to mamaBARI") && pt.text().includes("1920×1080")), "the page says it was sent and shows the video size");
+pt.close();
+pt = await open("#t=" + TK, "phone-test.html");
+ok(await until(() => pt.text().includes("This test is already done")) && !pt.d.querySelector('[data-act="record"]'), "the link can't record a second video");
+{
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: TK, test: true, action: "start", name: "X Y", mime: "video/mp4", started_at: new Date().toISOString(), bytes: 100 }) });
+  ok(r.status === 409, "the server refuses a second video on a used link");
+  const r2 = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: TK, test: true, action: "me" }) });
+  ok(r2.status === 400, "a test link can't reach a sakha's visits");
+}
+pt.close();
+const OLD = tkey();
+await admin.from("camera_tests").insert({ key_hash: hash(OLD), expires_at: new Date(Date.now() - 60000).toISOString() });
+pt = await open("#t=" + OLD, "phone-test.html");
+ok(await until(() => pt.text().includes("This link has run out")), "a link older than 48 hours has run out");
+pt.close();
+// With Drive connected, the test video lands in the storage Drive and is shared with the admins.
+await admin.from("google_link").upsert({ id: 1, email: "store@example.test", refresh_token: "rt1", folder_id: "folder1",
+  scopes: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send", connected_at: new Date().toISOString() });
+await fetch(M + "/_reset");
+const DK = tkey();
+const dRow = (await admin.from("camera_tests").insert({ key_hash: hash(DK) }).select().single()).data;
+pt = await open("#t=" + DK, "phone-test.html");
+await until(() => pt.d.getElementById("who"));
+pt.d.getElementById("who").value = "Rina Das";
+pt.d.querySelector('[data-act="record"]').click();
+await until(() => pt.d.getElementById("stop")); await sleep(300);
+pt.d.getElementById("stop").click(); pt.d.getElementById("really").click();
+const dDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", dRow.id).single()).data; return r.status === "ready" && r; }, 30000);
+ok(dDone && dDone.storage === "drive" && Number(dDone.bytes) > 8 * 1024 * 1024 && dDone.name === "Rina Das", "with Drive connected, the test video lands in Drive");
+const lg3 = await (await fetch(M + "/_log")).json();
+ok(lg3.some((x) => x.t === "share"), "the test video is shared with the admins on Drive");
+pt.close();
+await admin.from("google_link").delete().eq("id", 1);
+await admin.from("camera_tests").delete().in("id", [tRow.id, dRow.id]);
 
 for (const x of [p, bad]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 await admin.from("bookings").delete().eq("id", bk.id);

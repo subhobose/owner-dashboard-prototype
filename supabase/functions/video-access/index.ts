@@ -4,12 +4,14 @@
 //   issue_link → { inspector_id }  admins only: makes (or replaces) an inspector's private phone link key
 //   share      → { video_id }      admins only: share a Drive video with the owner again (after
 //                                    they sign in with a Google address, say)
+//   test_link  →                   admins only: a one-time phone test link for a sakha applicant (48 hours, one video)
+//   test_play  → { test_id }       admins only: plays that test's video
 // GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
 //                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
 import { cors, db, hmacHex, json, requestUser, safeEqual, serve } from "../_shared/common.ts";
 import { presign, s3Ready } from "../_shared/s3.ts";
 import { drive } from "../_shared/google.ts";
-import { googleAccess, issueInspectorKey } from "../_shared/settings.ts";
+import { googleAccess, issueInspectorKey, randomKey, sha256hex } from "../_shared/settings.ts";
 
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/.test(v);
 
@@ -29,7 +31,8 @@ async function stream(req: Request) {
   if (!isUuid(id) || !e || !sig) return plain("No such video.", 404);
   if (!safeEqual(sig, await hmacHex(SIGN_KEY, `${id}.${e}`))) return plain("No such video.", 404);
   if (e * 1000 < Date.now()) return plain("This video link has run out. Go back to your dashboard and press Play again.", 403);
-  const v = await db.one("visit_videos", "id,status,storage,drive_file_id,mime", { id });
+  // A visit video, or an applicant's phone test.
+  const v = await db.one("visit_videos", "id,status,storage,drive_file_id,mime", { id }) ?? await db.one("camera_tests", "id,status,storage,drive_file_id,mime", { id });
   if (!v || v.status !== "ready" || v.storage !== "drive" || !v.drive_file_id) return plain("No such video.", 404);
   const g = await googleAccess();
   if (!g) return plain("The video can't be reached right now.", 503);
@@ -77,6 +80,28 @@ serve(async (req) => {
     if (!insp) return json({ error: "No such inspector" }, 404);
     // One link per inspector: a new one replaces the old, which stops working at once.
     return json({ key: await issueInspectorKey(insp.id) });
+  }
+
+  if (body.action === "test_link") {
+    if (!admin) return json({ error: "Admins only" }, 403);
+    // The applicant types their own name on the test page.
+    const key = randomKey();
+    const row = await db.insert("camera_tests", { key_hash: await sha256hex(key), created_by: user.id });
+    const id = Array.isArray(row) ? row[0]?.id : row?.id;
+    return json({ key, id: id ?? null });
+  }
+
+  if (body.action === "test_play") {
+    if (!admin) return json({ error: "Admins only" }, 403);
+    if (!isUuid(body.test_id)) return json({ error: "No such video" }, 404);
+    const v = await db.one("camera_tests", "id,object_key,mime,status,storage,drive_file_id", { id: body.test_id });
+    if (!v || v.status !== "ready") return json({ error: "No such video" }, 404);
+    if (v.storage === "drive") return json({
+      kind: "drive", url: await streamUrl(v.id), embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
+      open: `https://drive.google.com/file/d/${v.drive_file_id}/view`, mime: v.mime,
+    });
+    if (!s3Ready()) return json({ error: "Video storage isn't set up yet." }, 503);
+    return json({ url: await presign("GET", v.object_key, {}, 3 * 3600), mime: v.mime });
   }
 
   if (body.action === "share") {

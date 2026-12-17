@@ -205,8 +205,24 @@ ok(!a.d.querySelector('[name=new_status] option[value=provisional]') && !text(a.
 a.w.location.hash = "#admin/guide";
 ok(await a.until(() => text(a.d).includes("Admin guide")), "the Admin guide page opens");
 ok(["Each day", "Checking a new sakha", "Checking a place", "Giving a sakha a visit", "Codes and prices", "Keeping messages and videos working"].every((t) => text(a.d).includes(t)), "the guide has every admin how-to on one page");
+const tSeed = (await admin.from("camera_tests").insert({ key_hash: "seed-" + Date.now(), name: "Anil Kumar Pal", status: "ready", storage: "s3", object_key: "phone-tests/x.mp4", mime: "video/mp4",
+  started_at: new Date().toISOString(), completed_at: new Date().toISOString(), bytes: 300 * 1048576, duration_s: 610, width: 1920, height: 1080, frame_rate: 30, device: "SM-A546E, Android 14" }).select().single()).data;
 a.w.location.hash = "#admin/inspectors";
 ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), "back to the inspectors page");
+{
+  await a.until(() => a.d.getElementById("phone-tests"));
+  const box = a.d.getElementById("phone-tests");
+  const row = box && box.querySelector(`[data-test="${tSeed.id}"]`);
+  ok(row && row.textContent.includes("Anil Kumar Pal") && row.textContent.includes("1920×1080") && row.textContent.includes("SM-A546E") && row.textContent.includes("10 min") && row.querySelector('[data-act="play-walk"][data-test="1"]'),
+    "Sakhas lists each phone test with the applicant's name, length, resolution, phone and a Play button");
+  const n0 = (await admin.from("camera_tests").select("id")).data.length;
+  box.querySelector('[data-act="test-make"]').click();
+  await a.until(() => box.querySelector(".link-out input"));
+  const inp = box.querySelector(".link-out input");
+  ok(inp && /phone-test\.html#t=[\w-]{30,}$/.test(inp.value) && box.querySelector('.link-out a[href^="https://wa.me/?text="]'), "Make a test link gives a one-time phone test link to send on WhatsApp");
+  ok((await admin.from("camera_tests").select("id, name")).data.length === n0 + 1, "the new test waits for the applicant to type their name");
+  await admin.from("camera_tests").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+}
 const before = a.d.querySelectorAll("form.insp-edit[data-id]").length;
 const nf = [...a.d.querySelectorAll("form.insp-edit")].pop();
 nf.querySelector("[name=name]").value = "R. Das";

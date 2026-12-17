@@ -52,16 +52,150 @@ async function shareVideo(token: string, fileId: string, bookingId: string) {
   return { shared_with: error ? null : ownerEmail, share_error: error };
 }
 
+// ---------- Phone tests for sakha applicants (phone-test.html) ----------
+// A one-time link an admin makes on the Sakhas page. Body: { key, test: true, action, ... }
+//   test_me   → the test's state: whether it can still record, and the storage
+//   start     → { name, mime, started_at, bytes, width, height, frame_rate, device, camera } starts the upload
+//   drive_state, drive_piece, sign, complete, discard: as for a visit video, with video_id the test's id
+const TEST_GRACE = DAY;   // an upload started before the link ran out may finish within a day after
+async function cameraTest(req: Request, body: any, key: string) {
+  const t = await db.one("camera_tests", "*", { key_hash: await sha256hex(key) });
+  if (!t) return json({ error: "BAD_LINK" }, 401);
+  const expired = Date.parse(t.expires_at) < Date.now();
+  const short = (v: unknown, n: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null;
+  const mine = (id: unknown) => id === t.id;
+  switch (body.action) {
+    case "test_me": {
+      if (!t.opened_at) await db.update("camera_tests", { id: t.id }, { opened_at: new Date().toISOString() });
+      const mode = await storageMode();
+      return json({
+        name: t.name, status: t.status, expires_at: t.expires_at, storage_ready: !!mode, part_size: PART,
+        can_record: t.status === "waiting" && !expired, expired: expired && t.status !== "ready",
+      });
+    }
+    case "start": {
+      if (t.status === "ready") return json({ error: "DONE" }, 409);
+      if (expired) return json({ error: "EXPIRED" }, 410);
+      const mode = await storageMode();
+      if (!mode) return json({ error: "NO_STORAGE" }, 503);
+      const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
+      if (!MIMES[mime]) return json({ error: "BAD_TYPE" }, 400);
+      const started = when(body.started_at);
+      if (!started) return json({ error: "BAD_TIME" }, 400);
+      // The applicant types their own name on the page before recording.
+      const name = short(body.name, 80);
+      if (!name || name.length < 2) return json({ error: "NO_NAME" }, 400);
+      // A fresh start replaces an upload that never finished.
+      const old = await db.one("camera_test_uploads", "session_url,upload_id", { test_id: t.id });
+      if (old?.session_url) await fetch(old.session_url, { method: "DELETE" }).then((r) => r.body?.cancel()).catch(() => {});
+      else if (old?.upload_id && t.object_key) await multipart.abort(t.object_key, old.upload_id).catch(() => {});
+      await db.del("camera_test_uploads", { test_id: t.id });
+      const objectKey = `phone-tests/${started.slice(0, 10)}-${t.id}.${MIMES[mime]}`;
+      const info = {
+        status: "uploading", name, mime, started_at: started, completed_at: null, drive_file_id: null,
+        width: num(body.width, 1, 10000), height: num(body.height, 1, 10000), frame_rate: num(body.frame_rate, 0, 1000),
+        device: short(body.device, 120), camera: short(body.camera, 120),
+      };
+      if (mode === "drive") {
+        const bytes = num(body.bytes, 1, 1e11);
+        if (!bytes) return json({ error: "NO_SIZE" }, 400);
+        const g = (await googleAccess())!;
+        const label = (name.replace(/[^\p{L}\p{N} .-]/gu, "").slice(0, 40) + " phone test").trim();
+        const session = await drive.startUpload(g.token, {
+          name: `${label} ${started.slice(0, 16).replace("T", " ")} UTC.${MIMES[mime]}`, folder: g.row.folder_id, mime, bytes, origin: UPLOAD_ORIGIN,
+        });
+        await db.update("camera_tests", { id: t.id }, { ...info, storage: "drive", object_key: "drive/" + objectKey, bytes });
+        await db.insert("camera_test_uploads", { test_id: t.id, session_url: session, total_bytes: bytes });
+        return json({ video_id: t.id, mode: "drive", upload_url: session, part_size: PART });
+      }
+      const uploadId = await multipart.create(objectKey, mime);
+      await db.update("camera_tests", { id: t.id }, { ...info, storage: "s3", object_key: objectKey, bytes: null });
+      await db.insert("camera_test_uploads", { test_id: t.id, upload_id: uploadId });
+      return json({ video_id: t.id, mode: "s3", part_size: PART });
+    }
+    case "drive_state":
+    case "drive_piece": {
+      const up = await db.one("camera_test_uploads", "session_url,total_bytes", { test_id: t.id });
+      if (!mine(body.video_id) || t.status !== "uploading" || t.storage !== "drive" || !up?.session_url) return json({ error: "NO_UPLOAD" }, 404);
+      if (Date.parse(t.expires_at) + TEST_GRACE < Date.now()) return json({ error: "EXPIRED" }, 410);
+      let st;
+      if (body.action === "drive_piece") {
+        const piece = new Uint8Array(await req.arrayBuffer());
+        const offset = Number(body.offset);
+        if (!piece.length || piece.length > PART || !Number.isInteger(offset) || offset < 0 || offset + piece.length > up.total_bytes)
+          return json({ error: "BAD_PIECE" }, 400);
+        st = await drive.putPiece(up.session_url, piece, offset, up.total_bytes);
+      } else st = await drive.uploadState(up.session_url, up.total_bytes);
+      if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+      return json({ offset: st.done ? up.total_bytes : st.offset, done: st.done, total: up.total_bytes });
+    }
+    case "sign": {
+      const up = await db.one("camera_test_uploads", "upload_id", { test_id: t.id });
+      if (!mine(body.video_id) || t.status !== "uploading" || t.storage !== "s3" || !up?.upload_id) return json({ error: "NO_UPLOAD" }, 404);
+      const parts = Array.isArray(body.parts) ? body.parts.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_PARTS).slice(0, 20) : [];
+      if (!parts.length) return json({ error: "NO_PARTS" }, 400);
+      const urls: Record<number, string> = {};
+      for (const n of parts) urls[n] = await multipart.partUrl(t.object_key, up.upload_id, n);
+      return json({ urls });
+    }
+    case "complete": {
+      if (!mine(body.video_id)) return json({ error: "NO_UPLOAD" }, 404);
+      if (t.status === "ready") return json({ ok: true, already: true });
+      if (t.status !== "uploading") return json({ error: "NO_UPLOAD" }, 404);
+      const finish = { completed_at: new Date().toISOString(), status: "ready", duration_s: num(body.duration_s, 0, 86400) === null ? null : Math.round(body.duration_s) };
+      if (t.storage === "drive") {
+        const up = await db.one("camera_test_uploads", "session_url,total_bytes", { test_id: t.id });
+        if (!up?.session_url) return json({ error: "NO_UPLOAD" }, 404);
+        const st = await drive.uploadState(up.session_url, up.total_bytes);
+        if (st.gone) return json({ error: "NO_UPLOAD" }, 404);
+        if (!st.done) return json({ error: "NOT_FINISHED", offset: st.offset }, 409);
+        const g = (await googleAccess())!;
+        const f = await drive.file(g.token, st.file.id);
+        if (Number(f.size) !== Number(up.total_bytes)) return json({ error: "STORAGE_REFUSED", code: "SIZE" }, 502);
+        const admins = await db.get("profiles?select=email&is_admin=eq.true");
+        for (const a of admins) if (a.email) await drive.shareWith(g.token, f.id, a.email);
+        await db.update("camera_tests", { id: t.id }, { ...finish, drive_file_id: f.id, bytes: Number(f.size) });
+        await db.del("camera_test_uploads", { test_id: t.id });
+        return json({ ok: true });
+      }
+      const up = await db.one("camera_test_uploads", "upload_id", { test_id: t.id });
+      const parts = Array.isArray(body.parts) ? body.parts : [];
+      const clean = parts
+        .filter((p: any) => p && Number.isInteger(p.n) && p.n >= 1 && p.n <= MAX_PARTS && typeof p.etag === "string" && /^"?[\w-]{1,100}"?$/.test(p.etag))
+        .map((p: any) => ({ n: p.n, etag: p.etag }));
+      if (!up?.upload_id || !clean.length || clean.length !== parts.length) return json({ error: "NO_PARTS" }, 400);
+      const done = await multipart.complete(t.object_key, up.upload_id, clean);
+      if (!done.ok && !(await multipart.head(t.object_key))) return json({ error: "STORAGE_REFUSED", code: done.code }, 502);
+      const size = await multipart.head(t.object_key);
+      await db.update("camera_tests", { id: t.id }, { ...finish, bytes: size ?? num(body.bytes, 0, 1e11) });
+      await db.del("camera_test_uploads", { test_id: t.id });
+      return json({ ok: true });
+    }
+    case "discard": {
+      if (!mine(body.video_id) || t.status !== "uploading") return json({ ok: true });
+      const up = await db.one("camera_test_uploads", "session_url,upload_id", { test_id: t.id });
+      if (up?.session_url) await fetch(up.session_url, { method: "DELETE" }).then((r) => r.body?.cancel()).catch(() => {});
+      else if (up?.upload_id) await multipart.abort(t.object_key, up.upload_id).catch(() => {});
+      await db.del("camera_test_uploads", { test_id: t.id });
+      await db.update("camera_tests", { id: t.id }, { status: "waiting" });
+      return json({ ok: true });
+    }
+  }
+  return json({ error: "Unknown action" }, 400);
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   // A piece of video sent through here comes as raw bytes, with what we need in its headers.
   const raw = (req.headers.get("content-type") ?? "").startsWith("application/octet-stream");
   const body = raw
-    ? { key: req.headers.get("x-mb-key"), action: "drive_piece", video_id: req.headers.get("x-mb-video"), offset: Number(req.headers.get("x-mb-offset")) }
+    ? { key: req.headers.get("x-mb-key"), action: "drive_piece", video_id: req.headers.get("x-mb-video"), offset: Number(req.headers.get("x-mb-offset")),
+        test: req.headers.get("x-mb-test") === "1" }
     : await req.json().catch(() => ({}));
   const key = typeof body.key === "string" ? body.key : "";
   if (key.length < 30 || key.length > 100) return json({ error: "BAD_LINK" }, 401);
+  if (body.test === true) return await cameraTest(req, body, key);
 
   const link = await db.one("inspector_links", "inspector_id", { key_hash: await sha256hex(key) });
   if (!link) return json({ error: "BAD_LINK" }, 401);

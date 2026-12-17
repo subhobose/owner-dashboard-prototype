@@ -934,7 +934,7 @@
   }
   async function playWalk(btn) {
     btn.disabled = true;
-    const { data, error } = await sb.functions.invoke("video-access", { body: { action: "play", video_id: btn.dataset.id } });
+    const { data, error } = await sb.functions.invoke("video-access", { body: btn.dataset.test ? { action: "test_play", test_id: btn.dataset.id } : { action: "play", video_id: btn.dataset.id } });
     if (error || !data || !(data.url || data.embed)) {
       let msg = "Couldn't open the video.";
       try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
@@ -1309,7 +1309,8 @@
       <li><b>Reports to write:</b> check the video, write the summary, press <b>Publish to owner</b>.</li>
       <li>A locked visit code shows at the top of Admin. Call the sakha and the owner, then sort it on the booking.</li></ol>` },
     sakha: { title: "Checking a new sakha", href: "#admin/inspectors", body: `
-      <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). A sakha can't be given a visit until their police clearance is Clear. Paused and Removed stop visits and their phone link.</p><ol>
+      <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). A sakha can't be given a visit until their police clearance is Clear. Paused and Removed stop visits and their phone link.</p>
+      <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, press <b>Make a test link</b> and send it on WhatsApp. They type their name and record 10 minutes at home with the live camera. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
       <li>Under <b>Add a sakha</b>, add their name, WhatsApp number and photo. They start as Applied.</li>
       <li>Meet them in person. Under <b>Checks</b>, set <b>Met in person on</b>.</li>
       <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save only the last 4 digits and keep no copy.</li>
@@ -2045,13 +2046,37 @@
     });
   }
 
+  // Phone tests for applicants: a one-time link that records a walk around their own home with the live camera.
+  const testPageUrl = (key) => new URL("phone-test.html", location.href.split("#")[0]).href + "#t=" + key;
+  function phoneTestCard(tests) {
+    const now = Date.now();
+    const state = (x) => x.status === "ready" ? `<span class="tag green">Video in</span>`
+      : x.status === "uploading" ? `<span class="tag">Sending</span>`
+      : Date.parse(x.expires_at) < now ? `<span class="tag grey">Ran out</span>`
+      : x.opened_at ? `<span class="tag">Opened</span>` : `<span class="tag grey">Not opened</span>`;
+    const rows = tests.map((x) => `<div class="test-row" data-test="${esc(x.id)}" style="border-top:1px solid var(--line);padding:10px 0">
+        <div class="small"><b>${x.name ? esc(x.name) : `<span class="muted">No name yet</span>`}</b> ${state(x)}</div>
+        <div class="muted small">Link made ${esc(fmtDate(x.created_at))}${x.completed_at ? ` · recorded ${esc(fmtDate(x.started_at || x.completed_at))}` : x.status !== "ready" && Date.parse(x.expires_at) >= now ? ` · works until ${esc(new Date(x.expires_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}` : ""}</div>
+        ${x.started_at ? `<div class="small">${x.duration_s ? esc(mins(x.duration_s)) : "?"}${x.width ? ` · ${x.width}×${x.height}${x.frame_rate ? ` at ${Math.round(x.frame_rate)} fps` : ""}` : ""}${x.bytes ? ` · ${Math.round(x.bytes / 1048576)} MB` : ""}${x.device ? ` · ${esc(x.device)}` : ""}</div>` : ""}
+        ${x.status === "ready" ? `<button class="btn btn-primary" data-act="play-walk" data-test="1" data-id="${esc(x.id)}" data-mime="${esc(x.mime || "")}" style="margin-top:8px">▶ Play</button>` : ""}
+        <button class="btn btn-ghost small" type="button" data-act="test-del" data-id="${esc(x.id)}" style="margin-top:8px">Remove</button>
+      </div>`).join("");
+    return `<div class="card form-sec" id="phone-tests" style="max-width:720px;margin-top:14px">
+      <h3>Phone camera test for applicants</h3>
+      <p class="muted small" style="margin-top:0">Make a link and send it to someone who wants to be a sakha. On their phone they type their name and record a ${10}-minute walk around their own home with the live camera (they can't send a saved video). It uploads like a visit video and shows here. Each link works for 48 hours and one video.</p>
+      <button class="btn btn-accent" type="button" data-act="test-make">Make a test link</button>
+      <div class="link-out"></div>
+      ${rows || `<p class="muted small" style="margin:10px 0 0">No tests yet.</p>`}
+    </div>`;
+  }
+
   async function renderAdminInspectors() {
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const [photos, links, contacts, vetting, hist, visits, sStats, reviews] = await Promise.all([
+    const [photos, links, contacts, vetting, hist, visits, sStats, reviews, tests] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
       sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at, whatsapp").then((r) => r.data || []),
@@ -2060,6 +2085,8 @@
       sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
       sb.rpc("sakha_stats").then((r) => r.data || []),
       sb.from("sakha_feedback").select("inspector_id, stars, liked, comment, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
+      sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera")
+        .order("created_at", { ascending: false }).limit(50).then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
     const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
@@ -2126,7 +2153,8 @@
         <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
         <button class="btn btn-primary" type="submit">Add sakha</button>
-        <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be given a visit until their police clearance is Clear and you set them to Verified.</p></form>`;
+        <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be given a visit until their police clearance is Clear and you set them to Verified.</p></form>
+      ${phoneTestCard(tests)}`;
     // Saves the form. Returns the sakha's id, or null if something was wrong.
     async function saveSakha(form) {
       const fd = new FormData(form), id = form.dataset.id;
@@ -2514,6 +2542,28 @@
       return;
     }
     if (a === "play-walk") { await playWalk(act); return; }
+    if (a === "test-make") {
+      act.disabled = true;
+      const { data, error } = await sb.functions.invoke("video-access", { body: { action: "test_link" } });
+      act.disabled = false;
+      if (error || !data || !data.key) { toast("Couldn't make the test link."); return; }
+      const url = testPageUrl(data.key);
+      const msg = `mamaBARI phone camera test: open this on your phone, type your name and record a 10-minute walk around your home. The link works for 48 hours: ${url}`;
+      act.closest("#phone-tests").querySelector(".link-out").innerHTML = `<label class="fld" style="margin-top:10px">Send this to one applicant. It's shown once.
+          <input readonly value="${esc(url)}" onfocus="this.select()"></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href="${esc("https://wa.me/?text=" + encodeURIComponent(msg))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>
+          <button class="btn btn-accent" type="button" data-act="copy-link">Copy</button></div>`;
+      return;
+    }
+    if (a === "test-del") {
+      if (act.dataset.confirm !== "1") { act.dataset.confirm = "1"; act.textContent = "Yes, remove it"; return; }
+      act.disabled = true;
+      const { error } = await sb.from("camera_tests").delete().eq("id", act.dataset.id);
+      if (error) { act.disabled = false; toast(error.message); return; }
+      act.closest(".test-row").remove();
+      toast("Removed. The video stays in the storage Drive folder.");
+      return;
+    }
     if (a && a.startsWith("setup-")) { await setupAction(act); return; }
     if (a === "insp-link") {
       if (act.dataset.confirm !== "1" && act.textContent.includes("new")) {
