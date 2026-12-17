@@ -2374,8 +2374,8 @@
 
   // ---------- Start ----------
   async function setUser(user) {
-    if (!user) { me = null; cache = null; return; }
-    if (me && me.user.id === user.id) return;
+    if (!user) { const was = !!me; me = null; cache = null; return was; }
+    if (me && me.user.id === user.id) return false;
     let { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
     // First sign-in: remember the browser's time zone so visit times show in it.
     const tz = F.browserTz();
@@ -2386,6 +2386,7 @@
     me = { user, profile };
     cache = null;
     fillSidebar();
+    return true;
   }
   (async function start() {
     loading();
@@ -2400,7 +2401,9 @@
       history.replaceState(null, "", location.pathname + (location.hash || next));
     }
     sb.auth.onAuthStateChange((evt, session) => {
-      if (evt === "SIGNED_IN" || evt === "SIGNED_OUT") setTimeout(async () => { await setUser(session && session.user); route(); }, 0);
+      // Supabase also sends SIGNED_IN each time the tab comes back into view. Redraw only when
+      // the person really changed, so a half-filled form isn't wiped by switching tabs.
+      if (evt === "SIGNED_IN" || evt === "SIGNED_OUT") setTimeout(async () => { if (await setUser(session && session.user)) route(); }, 0);
     });
     route();
   })();

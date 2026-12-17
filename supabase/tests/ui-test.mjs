@@ -483,5 +483,15 @@ ok(await q3.until(() => pb3().includes("Paid inspections open soon")) && !pb3().
 ok(q3.d.querySelector(".demo-bar").textContent.includes("Early access"), "the owner's bar says early access");
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
 
-for (const x of [p, a, own, q2, q3]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
+// 9. Coming back to the tab: Supabase sends SIGNED_IN again, and a half-filled form must stay as it was
+const q4 = await page("#book/inspection", true, sess2);
+await q4.until(() => q4.d.querySelector("#view textarea, #view input[type=text]"));
+const fld = q4.d.querySelector("#view textarea") || q4.d.querySelector("#view input[type=text]");
+fld.value = "half-typed note";
+const { data: s4 } = await q4.w.mbSupabase.auth.getSession();
+await q4.w.mbSupabase.auth._notifyAllSubscribers("SIGNED_IN", s4.session);
+await sleep(800);
+ok(fld.isConnected && fld.value === "half-typed note", "back on the tab, the page isn't redrawn and what they typed stays");
+
+for (const x of [p, a, own, q2, q3, q4]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);
