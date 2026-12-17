@@ -726,3 +726,37 @@ const placeLog = (await boss.from("status_log").select("*").eq("kind", "place").
 ok(placeLog.map((r) => r.new_status).join() === "uploaded,free_ok,free_ok,verified,uploaded" && placeLog[0].changed_by_name === "owner.l"
   && placeLog[1].changed_by_name === "admin" && placeLog[1].note === "Deed needed before a paid visit" && /deed/.test(placeLog[2].note),
   "every place status change is logged with who and the note " + JSON.stringify(placeLog.map((r) => [r.new_status, r.changed_by_name, r.note])));
+
+// ---------- Owner feedback on the sakha, and each sakha's visits and stars ----------
+const fbBk = (await admin.from("bookings").select("id, inspector_id").eq("ref", lFree.data?.ref).single()).data;
+const fbEarly = await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 5 });
+ok(!!fbEarly.error && /visit is done/.test(fbEarly.error.message), "an owner can't rate the sakha before the visit " + (fbEarly.error?.message ?? ""));
+const statsBefore = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === fbBk.inspector_id);
+ok((await approve(boss, L.pl.id)).data === "verified", "the place is verified again so its free visit can go ahead");
+const fbVis = await admin.from("bookings").update({ status: "visited" }).eq("id", fbBk.id).select("status");
+ok(fbVis.data?.[0]?.status === "visited", "the free visit is marked done " + (fbVis.error?.message ?? JSON.stringify(fbVis.data)));
+const statsVisited = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === fbBk.inspector_id);
+ok(statsVisited && statsVisited.visits === (statsBefore?.visits ?? 0) + 1, "a visit done counts towards the sakha's visits " + JSON.stringify([statsBefore, statsVisited]));
+ok(!!(await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 0 })).error && !!(await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 6 })).error, "stars must be 1 to 5");
+const stranger = await userClient("owner.fb@example.test");
+ok(!!(await stranger.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 1 })).error, "another owner can't rate someone else's visit");
+ok(!!(await L.cl.from("sakha_feedback").insert({ booking_id: fbBk.id, inspector_id: fbBk.inspector_id, owner_id: L.id, stars: 1 })).error, "an owner can't write feedback rows directly");
+const rate = await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 5, p_liked: ["on_time", "thorough", "made_up"], p_comment: "  Filmed every room.  " });
+const fbSaved = (await L.cl.from("sakha_feedback").select("*").eq("booking_id", fbBk.id).single()).data;
+ok(!rate.error && fbSaved?.stars === 5 && fbSaved.liked.sort().join() === "on_time,thorough" && fbSaved.comment === "Filmed every room." && !fbSaved.skipped,
+  "the owner rates the sakha: stars, what went well (unknown ones dropped) and a note " + (rate.error?.message ?? JSON.stringify(fbSaved)));
+await L.cl.rpc("skip_sakha_feedback", { p_booking: fbBk.id });
+ok((await L.cl.from("sakha_feedback").select("stars").eq("booking_id", fbBk.id).single()).data?.stars === 5, "closing the pop-up later doesn't wipe a rating");
+const ownerStats = (await L.cl.rpc("sakha_stats")).data ?? [];
+const os = ownerStats.find((x) => x.inspector_id === fbBk.inspector_id);
+ok(ownerStats.length === 1 && os?.ratings === 1 && Number(os.avg_stars) === 5 && os.top_liked.includes("on_time"), "the owner sees their own sakha's stars and visits " + JSON.stringify(ownerStats));
+ok(((await stranger.rpc("sakha_stats")).data ?? []).length === 0, "an owner with no visits sees no sakha stats");
+ok(((await stranger.from("sakha_feedback").select("*")).data ?? []).length === 0, "an owner can't read other owners' feedback");
+ok(((await boss.from("sakha_feedback").select("*").eq("booking_id", fbBk.id)).data ?? []).length === 1, "the admin reads the feedback");
+await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 3, p_liked: [] });
+const st3 = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === fbBk.inspector_id);
+ok(st3?.ratings === 1 && Number(st3.avg_stars) === 3, "changing the rating replaces it rather than adding another " + JSON.stringify(st3));
+const newSakha = (await boss.from("inspectors").insert({ name: "Fresh Sakha" }).select().single()).data;
+const ns = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === newSakha.id);
+ok(ns && ns.visits === 0 && ns.ratings === 0 && ns.avg_stars === null, "a new sakha has no visits and no reviews yet " + JSON.stringify(ns));
+await boss.from("inspectors").delete().eq("id", newSakha.id);

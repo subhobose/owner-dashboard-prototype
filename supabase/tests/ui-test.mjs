@@ -363,6 +363,38 @@ own = await page("#booking/" + ref, true);
 ok(await own.until(() => text(own.d).includes("Mostly fine. One damp patch to watch.")), "owner sees the published report");
 ok(await own.until(() => own.d.querySelector("iframe") && own.d.querySelector("iframe").src === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), "YouTube link plays embedded");
 ok(own.d.querySelector(".report-text").innerHTML.includes("<br>"), "summary keeps line breaks");
+// Feedback on the sakha: a pop-up a moment after the report opens, stars first, then what went well
+ok(await own.until(() => own.d.getElementById("fb-form") && own.d.getElementById("sheet-bg").classList.contains("open"), 6000), "a feedback pop-up opens once the report is there");
+const fbf = own.d.getElementById("fb-form");
+ok(fbf.textContent.includes("How was your visit with R. Das?") && fbf.textContent.includes("Optional") && !own.d.getElementById("fb-more").classList.contains("open")
+  && fbf.querySelector('[data-act="fb-send"]').disabled, "it asks about the sakha by name, says it's optional, and starts with just the stars");
+fbf.querySelectorAll(".star-pick button")[3].click();
+ok(own.d.getElementById("fb-more").classList.contains("open") && own.d.getElementById("fb-word").textContent === "Very good" && fbf.querySelectorAll(".star-pick button.on").length === 4
+  && !fbf.querySelector('[data-act="fb-send"]').disabled, "tapping 4 stars lights them, says Very good and shows what went well");
+fbf.querySelector('input[name=liked][value=on_time]').checked = true;
+fbf.querySelector('input[name=liked][value=thorough]').checked = true;
+fbf.querySelector("[name=comment]").value = "Very careful with the damp wall.";
+fbf.querySelector('[data-act="fb-send"]').click();
+ok(await own.until(() => !own.d.getElementById("sheet-bg").classList.contains("open") && own.d.getElementById("fb-card")?.textContent.includes("You rated R. Das")), "sending closes it and the report shows the rating");
+const fbDb = (await admin.from("sakha_feedback").select("*").eq("booking_id", bRow.id).single()).data;
+ok(fbDb?.stars === 4 && fbDb.liked.sort().join() === "on_time,thorough" && fbDb.comment === "Very careful with the damp wall.", "the rating is saved with what went well and the note");
+const rated = await page("#booking/" + ref, true);
+await rated.until(() => text(rated.d).includes("Mostly fine"));
+await sleep(2000);
+ok(!rated.d.getElementById("sheet-bg").classList.contains("open"), "once rated, the pop-up doesn't come back");
+const adm2 = await page("#admin/" + ref, true);
+ok(await adm2.until(() => text(adm2.d).includes("Owner's feedback on the sakha") && text(adm2.d).includes("Very good") && text(adm2.d).includes("Went well: On time, Thorough")), "the admin sees the owner's feedback on the booking");
+ok(await adm2.until(() => adm2.d.querySelector("#sakha-pick-card .sakha-mini")?.textContent.includes("4.0") && adm2.d.querySelector("#sakha-pick-card").textContent.includes("1 visit done")
+  && adm2.d.querySelector("#sakha-pick-card").textContent.includes("Owners liked: On time, Thorough")), "the sakha card on the booking shows their stars, visits and what owners liked: " + adm2.d.querySelector("#sakha-pick-card")?.textContent);
+const optTxt = [...adm2.d.querySelectorAll('#sched-form [name=inspector_id] option')].map((o) => o.textContent);
+ok(optTxt.some((t) => t.includes("R. Das") && t.includes("★4.0") && t.includes("1 done")), "the sakha list shows stars and visits too: " + optTxt.join(" | "));
+const newOpt = [...adm2.d.querySelectorAll('#sched-form [name=inspector_id] option')].find((o) => o.value && !o.textContent.includes("R. Das"));
+if (newOpt) {
+  const sel = adm2.d.querySelector('#sched-form [name=inspector_id]'); sel.value = newOpt.value; sel.dispatchEvent(new adm2.w.Event("change"));
+  ok(await adm2.until(() => adm2.d.querySelector("#sakha-pick-card").textContent.includes("No reviews yet") && adm2.d.querySelector("#sakha-pick-card").textContent.includes("No visits yet")), "a new sakha's card says no reviews yet and no visits yet");
+}
+adm2.w.location.hash = "#admin/inspectors";
+ok(await adm2.until(() => text(adm2.d).includes("Owner reviews (1)") && text(adm2.d).includes("Very careful with the damp wall.")), "the Sakhas page shows each sakha's stars and owner reviews");
 const rdf = own.d.getElementById("redo-form");
 ok(!!rdf, "owner can ask for a free redo on a new report");
 rdf.querySelector("[name=note]").value = "Second balcony not filmed";

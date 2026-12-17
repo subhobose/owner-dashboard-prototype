@@ -171,3 +171,22 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { border
 .dash-legal a { color: var(--muted, #a1a1aa); text-decoration: none; }
 .dash-legal a:hover { color: var(--teal); }
 @media (max-width: 860px) { .dash-legal { grid-column: 1; padding-bottom: 96px; } }
+
+/* Sakha stars, the feedback pop-up and the sakha card on a booking */
+.stars-show { color: var(--teal); letter-spacing: 1px; white-space: nowrap; }
+.stars-show .off { color: #45484f; }
+.star-pick { display: flex; justify-content: center; gap: 4px; margin: 16px 0 2px; }
+.star-pick button { background: none; border: 0; font-size: 2.5rem; line-height: 1; color: #45484f; cursor: pointer; padding: 4px 6px; transition: transform .12s ease, color .12s ease; }
+.star-pick button.on { color: var(--teal); }
+.star-pick button:hover, .star-pick button:active { transform: scale(1.15); }
+.star-pick button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 8px; }
+.star-pick.mini { margin: 0; }
+.star-pick.mini button { font-size: 1.9rem; padding: 2px 4px; }
+.star-word { text-align: center; min-height: 1.5em; font-weight: 600; color: var(--ink-2); }
+.fb-head { text-align: center; }
+.fb-head .ph, .fb-head img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; margin: 0 auto 12px; display: grid; place-items: center; background: var(--line); font-size: 1.8rem; }
+.fb-more { display: none; }
+.fb-more.open { display: block; animation: rise .22s ease; }
+.sakha-mini { display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.sakha-mini .ph, .sakha-mini img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; display: grid; place-items: center; font-size: 1.3rem; }
+@media (max-width: 760px) { .star-pick button { font-size: 2.2rem; } }

@@ -30,6 +30,18 @@
   const PLACE_ST = { none: "Papers not sent", uploaded: "Papers sent", free_ok: "OK for free visit", verified: "Fully verified", rejected: "Needs more", declined: "Declined" };
   // Sakha statuses, set by hand by the admin.
   const SAKHA_ST = { applied: ["Applied", "grey"], provisional: ["Provisional", "teal"], verified: ["Verified", "green"], paused: ["Paused", "grey"], removed: ["Removed", "grey"] };
+  // Owner feedback on their sakha: what went well (the database keeps the same list) and a word for each star.
+  const FB_THINGS = { on_time: "On time", friendly: "Friendly and polite", thorough: "Thorough", clear_video: "Clear video", careful: "Careful with my place", explained: "Explained things well" };
+  const STAR_WORDS = ["Tap a star", "Poor", "Not great", "Good", "Very good", "Excellent"];
+  const starsHtml = (n) => { const r = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return `<span class="stars-show" role="img" aria-label="${r} out of 5 stars">${"★".repeat(r)}<span class="off">${"★".repeat(5 - r)}</span></span>`; };
+  const statsOf = (list, id) => (list || []).find((x) => x.inspector_id === id);
+  // "★★★★☆ 4.3 (6 reviews) · 12 visits done", or "No reviews yet · No visits yet" for someone new.
+  function sakhaStatLine(st) {
+    const v = (st && st.visits) || 0, r = (st && st.ratings) || 0;
+    const stars = r ? `${starsHtml(st.avg_stars)} <b>${esc(Number(st.avg_stars).toFixed(1))}</b> <span class="muted">(${r} ${r === 1 ? "review" : "reviews"})</span>` : `<span class="muted">No reviews yet</span>`;
+    return `<span class="sakha-stat">${stars} <span class="muted">·</span> ${v ? `${v} ${v === 1 ? "visit" : "visits"} done` : `<span class="muted">No visits yet</span>`}</span>`;
+  }
+  const likedText = (arr) => (arr || []).map((k) => FB_THINGS[k]).filter(Boolean).join(", ");
   // Repairs: we don't offer them yet. Each item to watch or to fix shows how urgent it is and who usually fixes it.
   const TRADES = { plumber: ["Plumber", "a plumber"], electrician: ["Electrician", "an electrician"], carpenter: ["Carpenter", "a carpenter"],
     mason: ["Mason", "a mason"], waterproofing: ["Waterproofing", "a waterproofing specialist"], painter: ["Painter", "a painter"],
@@ -1037,6 +1049,77 @@
       </form>`;
   }
 
+  // ---------- Feedback on the sakha (optional, after the visit) ----------
+  const fbAutoAsked = new Set();
+  function fbCard(insp, fb) {
+    const name = esc(insp.name);
+    if (fb && fb.stars) return `<div class="card" id="fb-card" style="margin-top:14px"><div class="muted small">Your feedback</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px">
+        <div>You rated <b>${name}</b> ${starsHtml(fb.stars)}${fb.liked && fb.liked.length ? `<div class="muted small">${esc(likedText(fb.liked))}</div>` : ""}${fb.comment ? `<div class="small" style="margin-top:4px">“${esc(fb.comment)}”</div>` : ""}</div>
+        <button class="btn btn-ghost" type="button" data-act="fb-open">Change</button></div></div>`;
+    return `<div class="card" id="fb-card" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div><b>How was ${name}?</b><div class="muted small">Optional. It takes a few seconds.</div></div>
+      <div class="star-pick mini" aria-label="Rate ${name}">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-act="fb-open" data-s="${n}" aria-label="${n} ${n === 1 ? "star" : "stars"}">★</button>`).join("")}</div></div>`;
+  }
+  function openFeedback(b, insp, fb, preset, done) {
+    const first = esc(String(insp.name).split(/\s+/)[0]);
+    openSheet(`<button class="close" type="button" data-act="fb-close" aria-label="Close">✕</button>
+      <form class="txt" id="fb-form" novalidate>
+        <div class="fb-head"><span class="ph" id="fb-photo" aria-hidden="true">🧑</span>
+          <h2 id="sheet-title" style="margin:0 0 4px">How was your visit with ${esc(insp.name)}?</h2>
+          <p class="muted small" style="margin:0">Optional. It helps us send the right sakha to every place.</p></div>
+        <div class="star-pick" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="false" data-s="${n}" aria-label="${n} ${n === 1 ? "star" : "stars"}">★</button>`).join("")}</div>
+        <div class="star-word" id="fb-word">${STAR_WORDS[0]}</div>
+        <div class="fb-more" id="fb-more">
+          <h4 style="margin:18px 0 8px">What went well? <span class="muted small" style="font-weight:400">Pick any</span></h4>
+          <div class="chips">${Object.entries(FB_THINGS).map(([k, t]) => `<label class="chip"><input type="checkbox" name="liked" value="${k}"><span>${esc(t)}</span></label>`).join("")}</div>
+          <label class="fld" style="margin-top:14px">Anything to say about ${first}? (optional)<textarea name="comment" rows="3" maxlength="600" placeholder="e.g. Filmed every room slowly and showed the damp patch up close"></textarea></label>
+        </div>
+        <div class="cta"><button class="btn btn-primary" type="submit" data-act="fb-send" disabled>Send</button><button class="btn btn-ghost" type="button" data-act="fb-close">Not now</button></div>
+      </form>`);
+    sheet.classList.add("form");
+    const f = document.getElementById("fb-form"), btns = [...f.querySelectorAll(".star-pick button")], send = f.querySelector('[data-act="fb-send"]');
+    let stars = 0, sent = false;
+    const paint = (n) => btns.forEach((x) => x.classList.toggle("on", Number(x.dataset.s) <= n));
+    const set = (n) => {
+      stars = n; paint(n);
+      btns.forEach((x) => x.setAttribute("aria-checked", String(Number(x.dataset.s) === n)));
+      document.getElementById("fb-word").textContent = STAR_WORDS[n];
+      document.getElementById("fb-more").classList.add("open");
+      send.disabled = false;
+    };
+    btns.forEach((x) => {
+      x.addEventListener("click", () => set(Number(x.dataset.s)));
+      x.addEventListener("mouseenter", () => paint(Number(x.dataset.s)));
+      x.addEventListener("mouseleave", () => paint(stars));
+    });
+    if (fb && fb.stars) {
+      set(fb.stars);
+      f.querySelectorAll('input[name="liked"]').forEach((x) => { x.checked = (fb.liked || []).includes(x.value); });
+      f.querySelector("[name=comment]").value = fb.comment || "";
+    }
+    if (preset) set(preset);
+    sheet.querySelectorAll('[data-act="fb-close"]').forEach((x) => x.addEventListener("click", () => {
+      closeSheet();
+      if (!fb && !sent) sb.rpc("skip_sakha_feedback", { p_booking: b.id }).then(() => {});
+    }));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!stars) { toast("Tap a star first."); return; }
+      send.disabled = true; send.textContent = "Sending…";
+      const liked = [...f.querySelectorAll('input[name="liked"]:checked')].map((x) => x.value);
+      const { error: err } = await sb.rpc("submit_sakha_feedback", { p_booking: b.id, p_stars: stars, p_liked: liked, p_comment: f.querySelector("[name=comment]").value });
+      if (err) { send.disabled = false; send.textContent = "Send"; toast(err.message); return; }
+      sent = true; closeSheet();
+      toast("Thank you. That helps us a lot.");
+      done();
+    });
+    if (insp.photo_path) signedUrl("inspector-photos", insp.photo_path).then((url) => {
+      const ph = document.getElementById("fb-photo");
+      if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="">`;
+    });
+  }
+
   async function renderBooking(ref, justPaid) {
     setActive("inspections");
     loading();
@@ -1048,6 +1131,12 @@
     const wants = rep ? ((await sb.from("repair_interest").select("item_no").eq("booking_id", b.id)).data || []) : [];
     const quotes = rep ? ((await sb.from("repair_quote_requests").select("created_at, sent_at").eq("booking_id", b.id).order("created_at", { ascending: false })).data || []) : [];
     const insp = b.inspector_id && cache.inspectors.find((i) => i.id === b.inspector_id);
+    const fbAsk = !!insp && ["visited", "report_ready"].includes(b.status);
+    const [fbRow, inspStats] = await Promise.all([
+      fbAsk ? sb.from("sakha_feedback").select("*").eq("booking_id", b.id).maybeSingle().then((r) => r.data) : null,
+      insp ? sb.rpc("sakha_stats").then((r) => r.data || []) : [],
+    ]);
+    const inspStat = insp && statsOf(inspStats, insp.id);
     const w = F.visitWhen(b, myTz());
     const proofSt = (pl && pl.ownership_status) || "none";
     const proofOk = proofSt === "verified" || (proofSt === "free_ok" && b.free_offer);
@@ -1076,6 +1165,7 @@
           <div class="muted small">At the start of the visit, join the call at the door. Check your sakha's face and ID card against their photo here, then read this code out to them. It unlocks their recording, so keep it to yourself until then.${b.live_link ? "" : " The call link shows here before the visit."}</div>`}</div>
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
+            <div class="small" style="margin:2px 0">${sakhaStatLine(inspStat)}</div>
             <div class="small">${insp.police_verified_on && insp.status === "verified" ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them, and our team watches the whole visit on a live call.</span>` : ""}</div></div></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
@@ -1108,6 +1198,7 @@
                 <p class="muted small" style="margin:8px 0 0">Free within 7 days of the report.</p></form></details>` : ""}
         </div>${quoteCard(rep, b, quotes)}`
       : b.status !== "cancelled" && b.status !== "awaiting_payment" ? `<ul class="timeline card" style="padding:20px 20px 20px 44px">${steps.map(([t, done, sub]) => `<li class="${done ? "done" : ""}"><b>${done ? "✓ " : ""}${esc(t)}</b>${sub ? `<div class="muted small">${esc(sub)}</div>` : ""}</li>`).join("")}</ul>` : ""}
+      ${fbAsk ? fbCard(insp, fbRow) : ""}
       ${b.adjustment_paise ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>${b.adjustment_paise > 0 ? rs(b.adjustment_paise) + " to top up" : rs(-b.adjustment_paise) + " to be refunded"}</b>
         <div class="muted small">Your sakha counted ${b.onsite_detail ? esc(b.onsite_detail.bedrooms + b.onsite_detail.living_rooms + b.onsite_detail.kitchens + b.onsite_detail.bathrooms) + " rooms and " + esc(Number(b.onsite_detail.sqft).toLocaleString("en-IN")) + " sq ft" : "a different size"}, so this inspection comes to ${rs(b.adjusted_amount_paise)} instead of ${rs(b.amount_paise)}. We'll be in touch about the difference.</div></div>` : ""}
       <div class="card" style="margin-top:14px"><div class="kv" style="margin-top:0">
@@ -1157,6 +1248,16 @@
       if (err) { toast(err.message); return; }
       await load(true); toast("Got it. We'll be in touch to set up the redo."); renderBooking(ref);
     });
+    if (fbAsk) {
+      const openFb = (preset) => openFeedback(b, insp, fbRow, preset, () => renderBooking(ref));
+      view.querySelectorAll('[data-act="fb-open"]').forEach((x) => x.addEventListener("click", () => openFb(Number(x.dataset.s) || 0)));
+      // Ask once, a moment after the report opens. Closing it means "not now" and we don't ask again here.
+      if (b.status === "report_ready" && !fbRow && !fbAutoAsked.has(b.id)) {
+        fbAutoAsked.add(b.id);
+        const here = location.hash;
+        setTimeout(() => { if (location.hash === here && !sheetBg.classList.contains("open")) openFb(0); }, 1500);
+      }
+    }
     if (insp && insp.photo_path) {
       const url = await signedUrl("inspector-photos", insp.photo_path), ph = document.getElementById("insp-photo");
       if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="${esc(insp.name)}">`;
@@ -1446,11 +1547,14 @@
       .select("*, profiles(full_name, email, phone, lives_in, time_zone), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
-    const [{ data: rep }, { data: inspectors }, { data: busy }] = await Promise.all([
+    const [{ data: rep }, { data: inspectors }, { data: busy }, { data: sStats }, { data: fb }] = await Promise.all([
       sb.from("reports").select("*").eq("booking_id", b.id).maybeSingle(),
       sb.from("inspectors").select("*").order("name"),
       sb.from("bookings").select("inspector_id").not("inspector_id", "is", null).neq("status", "cancelled").neq("id", b.id),
+      sb.rpc("sakha_stats"),
+      sb.from("sakha_feedback").select("*").eq("booking_id", b.id).maybeSingle(),
     ]);
+    const optStat = (i) => { const st = statsOf(sStats, i.id); return st && (st.visits || st.ratings) ? ` · ${st.ratings ? "★" + Number(st.avg_stars).toFixed(1) : "no reviews"} · ${st.visits} done` : " · new"; };
     const visitsOf = (id) => (busy || []).filter((x) => x.inspector_id === id).length;
     const canPick = (i) => i.status === "verified" || (i.status === "provisional" && visitsOf(i.id) < 3);
     const pickNote = (i) => i.status === "provisional" ? ` (provisional, ${visitsOf(i.id)} of 3 visits)` : i.status === "verified" ? "" : " (" + SAKHA_ST[i.status][0].toLowerCase() + ")";
@@ -1486,15 +1590,19 @@
           ${b.redo_requested_at ? `<p class="small" style="margin:6px 0 0"><b>Asked ${esc(fmtDate(b.redo_requested_at.slice(0, 10)))}</b><br>“${esc(b.redo_note)}”</p>` : `<p class="muted small" style="margin:6px 0 0">No redo asked for.</p>`}</div>
       </div>
 
+      ${b.inspector_id && ["visited", "report_ready"].includes(b.status) ? `<div class="card" style="margin-top:14px"><div class="muted small">Owner's feedback on the sakha</div>
+        ${fb && fb.stars ? `<p style="margin:6px 0 0">${starsHtml(fb.stars)} <b>${esc(STAR_WORDS[fb.stars])}</b></p>${fb.liked && fb.liked.length ? `<div class="small">Went well: ${esc(likedText(fb.liked))}</div>` : ""}${fb.comment ? `<div class="small" style="margin-top:4px">“${esc(fb.comment)}”</div>` : ""}`
+          : `<p class="muted small" style="margin:6px 0 0">${fb && fb.skipped ? "The owner closed the feedback pop-up without rating." : "Not rated yet. Owners are asked once, when the report opens."}</p>`}</div>` : ""}
       <div id="walk-admin"></div>
       ${pricingCard(b, pl)}
       <form class="card form-sec" id="sched-form" style="margin-top:14px" novalidate>
         <h3>Visit</h3>
         <div class="row-2">
           <label class="fld">Status<select name="status">${["awaiting_payment", "paid", "scheduled", "visited", "report_ready", "cancelled"].map((s) => `<option value="${s}" ${s === b.status ? "selected" : ""}>${esc(STATUS[s][0])}</option>`).join("")}</select></label>
-          <label class="fld">Sakha (property inspector)<select name="inspector_id" ${!placeOk && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.status !== "removed" || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${!canPick(i) && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${esc(pickNote(i))}</option>`).join("")}</select>
+          <label class="fld">Sakha (property inspector)<select name="inspector_id" ${!placeOk && !b.inspector_id ? "disabled" : ""}><option value="">Not assigned</option>${(inspectors || []).filter((i) => i.status !== "removed" || i.id === b.inspector_id).map((i) => `<option value="${esc(i.id)}" ${i.id === b.inspector_id ? "selected" : ""} ${!canPick(i) && i.id !== b.inspector_id ? "disabled" : ""}>${esc(i.name)}${esc(pickNote(i))}${esc(optStat(i))}</option>`).join("")}</select>
             ${!placeOk && !b.inspector_id ? `<span class="muted small" style="display:block;margin-top:4px">Check the place's papers first. <a href="#admin/place/${esc(pl.id)}">Check them</a></span>` : ""}</label>
         </div>
+        <div id="sakha-pick-card" style="margin:-4px 0 14px"></div>
         <label class="fld">Who's on the live call for the whole visit (needed for a provisional sakha)<input name="supervised_by" maxlength="80" value="${esc(b.supervised_by)}" placeholder="e.g. your name"></label>
         <div class="row-2">
           <label class="fld">Visit date<input type="date" name="visit_date" value="${esc(b.visit_date)}"></label>
@@ -1543,6 +1651,21 @@
     const insp = (inspectors || []).find((i) => i.id === b.inspector_id);
     if (insp && ["paid", "scheduled"].includes(b.status)) waVisitCard(b, insp);
 
+    // The card under the sakha picker: their status, stars and visits, so the choice is easy to make.
+    const pickSel = document.querySelector('#sched-form select[name="inspector_id"]'), pickBox = document.getElementById("sakha-pick-card");
+    const showPick = async () => {
+      const i = (inspectors || []).find((x) => x.id === pickSel.value);
+      if (!i) { pickBox.innerHTML = ""; return; }
+      const st = statsOf(sStats, i.id), top = st && st.top_liked && st.top_liked.length ? likedText(st.top_liked) : "";
+      pickBox.innerHTML = `<div class="sakha-mini" data-id="${esc(i.id)}"><span class="ph" aria-hidden="true">🧑</span><div>
+        <div><b>${esc(i.name)}</b> <span class="tag ${(SAKHA_ST[i.status] || SAKHA_ST.applied)[1]}">${esc((SAKHA_ST[i.status] || SAKHA_ST.applied)[0])}</span></div>
+        <div class="small">${sakhaStatLine(st)}</div>${top ? `<div class="muted small">Owners liked: ${esc(top)}</div>` : ""}</div></div>`;
+      const url = i.photo_path && await signedUrl("inspector-photos", i.photo_path);
+      const card = pickBox.querySelector(".sakha-mini");
+      if (url && card && card.dataset.id === i.id) card.querySelector(".ph").outerHTML = `<img src="${esc(url)}" alt="">`;
+    };
+    pickSel.addEventListener("change", showPick);
+    showPick();
     document.getElementById("sched-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1861,13 +1984,15 @@
     loading();
     const { data: list, error } = await sb.from("inspectors").select("*").order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
-    const [photos, links, contacts, vetting, hist, visits] = await Promise.all([
+    const [photos, links, contacts, vetting, hist, visits, sStats, reviews] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
       sb.rpc("inspector_link_status").then((r) => r.data || []),
       sb.from("inspector_contacts").select("inspector_id, telegram_chat_id, telegram_name, telegram_linked_at, whatsapp").then((r) => r.data || []),
       sb.from("inspector_vetting").select("*").then((r) => r.data || []),
       sb.from("status_log").select("*").eq("kind", "sakha").order("changed_at", { ascending: false }).then((r) => r.data || []),
       sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
+      sb.rpc("sakha_stats").then((r) => r.data || []),
+      sb.from("sakha_feedback").select("inspector_id, stars, liked, comment, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
     ]);
     const linkOf = (id) => links.find((l) => l.inspector_id === id);
     const tgOf = (id) => contacts.find((c) => c.inspector_id === id && c.telegram_chat_id);
@@ -1885,6 +2010,8 @@
         <button class="btn btn-accent" type="button" data-act="sakha-status">Save checks and change status</button>
         ${statusHistory(hist.filter((h) => h.subject_id === i.id), names)}</div>`;
     };
+    const reviewsBox = (rows, st) => rows.length ? `<details style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Owner reviews</b> <span class="muted">(${rows.length})</span>${st && st.top_liked && st.top_liked.length ? ` <span class="muted">· liked most: ${esc(likedText(st.top_liked))}</span>` : ""}</summary>
+        <ul class="small" style="padding-left:0;list-style:none;margin:8px 0 0">${rows.slice(0, 20).map((r) => `<li style="margin:0 0 8px">${starsHtml(r.stars)} <span class="muted">${esc(fmtDate(r.created_at.slice(0, 10)))}${r.bookings ? " · " + esc(r.bookings.ref) : ""}</span>${r.liked && r.liked.length ? `<br>${esc(likedText(r.liked))}` : ""}${r.comment ? `<br>“${esc(r.comment)}”` : ""}</li>`).join("")}</ul></details>` : `<p class="muted small" style="margin:0 0 14px">No owner reviews yet.</p>`;
     const vetBox = (i) => {
       const v = vetOf(i.id), d = (k) => `value="${esc(v[k])}"`;
       return `<details class="vet" ${i.status !== "verified" ? "open" : ""} style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Checks</b></summary>
@@ -1915,6 +2042,8 @@
       ${sorted.map((i) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
         <div class="insp-card">${photoOf(i) ? `<img src="${esc(photoOf(i))}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
         <label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label></div></div>
+        <div class="small" style="margin:-4px 0 4px">${sakhaStatLine(statsOf(sStats, i.id))}</div>
+        ${reviewsBox(reviews.filter((r) => r.inspector_id === i.id), statsOf(sStats, i.id))}
         <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
           <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label></div>
         ${statusBox(i)}
