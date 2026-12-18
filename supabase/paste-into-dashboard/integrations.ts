@@ -437,7 +437,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
         "If a room was missed, you can ask for a free redo there within 7 days.",
       ], { text: "Read the summary", url: page }) };
     case "visit_assigned": {
-      const addr = [p?.label, p?.flat_no, p?.building, p?.address, p?.locality, p?.pincode].filter(Boolean).join(", ");
+      const addr = [p?.label, p?.flat_no, p?.building, p?.address, p?.locality, [p?.city, p?.pincode].filter(Boolean).join(" "), p?.district !== p?.city ? p?.district : null].filter(Boolean).join(", ");
       const keys = [b.key_holder_kind, b.key_contact_name, b.key_contact_phone].filter(Boolean).join(" · ");
       const lines = [
         ctx.moved ? "Visit changed · ভিজিট বদলেছে" : "New visit · নতুন ভিজিট",
@@ -699,7 +699,7 @@ async function sendQueue() {
 }
 
 async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
-  const rows = await db.get(`bookings?select=*,properties(label,flat_no,building,address,locality,pincode),profiles(email,full_name,time_zone)&id=eq.${n.booking_id}`);
+  const rows = await db.get(`bookings?select=*,properties(label,flat_no,building,address,locality,pincode,city,district),profiles(email,full_name,time_zone)&id=eq.${n.booking_id}`);
   const booking = rows[0];
   if (!booking) return { status: "skipped" as const, error: "The booking is gone." };
   if (booking.status === "cancelled") return { status: "skipped" as const, error: "The booking was cancelled." };

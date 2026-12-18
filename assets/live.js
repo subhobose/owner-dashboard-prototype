@@ -128,15 +128,22 @@
   const safeName = (name) => name.replace(/[^\w.-]+/g, "_").slice(-80);
   // ---------- Papers that show a place is the owner's ----------
   const ID_KINDS = { aadhaar: "Aadhaar", pan: "PAN card", passport: "Passport", oci: "OCI card", voter: "Voter ID", driving: "Driving licence" };
+  const DISTRICTS = ["Kolkata", "South 24 Parganas", "North 24 Parganas", "Howrah", "Hooghly",
+    "Alipurduar", "Bankura", "Birbhum", "Cooch Behar", "Dakshin Dinajpur", "Darjeeling", "Jalpaiguri", "Jhargram", "Kalimpong", "Malda",
+    "Murshidabad", "Nadia", "Paschim Bardhaman", "Paschim Medinipur", "Purba Bardhaman", "Purba Medinipur", "Purulia", "Uttar Dinajpur"];
   const DOC_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic";
   const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"], ["bill", "elec_bill_path"], ["deednames", "deed_names_path"]];
   const MUNIS = { kmc: "Kolkata Municipal Corporation (KMC)", rajpur_sonarpur: "Rajpur Sonarpur Municipality", bidhannagar: "Bidhannagar Municipal Corporation", other: "Other" };
   const MUNI_SHORT = { kmc: "KMC", rajpur_sonarpur: "Rajpur Sonarpur", bidhannagar: "Bidhannagar" };
   const muniName = (pl) => !pl.municipality ? (pl.kmc_assessee_no ? "KMC" : "") : pl.municipality === "other" ? (pl.municipality_other || "Other") : MUNI_SHORT[pl.municipality];
-  const holdingOf = (pl) => pl.holding_no || pl.kmc_assessee_no || "";
+  const holdingOf = (pl) => pl.assessment_no || pl.holding_no || pl.kmc_assessee_no || "";
+  const isKmc = (pl) => !pl.municipality ? !!pl.kmc_assessee_no : pl.municipality === "kmc";
+  // The tax numbers as the bill names them: KMC's Assessee No., elsewhere the assessment and holding numbers.
+  const taxNums = (pl) => isKmc(pl) ? (holdingOf(pl) ? [["assessee number", holdingOf(pl)]] : [])
+    : [["assessment number", pl.assessment_no], ["holding number", pl.holding_no]].filter((x) => x[1]);
   const SUPPLIERS = { cesc: "CESC", wbsedcl: "WBSEDCL", other: "Other" };
   const THIS_YEAR = new Date().getFullYear();
-  const holdingLabel = (m) => m === "kmc" ? "KMC assessee number (12 digits, on your property tax bill)" : "Holding number (on your property tax bill)";
+  const holdingLabel = (m) => m === "kmc" ? "KMC assessee number (Assessee No. on your bill, 12 digits)" : "Assessment number (on your property tax bill)";
   // Show the "which one" box for Other, and the right name for the number.
   function wirePapers(form) {
     const sel = form.querySelector('[name="municipality"]');
@@ -144,6 +151,7 @@
     const sync = () => {
       const o = form.querySelector("[data-muni-other]"); if (o) o.hidden = sel.value !== "other";
       const l = form.querySelector("[data-holding-label]"); if (l) l.textContent = holdingLabel(sel.value);
+      const h = form.querySelector("[data-holding-only]"); if (h) h.hidden = sel.value === "kmc";
     };
     sel.addEventListener("change", sync); sync();
   }
@@ -157,7 +165,10 @@
         <label class="fld">Municipality<select name="municipality"><option value="">Choose</option>${Object.entries(MUNIS).map(([k, t]) => `<option value="${k}" ${(pl.municipality || (pl.kmc_assessee_no ? "kmc" : "")) === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="fld" data-muni-other ${pl.municipality === "other" ? "" : "hidden"}>Which municipality?<input name="municipality_other" maxlength="60" value="${esc(pl.municipality_other)}" placeholder="e.g. Baranagar Municipality"></label>
       </div>
-      <label class="fld"><span data-holding-label>${holdingLabel(pl.municipality || (pl.kmc_assessee_no ? "kmc" : ""))}</span><input name="holding_no" maxlength="40" value="${esc(holdingOf(pl))}" placeholder="As printed on your property tax bill"></label>
+      <div class="row-2">
+        <label class="fld"><span data-holding-label>${holdingLabel(pl.municipality || (pl.kmc_assessee_no ? "kmc" : ""))}</span><input name="assessment_no" maxlength="40" value="${esc(isKmc(pl) ? holdingOf(pl) : pl.assessment_no)}" placeholder="As printed on your property tax bill"></label>
+        <label class="fld" data-holding-only ${isKmc(pl) ? "hidden" : ""}>Holding number (if your bill shows one)<input name="holding_no" maxlength="40" value="${esc(isKmc(pl) ? "" : pl.holding_no)}" placeholder="Leave empty if there isn't one"></label>
+      </div>
       <label class="fld">Latest property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
       <div class="row-2">
         <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -196,18 +207,19 @@
     const fd = new FormData(form), t = (k) => String(fd.get(k) || "").trim();
     const file = (k) => { const f = form.querySelector(`[name="${k}"]`); return (f && f.files && f.files[0]) || null; };
     const d = {
-      muni: t("municipality"), muni_other: t("municipality_other"), holding: t("holding_no").toUpperCase().replace(/\s+/g, " "),
+      muni: t("municipality"), muni_other: t("municipality_other"), assess: t("assessment_no").toUpperCase().replace(/\s+/g, " "), holding: t("holding_no").toUpperCase().replace(/\s+/g, " "),
       deed_no: t("deed_no"), deed_year: Number(t("deed_year")) || null,
       deed_office: t("deed_office"), id_kind: t("id_doc_kind"), declare: fd.get("declare") === "on",
       supplier: t("elec_supplier"), consumer: t("elec_consumer_no").replace(/\D/g, ""),
       files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file"), bill: file("bill_file"), deednames: file("deed_names_file") },
     };
-    if (d.muni === "kmc") d.holding = d.holding.replace(/\D/g, "");
+    if (d.muni === "kmc") d.holding = d.assess = d.assess.replace(/\D/g, "");
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
     const bad = !d.muni ? ["municipality", "Choose which municipality your place is in."]
       : d.muni === "other" && d.muni_other.length < 2 ? ["municipality_other", "Write which municipality your place is in."]
-      : d.muni === "kmc" && !/^\d{12}$/.test(d.holding) ? ["holding_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
-      : d.muni !== "kmc" && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.holding) ? ["holding_no", "Add the holding number from your property tax bill."]
+      : d.muni === "kmc" && !/^\d{12}$/.test(d.assess) ? ["assessment_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
+      : d.muni !== "kmc" && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.assess) ? ["assessment_no", "Add the assessment number from your property tax bill."]
+      : d.muni !== "kmc" && d.holding && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.holding) ? ["holding_no", "Check the holding number, or leave it empty if your bill doesn't show one."]
       : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest property tax bill or receipt."]
       : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
       : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
@@ -236,7 +248,7 @@
       path[k] = p;
     }
     const { error } = await sb.rpc("submit_ownership", {
-      p_property: placeId, p_municipality: d.muni, p_municipality_other: d.muni === "other" ? d.muni_other : null, p_holding: d.holding, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
+      p_property: placeId, p_municipality: d.muni, p_municipality_other: d.muni === "other" ? d.muni_other : null, p_holding: d.muni === "kmc" ? d.assess : d.holding || null, p_assessment: d.assess, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
       p_deed_path: path.deed, p_tax_path: path.tax, p_id_path: path.id, p_id_kind: d.id_kind, p_extra_path: path.extra, p_declare: d.declare,
       p_bill_path: path.bill, p_consumer_no: d.consumer, p_supplier: d.supplier, p_deed_names_path: path.deednames,
     });
@@ -271,7 +283,7 @@
         ${papersOpen(pl) ? `<form id="papers-form" novalidate>${papersFields(pl)}
             <button class="btn btn-primary" type="submit" style="margin-top:10px">Send my papers</button></form>`
           : holdingOf(pl) ? `<div class="kv" style="margin-top:0">
-            <div><b>${esc(muniName(pl))} holding number</b>${esc(holdingOf(pl))}</div>
+            ${taxNums(pl).map(([k, v]) => `<div><b>${esc(muniName(pl))} ${k}</b>${esc(v)}</div>`).join("")}
             <div><b>Electricity consumer number</b>${pl.elec_consumer_no ? esc(pl.elec_consumer_no) + (pl.elec_supplier ? " (" + esc(SUPPLIERS[pl.elec_supplier]) + ")" : "") : "Not sent yet"}</div>
             <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + ", " + esc(pl.deed_year) + "<br>" + esc(pl.deed_office) : "Not sent yet"}</div>
             <div><b>ID</b>${esc(ID_KINDS[pl.id_doc_kind] || "")}</div>
@@ -422,7 +434,7 @@
       <div class="info">
         <span class="tag grey">Your place</span>
         <h2 style="font-size:1.5rem;margin:10px 0 2px">${esc(pl.label)}</h2>
-        <div class="muted">${esc([pl.locality, "Kolkata " + pl.pincode].filter(Boolean).join(", "))}</div>
+        <div class="muted">${esc(areaLine(pl))}</div>
         <div class="kv">
           <div><b>Type</b>${esc(placeDesc(pl))}</div>
           <div><b>Who's there</b>${esc(OCCUPANCY[pl.occupancy] || "")}</div>
@@ -486,6 +498,10 @@
         <label class="fld">Area<input name="locality" maxlength="120" value="${esc(pl.locality)}" placeholder="e.g. Salt Lake"></label>
         <label class="fld">Pin code<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(pl.pincode)}" placeholder="e.g. 700091" required></label>
       </div>
+      <div class="row-2">
+        <label class="fld">City or town<input name="city" maxlength="60" value="${esc(pl.city)}" placeholder="e.g. Kolkata, Sonarpur, Howrah" ${pl.id ? "" : "required"}></label>
+        <label class="fld">District<select name="district" ${pl.id ? "" : "required"}><option value="">Choose</option>${DISTRICTS.map((d, i) => `${i === 5 ? `<option disabled>──────────</option>` : ""}<option ${pl.district === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
+      </div>
       ${sel("occupancy", "Who's living there", pl.occupancy, Object.entries(OCCUPANCY))}
       <div class="row-2">
         <span data-for="flat"><label class="fld">Flat number<input name="flat_no" maxlength="40" value="${esc(pl.flat_no)}" placeholder="e.g. Flat 2C, Block B"></label></span>
@@ -522,7 +538,7 @@
       const house = fd.get("kind") === "house";
       const row = {
         label: txt("label"), kind: house ? "house" : "flat", locality: txt("locality"), address: txt("address"), flat_no: house ? null : txt("flat_no"), building: txt("building"),
-        key_holder: txt("key_holder"), pincode: txt("pincode"), occupancy: fd.get("occupancy"),
+        key_holder: txt("key_holder"), pincode: txt("pincode"), city: txt("city"), district: txt("district"), occupancy: fd.get("occupancy"),
         bedrooms: int("bedrooms"), living_rooms: int("living_rooms"), kitchens: int("kitchens"), bathrooms: int("bathrooms"),
         carpet_sqft: int("carpet_sqft"), floor_no: house ? null : int("floor_no"), floors: house ? int("floors") : null,
         has_terrace: fd.get("has_terrace") === "on", has_garden: fd.get("has_garden") === "on",
@@ -530,6 +546,9 @@
       const bad = !row.label ? ["label", "Give your place a name, like its flat number and building."]
         : !(row.carpet_sqft >= 100 && row.carpet_sqft <= 20000) ? ["carpet_sqft", "Add the carpet area in sq ft (between 100 and 20,000)."]
         : !/^[1-9][0-9]{5}$/.test(row.pincode || "") ? ["pincode", "Add the 6-digit pin code."]
+        : !id && !row.city ? ["city", "Add the city or town, like Kolkata or Sonarpur."]
+        : row.city && row.city.length < 2 ? ["city", "Write the city or town in full."]
+        : !id && !row.district ? ["district", "Choose the district."]
         : !house && row.floor_no != null && !(row.floor_no >= 0 && row.floor_no <= 100) ? ["floor_no", "Check the floor number."]
         : house && row.floors != null && !(row.floors >= 1 && row.floors <= 10) ? ["floors", "Check the number of floors."] : null;
       if (bad) { toast(bad[1]); form.querySelector(`[name="${bad[0]}"]`).focus(); return; }
@@ -829,7 +848,7 @@
       const st = (pl && pl.ownership_status) || "none";
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
-            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: your property tax holding number, your electricity consumer number, your deed's number, year and office, photos or PDFs of your tax bill, electricity bill and ID, and two photos from the deed.</p>
+            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the assessment number from your property tax bill, your electricity consumer number, your deed's number, year and office, photos or PDFs of your tax bill, electricity bill and ID, and two photos from the deed.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
@@ -1131,7 +1150,7 @@
   const quoteSubject = (b) => "mamaBARI repair quote request: " + b.ref;
   function quoteBody(rep, b, pl, picked) {
     const items = picked.map((i, n) => { const f = rep.findings[i]; return `${n + 1}. ${f.t} (${URGENCY[urgencyOf(f)].toLowerCase()}; usually ${TRADES[tradeOf(f)][1]})`; });
-    const where = pl ? [pl.label, pl.locality, "Kolkata " + (pl.pincode || "")].filter(Boolean).join(", ") : "Kolkata";
+    const where = pl ? joinNew([pl.label, areaLine(pl)]) : "Kolkata";
     const name = (me.profile && me.profile.full_name) || "";
     return `Hello,\n\nPlease send me a quotation for these repairs at my place:\n\n${items.join("\n")}\n\nPlace: ${where}\nFrom my mamaBARI inspection report, ref ${b.ref}${b.visit_date ? ", visit on " + fmtDate(b.visit_date) : ""}.\n\nPlease include labour and materials, and when you could do the work.\n\nThank you${name ? ",\n" + name : ""}`;
   }
@@ -1444,7 +1463,7 @@
       <p><b>Statuses:</b> Papers sent → OK for free visit (the free first inspection only) → Fully verified (any visit). Needs more asks the owner for something. Decline is only for a place that isn't theirs.</p>
       <p><b>Before the free visit</b></p><ol>
       <li>Press <b>Open the tax bill</b> and <b>Open the ID</b>. For an e-Aadhaar, scan its QR code with UIDAI's Aadhaar QR Scanner app: it must say verified.</li>
-      <li>Look up the holding number on that municipality's tax website (for KMC, press <b>Open the KMC bill page</b>). This is a name check: the owner on the record must match the ID. Tick <b>Tax record names the owner</b>.</li>
+      <li>Look up the assessment number (KMC: the assessee number) on that municipality's tax website (for KMC, press <b>Open the KMC bill page</b>). The holding number, if sent, can help find it. This is a name check: the owner on the record must match the ID. Tick <b>Tax record names the owner</b>.</li>
       <li>Press <b>Open the electricity bill</b>. It must be recent, for this place's address, and in the owner's name or a family member's that the papers explain. Tick <b>Electricity bill matches</b>. Papers sent before the bill was asked for: press Needs more and ask for one.</li>
       <li>Write the names on the ID and the tax record. For a close spelling, let the father's or husband's name decide. Tick <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
       <li>Make a three-way call with the owner and the key holder (both numbers are on the place's page). The key holder must say they hold the keys, expect the visit and name the owner. Tick <b>Call with the key holder done</b>.</li>
@@ -1588,8 +1607,12 @@
     .map((s) => s.trim().replace(/^(flat|apt\.?|apartment|unit)\s*(no\.?|number)?\s*[\w\/-]*\d[\w\/-]*\s+/i, ""))
     .filter((s) => s && !FLAT_BIT.test(s)).join(", ");
   const joinNew = (parts) => parts.filter(Boolean).reduce((out, x) => out.toLowerCase().includes(String(x).toLowerCase()) ? out : (out ? out + ", " : "") + x, "");
-  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, p.pincode && "Kolkata " + p.pincode]);
-  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, "Kolkata", p.pincode]);
+  // City or town and district: older places have neither, and were all in Kolkata.
+  const cityOf = (p) => p.city || (p.district && p.district !== "Kolkata" ? "" : "Kolkata");
+  const cityPin = (p) => (p.city || p.pincode) ? [cityOf(p), p.pincode].filter(Boolean).join(" ") : "";
+  const areaLine = (p) => joinNew([p.locality, cityPin(p), p.district]);
+  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, cityPin(p), p.district]);
+  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, cityOf(p), p.district, p.pincode, p.district && "West Bengal"]);
   const mapUrl = (p) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQuery(p));
 
   function visitMessage(b, name, key, lang) {
@@ -1994,7 +2017,7 @@
     loading();
     const [ints, qs, st] = await Promise.all([
       sb.from("repair_interest").select("item_text, item_level, trade, owner_id, created_at, bookings(ref), properties(label, locality)").order("created_at", { ascending: false }),
-      sb.from("repair_quote_requests").select("items, sent_to, sent_at, reply_to, created_at, bookings(ref), properties(label, locality, pincode), profiles(full_name, email, phone)").order("created_at", { ascending: false }),
+      sb.from("repair_quote_requests").select("items, sent_to, sent_at, reply_to, created_at, bookings(ref), properties(label, locality, pincode, city, district), profiles(full_name, email, phone)").order("created_at", { ascending: false }),
       sb.from("pricing_settings").select("quote_email").eq("id", 1).maybeSingle(),
     ]);
     const error = ints.error || qs.error || st.error;
@@ -2018,7 +2041,7 @@
         <div class="kv" style="margin-top:0">
           <div><b>Asked</b>${esc(fmtDate(x.created_at.slice(0, 10)))}</div>
           <div><b>Owner</b>${esc(o.full_name || "")}${o.email ? `<br><span class="small">${esc(o.email)}</span>` : ""}${o.phone ? `<br><span class="small">${esc(o.phone)}</span>` : ""}</div>
-          <div><b>Place</b>${esc([pl.label, pl.locality, pl.pincode].filter(Boolean).join(", "))}</div>
+          <div><b>Place</b>${esc(joinNew([pl.label, areaLine(pl)]))}</div>
           <div><b>Booking</b>${x.bookings ? `<a href="#admin/${esc(x.bookings.ref)}">${esc(x.bookings.ref)}</a>` : "—"}</div>
           <div><b>Sent to</b>${esc(x.sent_to)}<br><span class="small">${x.sent_at ? "✓ Sent, replies go to the owner" : "Not sent yet"}</span></div>
         </div>
@@ -2041,7 +2064,7 @@
     setActive("admin");
     loading();
     const { data, error } = await sb.from("properties")
-      .select("id, label, locality, pincode, ownership_status, deed_doc_path, papers_sent_at, ownership_checked_at, created_at, profiles(full_name, email)")
+      .select("id, label, locality, pincode, city, district, ownership_status, deed_doc_path, papers_sent_at, ownership_checked_at, created_at, profiles(full_name, email)")
       .order("papers_sent_at", { ascending: true, nullsFirst: false });
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     if (location.hash !== "#admin/places") return;
@@ -2056,7 +2079,7 @@
         return `<div class="section-title"><h2>${title}</h2><span class="muted small">${rows.length}</span></div>
           ${rows.map((p) => `<a class="insp-row" href="#admin/place/${esc(p.id)}" style="text-decoration:none;color:inherit">
             <div class="grow"><h4>${esc(p.label)}</h4>
-            <div class="muted small">${esc((p.profiles && (p.profiles.full_name || p.profiles.email)) || "")} · ${esc([p.locality, p.pincode].filter(Boolean).join(" "))}${p.papers_sent_at ? " · sent " + esc(fmtDate(p.papers_sent_at.slice(0, 10))) : ""}</div></div>
+            <div class="muted small">${esc((p.profiles && (p.profiles.full_name || p.profiles.email)) || "")} · ${esc(areaLine(p))}${p.papers_sent_at ? " · sent " + esc(fmtDate(p.papers_sent_at.slice(0, 10))) : ""}</div></div>
             ${deedMissing(p) ? `<span class="tag red deed-missing">Deed missing</span> ` : ""}<span class="tag ${PROOF[p.ownership_status || "none"][1]}">${esc(PLACE_ST[p.ownership_status || "none"])}</span></a>`).join("")}`;
       }).join("") || `<div class="card"><p class="muted" style="margin:0">No places yet.</p></div>`}`;
   }
@@ -2093,12 +2116,17 @@
     view.innerHTML = `
       <a href="#admin/places" class="small">← All places</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(pl.label)}</h1>
-        <p class="muted" style="margin:0">${esc(o.full_name || o.email || "")} · ${esc([pl.locality, pl.pincode].filter(Boolean).join(" "))}</p></div>
+        <p class="muted" style="margin:0">${esc(o.full_name || o.email || "")} · ${esc(areaLine(pl))}</p></div>
         <span>${!pl.deed_doc_path && ["uploaded", "free_ok", "rejected"].includes(st) ? `<span class="tag red deed-missing">Deed missing</span> ` : ""}<span class="tag ${PROOF[st][1]}">${esc(PLACE_ST[st])}</span></span></div>
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
         <div><b>Address</b>${esc(fullAddress(pl) || "—")}${mapQuery(pl) ? `<br><a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Open in maps</a>` : ""}</div>
-        <div><b>Property tax</b>${holdingOf(pl) ? esc(muniName(pl)) + " holding number " + esc(holdingOf(pl)) + copy(holdingOf(pl)) : "Not sent"}</div>
+        <div><b>City and district</b><form id="area-form" class="area-form" novalidate style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+          <input name="city" maxlength="60" value="${esc(pl.city)}" placeholder="City or town" aria-label="City or town" style="flex:1 1 120px;min-width:0">
+          <select name="district" aria-label="District" style="flex:1 1 140px;min-width:0"><option value="">District</option>${DISTRICTS.map((d) => `<option ${pl.district === d ? "selected" : ""}>${d}</option>`).join("")}</select>
+          <button class="btn btn-ghost" type="submit" style="padding:4px 12px">Save</button></form>
+          ${pl.city || pl.district ? "" : `<span class="muted small">Not given: added before we asked. Fill it in from the papers or ask the owner.</span>`}</div>
+        <div><b>Property tax</b>${taxNums(pl).length ? esc(muniName(pl)) + "<br>" + taxNums(pl).map(([k, v]) => esc(k[0].toUpperCase() + k.slice(1)) + " " + esc(v) + copy(v)).join("<br>") : "Not sent"}</div>
         <div><b>Electricity bill</b>${pl.elec_consumer_no ? esc(SUPPLIERS[pl.elec_supplier] || "") + " consumer number " + esc(pl.elec_consumer_no) + copy(pl.elec_consumer_no) : pl.papers_sent_at ? "Not sent: the papers came before the bill was asked for. Press Needs more to ask for it." : "Not sent"}</div>
         <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : pl.papers_sent_at ? "Missing: sent before the deed was required. Press Needs more to ask the owner for it." : "Not sent"}</div>
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
@@ -2124,7 +2152,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">${ext("https://www.kmcgov.in/KMCPortal/jsp/PDDemandPrint.jsp", "Open the KMC bill page")}${ext("https://www.kmcgov.in/KMCPortal/HomeAction.do", "KMC portal", "btn-ghost")}</div></div>`
           : `<div class="card"><b>${esc(muniName(pl))} tax record</b> <span class="muted small">(a name check)</span>
           <ol class="small" style="padding-left:18px;margin:8px 0 0">
-            <li>On ${esc(muniName(pl))}'s property tax website, look up holding number ${esc(holdingOf(pl))}.</li>
+            <li>On ${esc(muniName(pl))}'s property tax website, look up assessment number ${esc(pl.assessment_no || holdingOf(pl))}${pl.holding_no && pl.assessment_no ? " (holding number " + esc(pl.holding_no) + ")" : ""}.</li>
             <li>Check the owner named on the record matches the ID (and the deed, once sent).</li>
             <li>The record may not show the street address. The electricity bill covers that.</li></ol></div>`}
         <div class="card"><b>Electricity bill</b> <span class="muted small">(the address check)</span>
@@ -2147,7 +2175,7 @@
         ${tick("deed_name_match", "Deed names the owner", "The buyers named on the deed match the ID and the tax record")}
         ${tick("deed_found", "Deed found on the registration website", "Optional: number, date, office and names match")}
         ${tick("no_later_sale", "No later sale", "Optional: no later deed where this owner sold it")}
-        ${tick("kmc_match", "Tax record names the owner", "The owner named on the municipal record for this holding number matches the ID (and the deed, once sent)")}
+        ${tick("kmc_match", "Tax record names the owner", "The owner named on the municipal record for this assessment number matches the ID (and the deed, once sent)")}
         ${tick("bill_match", "Electricity bill matches", "Recent, the address is this place, and the name is the owner's or a family member's the papers explain" + (pl.elec_bill_path ? "" : ". Only when they sent one"))}
         ${tick("id_match", "ID matches", "The name on the ID matches the tax record (and the deed, once sent). For an e-Aadhaar, scan its QR with UIDAI's Aadhaar QR Scanner app first")}
         ${tick("extra_ok", "Heir, will or agent papers checked", "Only when the papers aren't in their name")}
@@ -2173,6 +2201,14 @@
         ${statusHistory(hist || [], PLACE_ST)}
       </form>
       ${(bks || []).length ? `<div class="section-title"><h2>Bookings for this place</h2></div>${bks.map((b) => `<a class="insp-row" href="#admin/${esc(b.ref)}" style="text-decoration:none;color:inherit"><div class="grow"><h4>${esc(b.ref)}</h4><div class="muted small">${b.free_offer ? "free" : rs(b.amount_paise)}</div></div>${tag(b.status, b)}</a>`).join("")}` : ""}`;
+    document.getElementById("area-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const af = e.target.elements, c = af.city.value.trim(), d = af.district.value;
+      if (c && c.length < 2) { toast("Write the city or town in full."); af.city.focus(); return; }
+      const { error: ae } = await sb.rpc("set_place_area", { p_property: id, p_city: c || null, p_district: d || null });
+      toast(ae ? "Couldn't save: " + ae.message : "City and district saved.");
+      if (!ae) renderAdminPlace(id);
+    });
     const form = document.getElementById("review-form");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();

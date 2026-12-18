@@ -20,7 +20,7 @@ const tomorrow = new Date(Date.now() + 29.5 * 3600e3).toISOString().slice(0, 10)
 const bk = (await admin.from("bookings").insert({ ref: "MB-INSPUI", owner_id: place.owner_id, property_id: place.id, service_id: "inspection",
   visit_date: tomorrow, time_slot: "12 – 3 pm", amount_paise: 149900, status: "scheduled", inspector_id: ins.id,
   key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", live_link: "https://meet.google.com/abc-defg-hij" }).select().single()).data;
-await admin.from("properties").update({ flat_no: "Flat 2C", building: "Green Park Apartments", address: "12 Lake Road", locality: "Salt Lake", pincode: "700091" }).eq("id", place.id);
+await admin.from("properties").update({ flat_no: "Flat 2C", building: "Green Park Apartments", address: "12 Lake Road", locality: "Salt Lake", pincode: "700091", city: "Bidhannagar", district: "North 24 Parganas" }).eq("id", place.id);
 const KEY = crypto.randomBytes(32).toString("base64url");
 await admin.from("inspector_links").upsert({ inspector_id: ins.id, key_hash: crypto.createHash("sha256").update(KEY).digest("hex") });
 
@@ -105,8 +105,8 @@ ok(p.d.querySelectorAll(".steps li").length === 9 && p.d.querySelector(".steps l
 ok(p.d.querySelectorAll(".steps li")[2].textContent.includes("daylight") && p.d.querySelector(".steps").textContent.includes("hold still 3 seconds") && p.d.querySelector(".steps").textContent.includes("meter reading") && p.d.querySelector(".tip").textContent.includes("Stay inside"), "the checklist says daylight with lights on, hold still on each wall, the meter reading, and stay inside");
 {
   const map = decodeURIComponent(p.d.querySelector('a[href^="https://www.google.com/maps/search/"]').getAttribute("href").split("query=")[1]);
-  ok(map === "Green Park Apartments, 12 Lake Road, Salt Lake, Kolkata, 700091", "the map searches the building, street, area and pin, without the flat number: " + map);
-  ok(p.text().includes("Flat 2C, Green Park Apartments, 12 Lake Road, Salt Lake, Kolkata 700091"), "the full address with the flat number is shown as text");
+  ok(map === "Green Park Apartments, 12 Lake Road, Salt Lake, Bidhannagar, North 24 Parganas, 700091, West Bengal", "the map searches the building, street, area, city, district and pin, without the flat number: " + map);
+  ok(p.text().includes("Flat 2C, Green Park Apartments, 12 Lake Road, Salt Lake, Bidhannagar 700091, North 24 Parganas"), "the full address with the flat number, city and district is shown as text");
 }
 const jm = p.d.getElementById("join-meeting"), ch = p.d.getElementById("call-help");
 ok(jm?.getAttribute("href") === "https://meet.google.com/abc-defg-hij" && jm.textContent.includes("Join meeting") && p.text().includes("Show the owner your face and your ID card"),

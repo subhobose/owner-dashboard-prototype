@@ -283,7 +283,7 @@ const missing = await sendPapers(a, aid, place.data.id, { p_tax_path: `${aid}/${
 ok(!!missing.error, "can't send a file that wasn't uploaded");
 const sent = await sendPapers(a, aid, place.data.id);
 const pls = (await a.from("properties").select("*").eq("id", place.data.id).single()).data;
-ok(pls.municipality === "kmc" && pls.holding_no === "110123456789" && pls.elec_consumer_no === "12345678901" && pls.elec_supplier === "cesc" && !!pls.elec_bill_path, "the municipality, holding number and electricity bill are saved");
+ok(pls.municipality === "kmc" && pls.holding_no === "110123456789" && pls.assessment_no === "110123456789" && pls.elec_consumer_no === "12345678901" && pls.elec_supplier === "cesc" && !!pls.elec_bill_path, "the municipality, holding number and electricity bill are saved");
 ok(sent.data === "uploaded" && pls.ownership_status === "uploaded" && pls.kmc_assessee_no === "110123456789" && pls.deed_year === 2014 && !!pls.owner_declared_at,
   "owner sends the papers and they wait to be checked " + (sent.error?.message ?? ""));
 const selfNo = await a.from("properties").update({ kmc_assessee_no: "999999999999" }).eq("id", place.data.id).select();
@@ -834,15 +834,30 @@ await boss.from("inspectors").delete().eq("id", newSakha.id);
   await admin.from("camera_tests").delete().eq("id", t.id);
   await admin.from("visit_photos").delete().in("id", phs);
 }
-// Other municipalities: a holding number, not KMC's 12 digits.
+// Other municipalities: an assessment number (required) and a holding number (if the bill has one), not KMC's 12 digits.
 {
-  const rs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_holding: "ward 12/ 345a" });
-  const row = (await admin.from("properties").select("municipality, holding_no, kmc_assessee_no").eq("id", bPlace.data.id).single()).data;
-  ok(!rs.error && row.municipality === "rajpur_sonarpur" && row.holding_no === "WARD 12/ 345A" && row.kmc_assessee_no === null,
-    "a Rajpur Sonarpur place takes its holding number as written " + (rs.error?.message ?? JSON.stringify(row)));
-  const ot = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "other", p_municipality_other: "Baranagar Municipality", p_holding: "7-B" });
-  const row2 = (await admin.from("properties").select("municipality, municipality_other, holding_no").eq("id", bPlace.data.id).single()).data;
-  ok(!ot.error && row2.municipality === "other" && row2.municipality_other === "Baranagar Municipality" && row2.holding_no === "7-B", "Other keeps the municipality's name");
+  const noAs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_holding: "ward 12/ 345a" });
+  ok(/assessment number/.test(noAs.error?.message || ""), "outside KMC the assessment number is required (" + (noAs.error?.message ?? "no error") + ")");
+  const rs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_assessment: "as-1203/ 45", p_holding: "ward 12/ 345a" });
+  const row = (await admin.from("properties").select("municipality, holding_no, assessment_no, kmc_assessee_no").eq("id", bPlace.data.id).single()).data;
+  ok(!rs.error && row.municipality === "rajpur_sonarpur" && row.assessment_no === "AS-1203/ 45" && row.holding_no === "WARD 12/ 345A" && row.kmc_assessee_no === null,
+    "a Rajpur Sonarpur place keeps its assessment and holding numbers as written " + (rs.error?.message ?? JSON.stringify(row)));
+  const ot = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "other", p_municipality_other: "Baranagar Municipality", p_assessment: "7-B", p_holding: "" });
+  const row2 = (await admin.from("properties").select("municipality, municipality_other, holding_no, assessment_no").eq("id", bPlace.data.id).single()).data;
+  ok(!ot.error && row2.municipality === "other" && row2.municipality_other === "Baranagar Municipality" && row2.assessment_no === "7-B" && row2.holding_no === null,
+    "Other keeps the municipality's name, and the holding number can be left out " + (ot.error?.message ?? ""));
+  ok(!!(await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "bidhannagar", p_assessment: "AB12", p_holding: "?" })).error, "a holding number that isn't one is refused");
+}
+// City or town and district on a place.
+{
+  const bad = await b.from("properties").update({ district: "Narnia" }).eq("id", bPlace.data.id).select();
+  ok(!!bad.error, "the district has to be a West Bengal district");
+  const good = await b.from("properties").update({ city: "Sonarpur", district: "South 24 Parganas" }).eq("id", bPlace.data.id).select("city, district").single();
+  ok(!good.error && good.data.city === "Sonarpur" && good.data.district === "South 24 Parganas", "an owner can set the city and district " + (good.error?.message ?? ""));
+  ok(!!(await b.rpc("set_place_area", { p_property: bPlace.data.id, p_city: "Kolkata", p_district: "Kolkata" })).error, "only an admin uses the admin's city and district fix");
+  const fix = await boss.rpc("set_place_area", { p_property: bPlace.data.id, p_city: "Garia", p_district: "Kolkata" });
+  const r3 = (await admin.from("properties").select("city, district").eq("id", bPlace.data.id).single()).data;
+  ok(!fix.error && r3.city === "Garia" && r3.district === "Kolkata", "an admin can fill in the city and district for an older place " + (fix.error?.message ?? ""));
 }
 // The admin's tick beside the meter reading photo.
 {

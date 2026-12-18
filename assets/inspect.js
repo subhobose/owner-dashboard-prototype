@@ -127,8 +127,12 @@
     .map((s) => s.trim().replace(/^(flat|apt\.?|apartment|unit)\s*(no\.?|number)?\s*[\w\/-]*\d[\w\/-]*\s+/i, ""))
     .filter((s) => s && !FLAT_BIT.test(s)).join(", ");
   const joinNew = (parts) => parts.filter(Boolean).reduce((out, x) => out.toLowerCase().includes(String(x).toLowerCase()) ? out : (out ? out + ", " : "") + x, "");
-  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, p.pincode && "Kolkata " + p.pincode]);
-  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, "Kolkata", p.pincode]);
+  // City or town and district: older places have neither, and were all in Kolkata.
+  const cityOf = (p) => p.city || (p.district && p.district !== "Kolkata" ? "" : "Kolkata");
+  const cityPin = (p) => (p.city || p.pincode) ? [cityOf(p), p.pincode].filter(Boolean).join(" ") : "";
+  const areaLine = (p) => joinNew([p.locality, cityPin(p), p.district]);
+  const fullAddress = (p) => joinNew([p.flat_no, p.building, p.address, p.locality, cityPin(p), p.district]);
+  const mapQuery = (p) => joinNew([p.building, streetOnly(p.address), p.locality, cityOf(p), p.district, p.pincode, p.district && "West Bengal"]);
   const mapUrl = (p) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQuery(p));
 
   // ---------- Talking to the office ----------

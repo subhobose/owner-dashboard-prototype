@@ -49,7 +49,7 @@ const giveFile = (input, name) => Object.defineProperty(input, "files", { value:
 function fillPapers(form) {
   form.querySelector("[name=municipality]").value = "kmc";
   form.querySelector("[name=municipality]").dispatchEvent(new form.ownerDocument.defaultView.Event("change"));
-  form.querySelector("[name=holding_no]").value = "1101 2345 6789";
+  form.querySelector("[name=assessment_no]").value = "1101 2345 6789";
   form.querySelector("[name=elec_supplier]").value = "cesc";
   form.querySelector("[name=elec_consumer_no]").value = "1234 5678 901";
   giveFile(form.querySelector("[name=bill_file]"), "electricity bill.pdf");
@@ -97,15 +97,28 @@ f.querySelector('[name=key_holder]').value = "Caretaker";
 f.querySelector('[name=flat_no]').value = "Flat 2C";
 f.querySelector('[name=building]').value = "Green Park Apartments";
 f.querySelector('[name=address]').value = "12 Lake Road";
+{
+  const ds = [...f.querySelector("[name=district]").options].map((o) => o.textContent);
+  ok(ds.slice(1, 6).join(",") === "Kolkata,South 24 Parganas,North 24 Parganas,Howrah,Hooghly" && ds.includes("Purulia") && ds.length === 25, "District lists Kolkata and the four nearest districts first, then the rest of West Bengal");
+  f.requestSubmit();
+  await sleep(300);
+  ok(p.d.getElementById("toast").textContent.includes("Add the city or town"), "a new place needs its city or town");
+  f.querySelector('[name=city]').value = "Bidhannagar";
+  f.requestSubmit();
+  await sleep(300);
+  ok(p.d.getElementById("toast").textContent.includes("Choose the district"), "and its district");
+  f.querySelector('[name=district]').value = "North 24 Parganas";
+}
 ok(!f.querySelector('[name=flat_no]').closest('[data-for]').hidden, "a flat asks for its flat number apart from the building and street");
-ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=holding_no]") && !!f.querySelector("[name=deed_file]") && !!f.querySelector("[name=bill_file]") && !!f.querySelector("[name=elec_consumer_no]"), "adding a place asks for the holding number, deed, electricity bill and papers");
+ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=assessment_no]") && !!f.querySelector("[name=deed_file]") && !!f.querySelector("[name=bill_file]") && !!f.querySelector("[name=elec_consumer_no]"), "adding a place asks for the holding number, deed, electricity bill and papers");
 {
   const sel = f.querySelector("[name=municipality]");
   ok([...sel.options].map((o) => o.value).join(",") === ",kmc,rajpur_sonarpur,bidhannagar,other", "the municipality is a choice: KMC, Rajpur Sonarpur, Bidhannagar or Other");
   sel.value = "other"; sel.dispatchEvent(new p.w.Event("change"));
-  ok(!f.querySelector("[data-muni-other]").hidden && f.querySelector("[data-holding-label]").textContent.startsWith("Holding number"), "Other asks which municipality, and the number is a holding number");
+  ok(!f.querySelector("[data-muni-other]").hidden && f.querySelector("[data-holding-label]").textContent.startsWith("Assessment number") && !f.querySelector("[data-holding-only]").hidden,
+    "Other asks which municipality, its assessment number and a holding number if the bill has one");
   sel.value = "kmc"; sel.dispatchEvent(new p.w.Event("change"));
-  ok(f.querySelector("[data-muni-other]").hidden && f.querySelector("[data-holding-label]").textContent.startsWith("KMC assessee number"), "KMC asks for its 12-digit assessee number");
+  ok(f.querySelector("[data-muni-other]").hidden && f.querySelector("[data-holding-label]").textContent.startsWith("KMC assessee number") && f.querySelector("[data-holding-only]").hidden, "KMC asks only for its 12-digit assessee number");
   sel.value = "";
 }
 ok(text(p.d).includes("masked e-Aadhaar with the QR code showing"), "owners are asked for a masked e-Aadhaar with its QR code, not a cropped copy");
@@ -143,7 +156,7 @@ ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).in
 {
   const row = (await admin.from("properties").select("*").eq("label", "Flat 2C, Green Park").single()).data;
   const files = (await admin.storage.from("ownership-docs").list(`${sess.user.id}/${row.id}`)).data || [];
-  ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.municipality === "kmc" && row.holding_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && files.length === 5 && /deed_buyers_page\.jpg$/.test(row.deed_names_path || ""),
+  ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.municipality === "kmc" && row.holding_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && row.assessment_no === "110123456789" && row.city === "Bidhannagar" && row.district === "North 24 Parganas" && files.length === 5 && /deed_buyers_page\.jpg$/.test(row.deed_names_path || ""),
     "the papers are sent with the place: 5 files (two deed pages), the numbers, waiting to be checked");
   ok(row.elec_consumer_no === "12345678901" && row.elec_supplier === "cesc" && !!row.elec_bill_path, "the electricity bill and its consumer number are saved");
   ok(row.flat_no === "Flat 2C" && row.building === "Green Park Apartments" && row.address === "12 Lake Road", "the flat number, building and street are saved apart");
@@ -207,6 +220,8 @@ f2.querySelector('[name=bathrooms]').value = "1";
 f2.querySelector('[name=carpet_sqft]').value = "550";
 f2.querySelector('[name=pincode]').value = "700084";
 f2.querySelector('[name=floors]').value = "2";
+f2.querySelector('[name=city]').value = "Kolkata";
+f2.querySelector('[name=district]').value = "Kolkata";
 f2.querySelector('[name=has_garden]').checked = true;
 fillPapers(f2);
 f2.requestSubmit();
@@ -358,6 +373,15 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   await admin.from("properties").delete().eq("id", oldPl.data.id);
   a.w.location.hash = "#admin/place/" + firstPlace;
   ok(await a.until(() => a.d.getElementById("review-form")), "admin opens the place's checks");
+  ok(text(a.d).includes("12 Lake Road, Salt Lake, Bidhannagar 700091, North 24 Parganas") && a.d.querySelector("#area-form [name=district]").value === "North 24 Parganas", "the address shows the city and district, which admin can change");
+  {
+    const af = a.d.getElementById("area-form");
+    af.querySelector("[name=city]").value = "Salt Lake City";
+    af.requestSubmit();
+    ok(await a.until(() => a.d.getElementById("toast").textContent.includes("City and district saved") && a.d.getElementById("review-form") && text(a.d).includes("Salt Lake City 700091")), "admin saves a corrected city");
+    const r = (await admin.from("properties").select("city, district").eq("id", firstPlace).single()).data;
+    ok(r.city === "Salt Lake City" && r.district === "North 24 Parganas", "and it's kept");
+  }
   ok(text(a.d).includes("How to: checking a place"), "the place page has its how-to steps");
   ok(text(a.d).includes("110123456789") && text(a.d).includes("I-04512") && text(a.d).includes("A.D.S.R. Bidhannagar") && text(a.d).includes("Passport"), "it shows the assessee number, the deed details and the ID");
   ok(a.d.querySelectorAll(".deed-pages figure").length === 2 && !!a.d.querySelector('.deed-pages img[alt="Page naming the buyers"]') && [...a.d.querySelectorAll(".deed-pages a")].some((x) => x.textContent === "Open deed first page")
@@ -365,7 +389,7 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(text(a.d).includes("(optional, deeds from about 2000 on)") && !!a.d.querySelector("#review-form [name=deed_name_match]") && text(a.d).includes("Optional: no later deed"), "looking the deed up online is optional, and Deed names the owner has its own tick");
   ok(!!a.d.querySelector('a[href="https://wbregistration.gov.in/"]') && !!a.d.querySelector('a[href^="https://www.kmcgov.in/"]'),
     "with the files and links to the registration and KMC websites");
-  ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the electricity bill") && text(a.d).includes("CESC consumer number 12345678901") && text(a.d).includes("KMC holding number 110123456789"),
+  ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the electricity bill") && text(a.d).includes("CESC consumer number 12345678901") && text(a.d).includes("Assessee number 110123456789"),
     "it shows the electricity bill with its consumer number, and the municipality with the holding number");
   ok(text(a.d).includes("KMC tax record (a name check)") && text(a.d).includes("Electricity bill (the address check)") && !!a.d.querySelector("#review-form [name=bill_match]") && text(a.d).includes("Tax record names the owner"),
     "the tax record is a name check, the electricity bill is the address check, with a tick for each");
