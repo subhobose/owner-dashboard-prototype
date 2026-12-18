@@ -58,6 +58,7 @@ function fillPapers(form) {
   form.querySelector("[name=deed_office]").value = "A.D.S.R. Bidhannagar";
   form.querySelector("[name=id_doc_kind]").value = "passport";
   giveFile(form.querySelector("[name=deed_file]"), "deed.pdf");
+  giveFile(form.querySelector("[name=deed_names_file]"), "deed buyers page.jpg");
   giveFile(form.querySelector("[name=tax_file]"), "tax bill.pdf");
   giveFile(form.querySelector("[name=id_file]"), "passport.pdf");
   form.querySelector("[name=declare]").checked = true;
@@ -85,6 +86,7 @@ await p.w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, 
 p.w.location.hash = "#home";
 ok(await p.until(() => text(p.d).includes("Welcome, Ananya")), "new owner is welcomed by name and asked for their place");
 ok(p.d.getElementById("s-name").textContent === "Ananya Sen", "sidebar shows their name");
+ok(p.d.getElementById("s-name").title === "Ananya Sen" && p.d.getElementById("s-loc").title === p.d.getElementById("s-loc").textContent, "a long name or email is cut short with its full text on hover");
 const f = p.d.getElementById("place-form");
 f.querySelector('[name=label]').value = "Flat 2C, Green Park";
 f.querySelector('[name=locality]').value = "Salt Lake";
@@ -121,6 +123,16 @@ f.requestSubmit();
 await sleep(300);
 ok(p.d.getElementById("toast").textContent.includes("Add the deed number") && !text(p.d).includes("you can send it later"), "the deed is required with the papers");
 f.querySelector("[name=deed_no]").value = "I-04512";
+ok(text(p.d).includes("No need to send the whole deed") && text(p.d).includes("Photo 1: the deed's first page") && text(p.d).includes("Photo 2: the page that names the buyers") && text(p.d).includes("দলিলের প্রথম পাতা"),
+  "the deed asks for two photos, with hints in English and Bengali, not the whole deed");
+{
+  const namesIn = f.querySelector("[name=deed_names_file]"), kept = namesIn.files;
+  Object.defineProperty(namesIn, "files", { value: [], configurable: true });
+  f.requestSubmit();
+  await sleep(300);
+  ok(p.d.getElementById("toast").textContent.includes("page that names the buyers"), "the page naming the buyers is required with the first page");
+  Object.defineProperty(namesIn, "files", { value: kept, configurable: true });
+}
 f.querySelector("[name=elec_consumer_no]").value = "12";
 f.requestSubmit();
 await sleep(300);
@@ -131,8 +143,8 @@ ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).in
 {
   const row = (await admin.from("properties").select("*").eq("label", "Flat 2C, Green Park").single()).data;
   const files = (await admin.storage.from("ownership-docs").list(`${sess.user.id}/${row.id}`)).data || [];
-  ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.municipality === "kmc" && row.holding_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && files.length === 4,
-    "the papers are sent with the place: 4 files, the numbers, waiting to be checked");
+  ok(row.ownership_status === "uploaded" && row.kmc_assessee_no === "110123456789" && row.municipality === "kmc" && row.holding_no === "110123456789" && row.deed_office === "A.D.S.R. Bidhannagar" && files.length === 5 && /deed_buyers_page\.jpg$/.test(row.deed_names_path || ""),
+    "the papers are sent with the place: 5 files (two deed pages), the numbers, waiting to be checked");
   ok(row.elec_consumer_no === "12345678901" && row.elec_supplier === "cesc" && !!row.elec_bill_path, "the electricity bill and its consumer number are saved");
   ok(row.flat_no === "Flat 2C" && row.building === "Green Park Apartments" && row.address === "12 Lake Road", "the flat number, building and street are saved apart");
   ok(text(p.d).includes("Papers sent · we're checking them"), "the place card says the papers are being checked");
@@ -348,7 +360,10 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(await a.until(() => a.d.getElementById("review-form")), "admin opens the place's checks");
   ok(text(a.d).includes("How to: checking a place"), "the place page has its how-to steps");
   ok(text(a.d).includes("110123456789") && text(a.d).includes("I-04512") && text(a.d).includes("A.D.S.R. Bidhannagar") && text(a.d).includes("Passport"), "it shows the assessee number, the deed details and the ID");
-  ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the deed") && !!a.d.querySelector('a[href="https://wbregistration.gov.in/"]') && !!a.d.querySelector('a[href^="https://www.kmcgov.in/"]'),
+  ok(a.d.querySelectorAll(".deed-pages figure").length === 2 && !!a.d.querySelector('.deed-pages img[alt="Page naming the buyers"]') && [...a.d.querySelectorAll(".deed-pages a")].some((x) => x.textContent === "Open deed first page")
+    && ![...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the deed"), "the two deed pages show side by side: the photo inline, the PDF as a button");
+  ok(text(a.d).includes("(optional, deeds from about 2000 on)") && !!a.d.querySelector("#review-form [name=deed_name_match]") && text(a.d).includes("Optional: no later deed"), "looking the deed up online is optional, and Deed names the owner has its own tick");
+  ok(!!a.d.querySelector('a[href="https://wbregistration.gov.in/"]') && !!a.d.querySelector('a[href^="https://www.kmcgov.in/"]'),
     "with the files and links to the registration and KMC websites");
   ok([...a.d.querySelectorAll("#view a")].some((x) => x.textContent === "Open the electricity bill") && text(a.d).includes("CESC consumer number 12345678901") && text(a.d).includes("KMC holding number 110123456789"),
     "it shows the electricity bill with its consumer number, and the municipality with the holding number");
@@ -357,8 +372,8 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   ok(text(a.d).includes("Bikash") && text(a.d).includes("pay_ui1"), "it names the key holder for the call and the payment to match");
   const rf = a.d.getElementById("review-form"), btn = (v) => rf.querySelector(`button[value="${v}"]`);
   btn("verified").click();
-  ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick the four checks")), "Fully verified needs the checks ticked");
-  ["deed_found", "no_later_sale", "kmc_match", "id_match", "call_done"].forEach((k) => (rf.querySelector(`[name=${k}]`).checked = true));
+  ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick these first: Deed names the owner")), "Fully verified needs the checks ticked");
+  ["deed_name_match", "kmc_match", "id_match", "call_done"].forEach((k) => (rf.querySelector(`[name=${k}]`).checked = true));
   rf.querySelector("[name=name_on_id]").value = "Ananya Sen";
   rf.querySelector("[name=name_on_deed]").value = "Ananya Sen";
   rf.querySelector("[name=name_on_tax]").value = "Ananya Sen";
@@ -370,7 +385,7 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   btn("verified").click();
   ok(await a.until(() => a.d.querySelector("#review-form h3 + .tag, #review-form .tag") && text(a.d).includes("Papers sent → Fully verified")), "admin ticks the checks, writes the names and sets the place Fully verified, with the change in its history");
   const rvRow = (await admin.from("ownership_reviews").select("*").eq("property_id", firstPlace).single()).data;
-  ok(rvRow.deed_found && rvRow.call_done && rvRow.call_note === "Spoke to Bikash, the caretaker." && rvRow.decision === "verified", "the checks are kept with the decision");
+  ok(rvRow.deed_name_match && !rvRow.deed_found && rvRow.call_done && rvRow.call_note === "Spoke to Bikash, the caretaker." && rvRow.decision === "verified", "the checks are kept with the decision");
   a.w.location.hash = "#admin/" + ref;
   ok(await a.until(() => a.d.getElementById("report-form") && !a.d.querySelector('#sched-form [name=inspector_id]').disabled), "back on the booking, the inspector can now be picked");
   ok(a.d.querySelector(".safe-grid .tag").textContent === "Fully verified", "the booking shows the place is fully verified");
@@ -667,12 +682,12 @@ const c2 = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession
 const { data: sess2 } = await c2.auth.signInWithPassword({ email: email2, password: "Test-pass-12345" });
 const pl2 = (await c2.from("properties").insert({ label: "Rina's flat", bedrooms: 2, bathrooms: 1, carpet_sqft: 800, pincode: "700028" }).select().single()).data;
 const paths2 = {};
-for (const k of ["deed", "tax", "id", "bill"]) {
+for (const k of ["deed", "tax", "id", "bill", "deednames"]) {
   paths2[k] = `${sess2.user.id}/${pl2.id}/${Date.now()}-${k}.pdf`;
   await c2.storage.from("ownership-docs").upload(paths2[k], new Blob([new Uint8Array(200)], { type: "application/pdf" }), { contentType: "application/pdf" });
 }
 await c2.rpc("submit_ownership", { p_property: pl2.id, p_municipality: "kmc", p_municipality_other: null, p_holding: "4404 5678 9012", p_bill_path: paths2.bill, p_consumer_no: "98765432101", p_supplier: "cesc", p_deed_no: "I-1", p_deed_year: 2015, p_deed_office: "A.D.S.R. Alipore",
-  p_deed_path: paths2.deed, p_tax_path: paths2.tax, p_id_path: paths2.id, p_id_kind: "passport", p_extra_path: null, p_declare: true });
+  p_deed_path: paths2.deed, p_tax_path: paths2.tax, p_id_path: paths2.id, p_id_kind: "passport", p_extra_path: null, p_declare: true, p_deed_names_path: paths2.deednames });
 const q2 = await page("#book/inspection", true, sess2);
 const pb2 = () => q2.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
 ok(await q2.until(() => q2.d.getElementById("book-form") && pb2().includes("Pay ₹1,499")), "with the launch price off, a first inspection is ₹1,499: " + (q2.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ").slice(0, 160) ?? ""));

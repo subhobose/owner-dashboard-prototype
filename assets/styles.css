@@ -116,7 +116,10 @@ footer.site-foot { padding: 40px 0 60px; color: var(--ink-3); font-size: .85rem;
 .side .brand { margin: 4px 8px 28px; }
 .side nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: var(--ink-2); font-weight: 500; margin-bottom: 4px; }
 .side nav a.active, .side nav a:hover { background: var(--teal-soft); color: var(--teal); }
-.side .owner { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: var(--bg); font-size: .85rem; }
+.side .owner { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--bg); font-size: .85rem; min-width: 0; }
+.side .owner > div:last-child { flex: 1; min-width: 0; }
+.side .owner b, .side .owner .small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side .owner .small { color: var(--ink-2); margin-top: 2px; }
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--marigold); color: var(--ink); display: grid; place-items: center; font-weight: 700; flex: none; }
 .main { padding: 28px clamp(16px, 4vw, 44px) 100px; max-width: 1100px; }
 .top-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }

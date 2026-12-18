@@ -10,7 +10,7 @@ const pdf = () => new Blob([new Uint8Array(200)], { type: "application/pdf" });
 // An owner uploads the deed, the tax bill and an ID for a place and sends the papers.
 async function sendPapers(client, uid, placeId, extra = {}) {
   const paths = {};
-  for (const k of ["deed", "tax", "id", "bill"]) {
+  for (const k of ["deed", "tax", "id", "bill", "deednames"]) {
     paths[k] = `${uid}/${placeId}/${Date.now()}-${k}.pdf`;
     const up = await client.storage.from("ownership-docs").upload(paths[k], pdf(), { contentType: "application/pdf" });
     if (up.error) throw up.error;
@@ -18,11 +18,11 @@ async function sendPapers(client, uid, placeId, extra = {}) {
   return client.rpc("submit_ownership", { p_property: placeId, p_municipality: "kmc", p_municipality_other: null, p_holding: "1101 2345 6789",
     p_bill_path: paths.bill, p_consumer_no: "1234 5678 901", p_supplier: "cesc", p_deed_no: "I-04512", p_deed_year: 2014,
     p_deed_office: "A.D.S.R. Alipore", p_deed_path: paths.deed, p_tax_path: paths.tax, p_id_path: paths.id, p_id_kind: "passport",
-    p_extra_path: null, p_declare: true, ...extra });
+    p_extra_path: null, p_declare: true, p_deed_names_path: paths.deednames, ...extra });
 }
-// The admin records the checks and approves the place.
+// The admin records the checks and approves the place. Looking the deed up online is optional now.
 async function approve(client, placeId) {
-  await client.from("ownership_reviews").upsert({ property_id: placeId, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: true, id_match: true,
+  await client.from("ownership_reviews").upsert({ property_id: placeId, deed_name_match: true, deed_found: false, no_later_sale: false, kmc_match: true, bill_match: true, id_match: true,
     name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
   return client.rpc("review_ownership", { p_property: placeId, p_decision: "verified", p_note: null });
 }
@@ -300,10 +300,16 @@ ok(more.data === "rejected" && plm.ownership_status === "rejected" && plm.owners
 const resent = await sendPapers(a, aid, place.data.id);
 ok(resent.data === "uploaded", "owner sends them again");
 {
-  await boss.from("ownership_reviews").upsert({ property_id: place.data.id, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: false, id_match: true,
+  await boss.from("ownership_reviews").upsert({ property_id: place.data.id, deed_name_match: true, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: false, id_match: true,
     name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
   const noBill = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "verified", p_note: null });
   ok(/Electricity bill matches/.test(noBill.error?.message || ""), "with an electricity bill sent, approving needs the bill ticked too (" + (noBill.error?.message ?? "no error") + ")");
+}
+{
+  await boss.from("ownership_reviews").upsert({ property_id: place.data.id, deed_name_match: false, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: true, id_match: true,
+    name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
+  const noNameTick = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "verified", p_note: null });
+  ok(/Deed names the owner/.test(noNameTick.error?.message || ""), "Fully verified needs Deed names the owner ticked, even with the deed found online (" + (noNameTick.error?.message ?? "no error") + ")");
 }
 const rev = await approve(boss, place.data.id);
 const plv = await a.from("properties").select("ownership_status, ownership_note").eq("id", place.data.id).single();
@@ -707,8 +713,21 @@ const halfDeed = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_path: null });
 ok(!!halfDeed.error, "a deed number without the deed file is refused");
 const lNoDeed = await sendPapers(L.cl, L.id, L.pl.id, noDeed);
 ok(!!lNoDeed.error && /deed/.test(lNoDeed.error.message), "papers without the deed are refused (" + (lNoDeed.error?.message ?? "no error") + ")");
+const lNoNames = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_names_path: null });
+ok(!!lNoNames.error && /names the buyers/.test(lNoNames.error.message), "the deed's first page alone is refused: the page naming the buyers is needed too (" + (lNoNames.error?.message ?? "no error") + ")");
+ok(!!(await sendPapers(L.cl, L.id, L.pl.id, { p_deed_names_path: `${L.id}/${L.pl.id}/never-uploaded.jpg` })).error, "a names page that was never uploaded is refused");
 const lSent = await sendPapers(L.cl, L.id, L.pl.id);
-ok(lSent.data === "uploaded", "with the deed, the papers go in " + (lSent.error?.message ?? ""));
+ok(lSent.data === "uploaded", "with the deed's two pages, the papers go in " + (lSent.error?.message ?? ""));
+{
+  const r1 = (await L.cl.from("properties").select("deed_doc_path, deed_names_path").eq("id", L.pl.id).single()).data;
+  ok(/-deed\.pdf$/.test(r1.deed_doc_path || "") && /-deednames\.pdf$/.test(r1.deed_names_path || ""), "both deed pages are kept");
+  // A full deed sent before the two photos stays valid: the owner can resend keeping it.
+  await admin.from("properties").update({ deed_names_path: null }).eq("id", L.pl.id);
+  const keepFull = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_path: r1.deed_doc_path, p_deed_names_path: null });
+  ok(keepFull.data === "uploaded", "an owner who sent the full deed earlier can keep it without a second page " + (keepFull.error?.message ?? ""));
+  const newFirst = await sendPapers(L.cl, L.id, L.pl.id, { p_deed_names_path: null });
+  ok(!!newFirst.error, "but a new first-page photo needs the names page with it");
+}
 // A place sent in before the deed was required
 const lOld = await admin.from("properties").update({ deed_no: null, deed_year: null, deed_office: null, deed_doc_path: null }).eq("id", L.pl.id).select("deed_doc_path");
 const lp = (await L.cl.from("properties").select("*").eq("id", L.pl.id).single()).data;
@@ -741,8 +760,8 @@ ok((await approve(boss, L.pl.id)).data === "verified", "with the deed checked, t
 ok(!!(await L.cl.functions.invoke("create-order", { body: L.body })).data?.order_id, "and paid bookings open for it");
 ok((await boss.rpc("review_ownership", { p_property: L.pl.id, p_decision: "uploaded" })).data === "uploaded", "a place's status can be set back to Papers sent");
 const placeLog = (await boss.from("status_log").select("*").eq("kind", "place").eq("subject_id", L.pl.id).order("changed_at")).data ?? [];
-ok(placeLog.map((r) => r.new_status).join() === "uploaded,free_ok,free_ok,verified,uploaded" && placeLog[0].changed_by_name === "owner.l"
-  && placeLog[1].changed_by_name === "admin" && placeLog[1].note === "Deed needed before a paid visit" && /deed/.test(placeLog[2].note),
+ok(placeLog.map((r) => r.new_status).join() === "uploaded,uploaded,free_ok,free_ok,verified,uploaded" && placeLog[0].changed_by_name === "owner.l"
+  && placeLog[2].changed_by_name === "admin" && placeLog[2].note === "Deed needed before a paid visit" && /deed/.test(placeLog[3].note),
   "every place status change is logged with who and the note " + JSON.stringify(placeLog.map((r) => [r.new_status, r.changed_by_name, r.note])));
 
 // ---------- Owner feedback on the sakha, and each sakha's visits and stars ----------

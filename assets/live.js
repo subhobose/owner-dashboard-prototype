@@ -129,7 +129,7 @@
   // ---------- Papers that show a place is the owner's ----------
   const ID_KINDS = { aadhaar: "Aadhaar", pan: "PAN card", passport: "Passport", oci: "OCI card", voter: "Voter ID", driving: "Driving licence" };
   const DOC_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic";
-  const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"], ["bill", "elec_bill_path"]];
+  const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"], ["bill", "elec_bill_path"], ["deednames", "deed_names_path"]];
   const MUNIS = { kmc: "Kolkata Municipal Corporation (KMC)", rajpur_sonarpur: "Rajpur Sonarpur Municipality", bidhannagar: "Bidhannagar Municipal Corporation", other: "Other" };
   const MUNI_SHORT = { kmc: "KMC", rajpur_sonarpur: "Rajpur Sonarpur", bidhannagar: "Bidhannagar" };
   const muniName = (pl) => !pl.municipality ? (pl.kmc_assessee_no ? "KMC" : "") : pl.municipality === "other" ? (pl.municipality_other || "Other") : MUNI_SHORT[pl.municipality];
@@ -150,8 +150,9 @@
   function papersFields(pl) {
     pl = pl || {};
     const kept = (col) => pl[col] ? `<span class="muted small" style="display:block;margin-top:4px">We have the one you sent. Choose a file only to replace it.</span>` : "";
+    const fullDeed = !!pl.deed_doc_path && !pl.deed_names_path;
     return `<div class="papers">
-      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners, so we need your ID, property tax bill, a recent electricity bill and the deed. Once these check out, your free first inspection can go ahead. We check the deed with the land registration record in the background, before any paid inspection. Only our team sees these.</p>
+      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners, so we need your ID, property tax bill, a recent electricity bill and two photos from the deed. Once these check out, your free first inspection can go ahead. We check the names on the deed against your ID before any paid inspection. Only our team sees these.</p>
       <div class="row-2">
         <label class="fld">Municipality<select name="municipality"><option value="">Choose</option>${Object.entries(MUNIS).map(([k, t]) => `<option value="${k}" ${(pl.municipality || (pl.kmc_assessee_no ? "kmc" : "")) === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="fld" data-muni-other ${pl.municipality === "other" ? "" : "hidden"}>Which municipality?<input name="municipality_other" maxlength="60" value="${esc(pl.municipality_other)}" placeholder="e.g. Baranagar Municipality"></label>
@@ -172,13 +173,18 @@
       <label class="fld">Electricity bill from the last 3 months (photo or PDF)<input type="file" name="bill_file" accept="${DOC_ACCEPT}">${kept("elec_bill_path")}
         <span class="muted small" style="display:block;margin-top:4px">It's fine if it's in a family member's name. We'll ask if anything's unclear.</span></label>
       <h4 style="margin:6px 0 4px">The deed</h4>
-      <p class="muted small" style="margin:0 0 10px">All four are needed. They're on the deed's first pages.</p>
+      <p class="muted small" style="margin:0 0 10px">No need to send the whole deed. Type these three from it, and add two photos.</p>
       <div class="row-2">
         <label class="fld">Deed number<input name="deed_no" maxlength="40" value="${esc(pl.deed_no)}" placeholder="As written on the deed"></label>
         <label class="fld">Year registered<input name="deed_year" type="number" inputmode="numeric" min="1900" max="${THIS_YEAR}" value="${esc(pl.deed_year)}" placeholder="e.g. 2014"></label>
       </div>
       <label class="fld">Registration office<input name="deed_office" maxlength="80" value="${esc(pl.deed_office)}" placeholder="e.g. A.D.S.R. Alipore"></label>
-      <label class="fld">Registered deed, all pages (one PDF is best, up to 10 MB)<input type="file" name="deed_file" accept="${DOC_ACCEPT}">${kept("deed_doc_path")}</label>
+      <div class="row-2">
+        <label class="fld">Photo 1: the deed's first page<input type="file" name="deed_file" accept="${DOC_ACCEPT}">
+          <span class="muted small" style="display:block;margin-top:4px">The page with the deed number and the registration stamp.<br>দলিলের প্রথম পাতা, যেখানে দলিল নম্বর আর রেজিস্ট্রেশনের ছাপ আছে।</span>${fullDeed ? `<span class="muted small" style="display:block;margin-top:4px">We have the full deed you sent earlier, so you don't need these two photos.</span>` : kept("deed_doc_path")}</label>
+        <label class="fld">Photo 2: the page that names the buyers<input type="file" name="deed_names_file" accept="${DOC_ACCEPT}">
+          <span class="muted small" style="display:block;margin-top:4px">Where the buyers (the owners) are named, usually near the start.<br>যে পাতায় ক্রেতাদের (মালিকদের) নাম লেখা আছে, সাধারণত শুরুর দিকে।</span>${kept("deed_names_path")}</label>
+      </div>
       <label class="fld">Other papers, only if the deed isn't in your name (optional)<input type="file" name="extra_file" accept="${DOC_ACCEPT}">
         <span class="muted small" style="display:block;margin-top:4px">For example a mutation certificate, heir papers or a will, or a power of attorney. Put several pages in one PDF.</span>${kept("extra_doc_path")}</label>
       <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with the municipality, the electricity supplier and the registration office.</span></label>
@@ -194,7 +200,7 @@
       deed_no: t("deed_no"), deed_year: Number(t("deed_year")) || null,
       deed_office: t("deed_office"), id_kind: t("id_doc_kind"), declare: fd.get("declare") === "on",
       supplier: t("elec_supplier"), consumer: t("elec_consumer_no").replace(/\D/g, ""),
-      files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file"), bill: file("bill_file") },
+      files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file"), bill: file("bill_file"), deednames: file("deed_names_file") },
     };
     if (d.muni === "kmc") d.holding = d.holding.replace(/\D/g, "");
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
@@ -206,13 +212,14 @@
       : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
       : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
       : !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
-      : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed."]
+      : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Add a photo of the deed's first page, with the deed number and registration stamp."]
+      : !d.files.deednames && !pl.deed_names_path && (d.files.deed || !pl.deed_doc_path) ? ["deed_names_file", "Add a photo of the deed's page that names the buyers."]
       : !d.id_kind ? ["id_doc_kind", "Choose which ID you're sending."]
       : !d.files.id && !pl.id_doc_path ? ["id_file", "Upload your ID."]
       : !d.supplier ? ["elec_supplier", "Choose who sends your electricity bill."]
       : !/^\d{6,15}$/.test(d.consumer) ? ["elec_consumer_no", "Add the consumer number from your electricity bill."]
       : !d.files.bill && !pl.elec_bill_path ? ["bill_file", "Upload a recent electricity bill for this place."]
-      : big ? [big[0] + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
+      : big ? [(big[0] === "deednames" ? "deed_names" : big[0]) + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
       : !d.declare ? ["declare", "Tick the declaration at the end."] : null;
     return bad ? { bad } : { d };
   }
@@ -231,7 +238,7 @@
     const { error } = await sb.rpc("submit_ownership", {
       p_property: placeId, p_municipality: d.muni, p_municipality_other: d.muni === "other" ? d.muni_other : null, p_holding: d.holding, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
       p_deed_path: path.deed, p_tax_path: path.tax, p_id_path: path.id, p_id_kind: d.id_kind, p_extra_path: path.extra, p_declare: d.declare,
-      p_bill_path: path.bill, p_consumer_no: d.consumer, p_supplier: d.supplier,
+      p_bill_path: path.bill, p_consumer_no: d.consumer, p_supplier: d.supplier, p_deed_names_path: path.deednames,
     });
     if (error) throw error;
   }
@@ -324,8 +331,9 @@
   function fillSidebar() {
     const p = me.profile || {};
     const name = p.full_name || me.user.email;
-    document.getElementById("s-name").textContent = name;
-    document.getElementById("s-loc").textContent = p.lives_in ? "Lives in " + p.lives_in : me.user.email;
+    const sName = document.getElementById("s-name"), sLoc = document.getElementById("s-loc");
+    sName.textContent = sName.title = name;
+    sLoc.textContent = sLoc.title = p.lives_in ? "Lives in " + p.lives_in : me.user.email;
     const ini = initials(p.full_name, me.user.email);
     document.getElementById("s-avatar").textContent = ini;
     document.getElementById("m-avatar").textContent = ini;
@@ -821,7 +829,7 @@
       const st = (pl && pl.ownership_status) || "none";
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
-            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: your property tax holding number, your electricity consumer number, your deed's number, year and office, and photos or PDFs of your tax bill, electricity bill, ID and the deed.</p>
+            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: your property tax holding number, your electricity consumer number, your deed's number, year and office, photos or PDFs of your tax bill, electricity bill and ID, and two photos from the deed.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
@@ -1441,9 +1449,9 @@
       <li>Write the names on the ID and the tax record. For a close spelling, let the father's or husband's name decide. Tick <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
       <li>Make a three-way call with the owner and the key holder (both numbers are on the place's page). The key holder must say they hold the keys, expect the visit and name the owner. Tick <b>Call with the key holder done</b>.</li>
       <li>Press <b>OK for free visit</b>.</li></ol>
-      <p><b>In the background, before a paid visit</b> (owners send the deed with their papers)</p><ol start="7">
-      <li>Press <b>Open the deed</b>, then search it on wbregistration.gov.in under e-Services by the owner's name and year. The number, date, office and address must match.</li>
-      <li>Search later years for a sale. Write the name on the deed and tick <b>Deed found</b> and <b>No later sale</b>.</li>
+      <p><b>In the background, before a paid visit</b> (owners send two photos of the deed: its first page and the page naming the buyers)</p><ol start="7">
+      <li>Look at the two deed pages side by side on the place's page. The buyers named must match the ID and the tax record. Write the name on the deed and tick <b>Deed names the owner</b>. A place sent before 18 Dec has the full deed under <b>Open the deed</b> instead.</li>
+      <li>Optional, for deeds from about 2000 on: search the deed number or the owner's name on wbregistration.gov.in under e-Services, and later years for a sale. Tick <b>Deed found</b> and <b>No later sale</b> if you did.</li>
       <li>Press <b>Fully verified</b>.</li></ol>
       <p>Two people claim it, or it was sold later: press Needs more, take no paid booking and get a title search. <b>Back to Papers sent</b> undoes a status set by mistake. A place marked <b>Deed missing</b> was sent before the deed was required: press Needs more and ask the owner for it.</p>` },
     visit: { title: "Giving a sakha a visit", body: `<ol>
@@ -2075,6 +2083,13 @@
     const copy = (v) => (v ? ` <button class="btn btn-ghost" type="button" data-act="copy-text" data-text="${esc(v)}" style="padding:2px 10px">Copy</button>` : "");
     const file = (u, t) => (u ? `<a class="btn btn-accent" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>` : "");
     const ext = (u, t, cls) => `<a class="btn ${cls || "btn-accent"}" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+    const isPic = (path) => /\.(jpe?g|png|webp)$/i.test(path || "");
+    const deedPage = (u, path, title) => `<figure style="margin:0"><b class="small">${title}</b>${!u ? `<p class="muted small">Not sent</p>`
+      : isPic(path) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="${title}" loading="lazy" style="display:block;width:100%;max-height:420px;object-fit:contain;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:#fff"></a>`
+      : `<p style="margin:6px 0 0">${file(u, "Open " + title.toLowerCase())}</p>`}</figure>`;
+    const deedPages = pl.deed_names_path ? `<div class="deed-pages" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px">
+        ${deedPage(urls[0], pl.deed_doc_path, "Deed first page")}${deedPage(urls[5], pl.deed_names_path, "Page naming the buyers")}</div>
+      <p class="muted small" style="margin:6px 0 0">Check the buyers named here match the ID and the tax record, then tick Deed names the owner below. Tap a page to open it full size.</p>` : "";
     view.innerHTML = `
       <a href="#admin/places" class="small">← All places</a>
       <div class="top-row" style="margin-top:12px"><div><h1>${esc(pl.label)}</h1>
@@ -2089,15 +2104,16 @@
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
         <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtWhen(pl.papers_sent_at)) + " IST" + (pl.owner_declared_at ? "<br>Declaration ticked" : "") : "—"}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${file(urls[0], "Open the deed")}${file(urls[1], "Open the tax bill")}${file(urls[2], "Open the ID")}${file(urls[4], "Open the electricity bill")}${file(urls[3], "Open the other papers")}${file(oldFile, "Open the earlier proof file")}</div>
+      ${deedPages}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${pl.deed_names_path ? "" : file(urls[0], "Open the deed")}${file(urls[1], "Open the tax bill")}${file(urls[2], "Open the ID")}${file(urls[4], "Open the electricity bill")}${file(urls[3], "Open the other papers")}${file(oldFile, "Open the earlier proof file")}</div>
       ${urls.some(Boolean) || oldFile ? `<p class="muted small" style="margin:8px 0 0">These links work for an hour.</p>` : ""}</div>
 
       <div class="safe-grid">
-        <div class="card"><b>Deed: registration record</b> <span class="muted small">(needed for Fully verified)</span>
+        <div class="card"><b>Deed: registration record</b> <span class="muted small">(optional, deeds from about 2000 on)</span>
           <ol class="small" style="padding-left:18px;margin:8px 0 12px">
             <li>On the West Bengal registration website, open e-Services, then Searching Deed.</li>
-            <li>Search by name (the owner's name, year ${esc(pl.deed_year || "of the deed")}) or by the property.</li>
-            <li>Check the deed number, date, office and address match the deed they sent.</li>
+            <li>Search by name (the owner's name, year ${esc(pl.deed_year || "of the deed")}) or by the deed number.</li>
+            <li>Check the deed number, date, office and the buyers' names match the photos they sent.</li>
             <li>Search their name in later years too, to see they haven't sold it.</li></ol>
           ${ext("https://wbregistration.gov.in/", "Open wbregistration.gov.in")}</div>
         ${!pl.municipality || pl.municipality === "kmc" ? `<div class="card"><b>KMC tax record</b> <span class="muted small">(a name check)</span>
@@ -2128,8 +2144,9 @@
         <div class="row-2">${txt("name_on_id", "Name on the ID")}${txt("name_on_deed", "Name on the deed")}</div>
         <div class="row-2">${txt("name_on_tax", "Name on the tax record")}${txt("name_payer", "Payer's name (if they paid)")}</div>
         <p class="muted small" style="margin:-6px 0 14px">Bengali spellings vary, like Chowdhury and Chaudhuri. If a name is unclear, the father's or husband's name on the papers settles it.</p>
-        ${tick("deed_found", "Deed found on the registration website", "Number, date, office and address match")}
-        ${tick("no_later_sale", "No later sale", "No later deed where this owner sold it")}
+        ${tick("deed_name_match", "Deed names the owner", "The buyers named on the deed match the ID and the tax record")}
+        ${tick("deed_found", "Deed found on the registration website", "Optional: number, date, office and names match")}
+        ${tick("no_later_sale", "No later sale", "Optional: no later deed where this owner sold it")}
         ${tick("kmc_match", "Tax record names the owner", "The owner named on the municipal record for this holding number matches the ID (and the deed, once sent)")}
         ${tick("bill_match", "Electricity bill matches", "Recent, the address is this place, and the name is the owner's or a family member's the papers explain" + (pl.elec_bill_path ? "" : ". Only when they sent one"))}
         ${tick("id_match", "ID matches", "The name on the ID matches the tax record (and the deed, once sent). For an e-Aadhaar, scan its QR with UIDAI's Aadhaar QR Scanner app first")}
@@ -2143,7 +2160,7 @@
         <label class="fld">Note to the owner<textarea name="owner_note" rows="2" maxlength="600" placeholder="Needed for Needs more and Decline. They see it on their dashboard.">${esc(pl.ownership_note)}</textarea></label>
         <ul class="muted small" style="padding-left:18px;margin:-6px 0 12px">
           <li><b>OK for free visit:</b> ID, tax bill and electricity bill checked; tax record names the owner, electricity bill and ID match, call with the key holder done, names on the ID and tax record written down. A sakha can go on the free first inspection only.</li>
-          <li><b>Fully verified:</b> also the deed: found on the registration website, no later sale, name on the deed written down. Any visit.</li>
+          <li><b>Fully verified:</b> also the deed: the buyers it names match the owner, name on the deed written down. Looking it up on the registration website is optional. Any visit.</li>
           <li><b>Needs more:</b> most mismatches. Ask for exactly what's missing, like the mutation certificate or a clearer tax bill.</li>
           <li><b>Decline:</b> only when it isn't theirs. They can't book this place after that.</li></ul>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -2162,7 +2179,7 @@
       const btn = e.submitter, what = (btn && btn.value) || "save", fd = new FormData(form);
       const t = (k) => String(fd.get(k) || "").trim() || null;
       const row = { property_id: id, updated_at: new Date().toISOString() };
-      ["deed_found", "no_later_sale", "kmc_match", "bill_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
+      ["deed_name_match", "deed_found", "no_later_sale", "kmc_match", "bill_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
       ["name_on_id", "name_on_deed", "name_on_tax", "name_payer", "call_note", "internal_note"].forEach((k) => (row[k] = t(k)));
       if ((what === "rejected" || what === "declined") && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
       const all = form.querySelectorAll("button"); all.forEach((x) => (x.disabled = true));
