@@ -1086,7 +1086,7 @@
       const none = `<div class="ph-room"><div class="small"><b>⚡ Meter reading</b> <span class="muted">· 0</span></div><p class="muted small" style="margin:4px 0">No meter reading photo from this visit yet.</p>${meterPanel(meter)}</div>`;
       return (photos.length ? photosHtml(photos, where) : "") + none;
     }
-    if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo of a problem and Meter reading buttons while recording."}</p>`;
+    if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo button while recording, and marks each one Problem or Meter."}</p>`;
     return byRoom(photos).map(([room, list]) => `<div class="ph-room"><div class="small"><b>${room === "Meter reading" ? "⚡ " : ""}${esc(room)}</b> <span class="muted">· ${list.length}</span></div>
       ${room === "Meter reading" && meter ? meterPanel(meter) : ""}
       <div class="ph-grid">${list.map((p) => `<figure class="ph" data-photo="${esc(p.id)}">

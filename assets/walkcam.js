@@ -2,9 +2,10 @@
 // (phone-test.html). Each page still records and uploads its own video; this file draws what's on
 // top of the camera and handles the photos:
 //   • the room the sakha is in, picked in any order (a visit has room types and "another bedroom";
-//     the phone test has just Room 1 and Room 2), with a few things to look at in that room;
-//   • a big "Photo of a problem" button and a "Meter reading" button that take a still from the live camera without stopping
-//     the recording, tagged with the room and the second in the video;
+//     the phone test has just Room 1 and Room 2), and a reminder to say out loud what they see;
+//   • one Photo button that takes a still from the live camera without stopping the recording,
+//     tagged with the room and the second in the video. Right after, one tap marks it Problem
+//     (the default) or Meter, so the office still gets its meter reading photos apart;
 //   • a review screen after Stop, where each photo can get a short note or be taken back.
 // Photos are kept on the phone (IndexedDB) and sent one by one as soon as there's a connection,
 // through whatever the page passes as its "transport".
@@ -22,18 +23,6 @@
     "Entrance": "সদর দরজা", "Living room": "বসার ঘর", "Bedroom": "শোবার ঘর", "Kitchen": "রান্নাঘর", "Bathroom": "বাথরুম", "Balcony": "বারান্দা",
     "Stairs and common area": "সিঁড়ি ও কমন জায়গা", "Roof or outside": "ছাদ বা বাইরে", "Other": "অন্য জায়গা", "Room": "ঘর", "Meter": "মিটার রিডিং",
   };
-  const LOOK = {
-    "Entrance": { en: ["the door and its lock", "the door frame", "the bell and the light"], bn: ["দরজা আর তালা", "দরজার ফ্রেম", "বেল আর লাইট"] },
-    "Living room": { en: ["each wall and corner", "the ceiling", "windows", "switches and fans"], bn: ["প্রতিটা দেওয়াল আর কোণ", "সিলিং", "জানালা", "সুইচ আর ফ্যান"] },
-    "Bedroom": { en: ["each wall and corner", "the ceiling", "windows", "behind the cupboard"], bn: ["প্রতিটা দেওয়াল আর কোণ", "সিলিং", "জানালা", "আলমারির পেছন"] },
-    "Kitchen": { en: ["under the sink", "taps and pipes", "the wall behind the stove", "the ceiling"], bn: ["সিঙ্কের নিচে", "কল আর পাইপ", "উনুনের পেছনের দেওয়াল", "সিলিং"] },
-    "Bathroom": { en: ["the ceiling", "under the sink", "taps and shower", "the drain and flush"], bn: ["সিলিং", "সিঙ্কের নিচে", "কল আর শাওয়ার", "নালা আর ফ্লাশ"] },
-    "Balcony": { en: ["the floor and its drain", "the railing", "cracks on the outer wall"], bn: ["মেঝে আর জল বেরোনোর জায়গা", "রেলিং", "বাইরের দেওয়ালের ফাটল"] },
-    "Stairs and common area": { en: ["walls and cracks", "the lights", "the meter board"], bn: ["দেওয়াল আর ফাটল", "লাইট", "মিটার বোর্ড"] },
-    "Roof or outside": { en: ["cracks in the roof", "the water tank", "drains"], bn: ["ছাদের ফাটল", "জলের ট্যাঙ্ক", "নালা"] },
-    "Other": { en: ["walls", "the ceiling", "anything that looks wrong"], bn: ["দেওয়াল", "সিলিং", "যা কিছু ঠিক লাগছে না"] },
-    "Room": { en: ["each wall and corner", "the ceiling", "a window, a switch or a tap"], bn: ["প্রতিটা দেওয়াল আর কোণ", "সিলিং", "একটা জানালা, সুইচ বা কল"] },
-  };
   const typeOf = (room) => String(room).replace(/\s+\d+$/, "");
   const roomName = (room, lang) => {
     if (lang !== "bn") return room;
@@ -43,14 +32,14 @@
 
   const W = {
     en: {
-      photo: "Photo of a problem", meter: "Meter reading", photoSub: "Damp, a crack, a leak… the video keeps going", meterSub: "The electricity meter, close enough to read the numbers", talk: "Say out loud what you see", look: "Look at", another: (r) => `+ Another ${r.toLowerCase()}`,
+      photo: "Photo: problem or meter", photoSub: "The video keeps going", meter: "Meter reading", isA: "This photo is:", problem: "Problem", meterTag: "Meter", talk: "Say out loud what you see", torch: "Light", torchOn: "Light on", torchOff: "Light off", another: (r) => `+ Another ${r.toLowerCase()}`,
       snapped: "Photo saved", meterSnapped: "Meter reading saved", noSnap: "Couldn't take the photo. Keep filming and try again.", rooms: "Room",
       review: "Your photos", reviewSub: "Add a word to a photo if it helps. Then send.", note: "What is it? (optional)", send: "Send", remove: "Remove",
       none: "You didn't take any photos. That's fine if nothing looked wrong.", at: "at", sent: "sent", waiting: "waiting to send",
       photosSent: (a, b) => `Photos: ${a} of ${b} sent`,
     },
     bn: {
-      photo: "সমস্যার ছবি", meter: "মিটার রিডিং", photoSub: "ড্যাম্প, ফাটল, লিক… ভিডিও চলতেই থাকবে", meterSub: "ইলেকট্রিক মিটার, এত কাছ থেকে যাতে সংখ্যা পড়া যায়", talk: "যা দেখছেন, জোরে বলুন", look: "দেখুন", another: (r) => `+ আরেকটা ${r}`,
+      photo: "ছবি: সমস্যা বা মিটার", photoSub: "ভিডিও চলতেই থাকবে", meter: "মিটার রিডিং", isA: "এই ছবিটা:", problem: "সমস্যা", meterTag: "মিটার", talk: "যা দেখছেন, জোরে বলুন", torch: "লাইট", torchOn: "লাইট অন", torchOff: "লাইট অফ", another: (r) => `+ আরেকটা ${r}`,
       snapped: "ছবি সেভ হয়েছে", meterSnapped: "মিটার রিডিং সেভ হয়েছে", noSnap: "ছবি তোলা গেল না। ভিডিও চালিয়ে যান, আবার চেষ্টা করুন।", rooms: "ঘর",
       review: "আপনার ছবি", reviewSub: "দরকার হলে ছবির পাশে একটা কথা লিখুন। তারপর পাঠান।", note: "এটা কী? (না লিখলেও চলবে)", send: "পাঠান", remove: "বাদ দিন",
       none: "কোনো ছবি তোলেননি। কিছু খারাপ না দেখলে তাতে অসুবিধা নেই।", at: "", sent: "পাঠানো হয়েছে", waiting: "পাঠানো বাকি",
@@ -114,18 +103,39 @@
     cam.className = "cam walkcam";
     cam.innerHTML = `<video playsinline muted autoplay></video>
       <div class="hud"><div class="t"><span class="dot"></span><span id="clock">0:00</span>${opts.target ? ` / ${opts.target}:00` : ""}</div>
-        <div class="shots" id="shots" hidden>📷 <b>0</b></div></div>
+        <div class="hud-r"><div class="shots" id="shots" hidden>📷 <b>0</b></div>
+          <button class="torch" id="torch" type="button" hidden aria-pressed="false" aria-label="${esc(L().torch)}">🔦 <span>${esc(L().torchOff)}</span></button></div></div>
       <div class="rooms" id="rooms"></div>
-      <div class="look" id="look"></div>
+      <div class="talk" id="talk"></div>
       <div class="flash" id="flash"></div>
       <div class="foot"><div class="hint" id="hint">📣 ${esc(opts.hint || "")}</div>
-        <div class="snaps">
-          <button class="meter-btn" id="meter" type="button"><span class="ic" aria-hidden="true">⚡</span><span class="lb"><b>${esc(L().meter)}</b><small class="sub">${esc(L().meterSub)}</small></span></button>
+        <div class="tag" id="tag" hidden></div>
+        <div class="ctl">
           <button class="photo-btn" id="photo" type="button"><span class="ic" aria-hidden="true">📷</span><span class="lb"><b>${esc(L().photo)}</b><small class="sub">${esc(L().photoSub)}</small></span></button>
-        </div>
-        <button class="stop" id="stop" type="button"><i></i>${esc(opts.stopLabel || "Stop")}</button></div>`;
+          <button class="stop" id="stop" type="button"><i></i>${esc(opts.stopLabel || "Stop")}</button>
+        </div></div>`;
     document.body.appendChild(cam);
     const vid = $("video", cam); vid.srcObject = opts.stream; vid.play?.().catch?.(() => {});
+
+    // The phone's light, for dark corners and the meter box. Only where the camera can say it has one
+    // (most Android phones in Chrome); elsewhere the button stays hidden rather than doing nothing.
+    const track = opts.stream?.getVideoTracks?.()[0];
+    let torchOn = false;
+    const torchBtn = $("#torch", cam);
+    const drawTorch = () => {
+      torchBtn.setAttribute("aria-pressed", String(torchOn));
+      torchBtn.classList.toggle("on", torchOn);
+      $("span", torchBtn).textContent = torchOn ? L().torchOn : L().torchOff;
+    };
+    const canTorch = () => { try { return !!(track && track.getCapabilities && track.getCapabilities().torch); } catch { return false; } };
+    const offerTorch = () => { if (canTorch()) { torchBtn.hidden = false; drawTorch(); } };
+    offerTorch();
+    if (torchBtn.hidden) { vid.addEventListener("loadedmetadata", offerTorch, { once: true }); setTimeout(offerTorch, 1500); }
+    torchBtn.onclick = async () => {
+      const want = !torchOn;
+      try { await track.applyConstraints({ advanced: [{ torch: want }] }); torchOn = want; drawTorch(); }
+      catch { torchBtn.hidden = true; }
+    };
 
     const drawRooms = () => {
       const list = test ? ["Room 1", "Room 2"] : TYPES;
@@ -135,8 +145,7 @@
         const label = test ? roomName(x, lang()) : (on ? roomName(room, lang()) : roomName(x, lang()));
         return `<button type="button" class="chip${on ? " on" : ""}" data-room="${esc(x)}">${on ? "📍 " : ""}${esc(label)}</button>`;
       }).join("") + (!test && MANY.has(cur) ? `<button type="button" class="chip add" data-room-add="${esc(cur)}">${esc(L().another(roomName(cur, lang())))}</button>` : "");
-      const look = (LOOK[test ? "Room" : cur] || LOOK.Other)[lang()];
-      $("#look", cam).innerHTML = `<b>${esc(L().look)}:</b> ${look.map(esc).join(" · ")}<div class="talk">🗣️ ${esc(L().talk)}</div>`;
+      $("#talk", cam).textContent = "🗣️ " + L().talk;
     };
     const go = (next) => {
       if (next === room) return;
@@ -163,36 +172,59 @@
     drawRooms();
 
     let busy = false;
-    const take = async (kind) => {
+    // After each photo, a few seconds to say what it is. Problem unless they tap Meter. The photo
+    // waits on the phone (hold) until then, so it goes to the office with the right label.
+    const TAG_MS = 5000;
+    let tagging = null;
+    const closeTag = async (kind) => {
+      const t = tagging; if (!t) return;
+      tagging = null; clearTimeout(t.timer);
+      $("#tag", cam).hidden = true;
+      try {
+        const p = (await get(t.id)) || t.p;
+        p.kind = kind; delete p.hold_until; await put(p);
+        if (kind === "meter") $("#hint", cam).textContent = "✅ " + L().meterSnapped;
+        opts.onPhoto?.(p);
+      } catch { /* it still goes once the hold runs out */ }
+    };
+    const showTag = (p) => {
+      const el = $("#tag", cam);
+      el.innerHTML = `<span>${esc(L().isA)}</span><button type="button" class="chip on" data-tag="photo">⚠️ ${esc(L().problem)}</button><button type="button" class="chip" data-tag="meter">⚡ ${esc(L().meterTag)}</button>`;
+      el.hidden = false;
+      tagging = { id: p.client_id, p, timer: setTimeout(() => closeTag("photo"), TAG_MS) };
+    };
+    $("#tag", cam).addEventListener("click", (e) => { const b = e.target.closest("[data-tag]"); if (b) closeTag(b.dataset.tag); });
+    const take = async () => {
       if (busy) return; busy = true;
       try {
+        if (tagging) await closeTag("photo");   // a new photo before choosing: the last one was a problem
         const shot = await snap(vid);
         if (!shot) { $("#hint", cam).textContent = "⚠️ " + L().noSnap; return; }
         const p = {
-          client_id: newId(), scope: opts.scope, owner: opts.owner, rec_key: opts.recKey, kind, room,
+          client_id: newId(), scope: opts.scope, owner: opts.owner, rec_key: opts.recKey, kind: "photo", room,
           at_s: secs(), taken_at: new Date().toISOString(), blob: shot.blob, width: shot.width, height: shot.height,
-          note: "", status: "saved", created: Date.now(),
+          note: "", status: "saved", created: Date.now(), hold_until: Date.now() + TAG_MS + 2000,
         };
         await put(p);
         count++;
         const sh = $("#shots", cam); sh.hidden = false; $("b", sh).textContent = String(count);
         const fl = $("#flash", cam); fl.classList.remove("go"); void fl.offsetWidth; fl.classList.add("go");
-        $("#hint", cam).textContent = "✅ " + (kind === "meter" ? L().meterSnapped : L().snapped);
+        $("#hint", cam).textContent = "✅ " + L().snapped;
         // The line under the button explains it the first time; once used, the button speaks for itself.
-        const sub = $(`#${kind} .sub`, cam); if (sub) sub.hidden = true;
-        opts.onPhoto?.(p);
+        const sub = $("#photo .sub", cam); if (sub) sub.hidden = true;
+        showTag(p);
       } catch { $("#hint", cam).textContent = "⚠️ " + L().noSnap; }
       finally { setTimeout(() => { busy = false; }, 500); }
     };
-    $("#photo", cam).onclick = () => take("photo");
-    $("#meter", cam).onclick = () => take("meter");
+    $("#photo", cam).onclick = () => take();
     $("#stop", cam).onclick = () => opts.onStop?.();
 
     return {
       el: cam, video: vid, secs, marks, get photos() { return count; },
       clock(text) { $("#clock", cam).textContent = text; },
+      async settle() { if (tagging) await closeTag("photo"); },   // Stop pressed while the choice was up
       hint(text) { $("#hint", cam).textContent = text; },
-      close() { cam.remove(); },
+      close() { if (tagging) closeTag("photo"); cam.remove(); },
     };
   }
 
@@ -256,7 +288,7 @@
     pumping[transport.scope] = true;
     try {
       for (;;) {
-        const todo = (await all()).filter((p) => p.scope === transport.scope && (p.status === "saved" || p.status === "removing" || p.status === "removed" || p.note_dirty))
+        const todo = (await all()).filter((p) => p.scope === transport.scope && !(p.hold_until > Date.now()) && (p.status === "saved" || p.status === "removing" || p.status === "removed" || p.note_dirty))
           .sort((a, b) => a.created - b.created);
         if (!todo.length) break;
         if (!navigator.onLine) break;

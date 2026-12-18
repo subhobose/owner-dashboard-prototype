@@ -196,9 +196,9 @@
   async function photoLine() {
     if (!rec || !window.MBWalk) return;
     const st = await window.MBWalk.stats((p) => p.rec_key === KEY && p.scope === "test");
-    const el = $("#photo-line"); if (!el || !st.total) return;
+    const el = view.querySelector("#photo-line"); if (!el || !st.total) return;
     el.textContent = "📷 " + window.MBWalk.W[lang].photosSent(st.sent, st.total);
-    if (rec.status === "done" && st.sent + st.rejected < st.total && !$(".warn", view)) el.insertAdjacentHTML("afterend", `<p class="warn">${t("keepOpen")}</p>`);
+    if (rec.status === "done" && st.sent + st.rejected < st.total && !view.querySelector(".warn")) el.insertAdjacentHTML("afterend", `<p class="warn">${t("keepOpen")}</p>`);
   }
 
   // ---------- Recording ----------
@@ -303,7 +303,7 @@
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("beforeunload", onLeave);
       try { await lock?.release(); } catch { /* fine */ }
-      ui.close(); closeSheet();
+      await ui.settle?.(); ui.close(); closeSheet();
       reviewing = true;
       pump();
       await window.MBWalk.review({ lang, recKey, transport: photoTransport, onDone: () => { reviewing = false; drawSending(); } });
