@@ -302,7 +302,7 @@
           </div>
           <div class="card form-sec">
             <h3>4. Show the place is yours</h3>
-            <p class="muted small" style="margin:0 0 10px">We only inspect places for their owners, so we check the deed, the KMC tax bill and your ID before anyone goes. Only our team sees them.</p>
+            <p class="muted small" style="margin:0 0 10px">We only inspect places for their owners, so we check the deed, your property tax bill, a recent electricity bill and your ID before anyone goes. Only our team sees them.</p>
             <label class="fld">Registered deed (photo or PDF, up to 10 MB)<input type="file" name="proof" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic"></label>
             <label class="chip"><input type="checkbox" name="proof_later"><span>I'll add it before the visit</span></label>
             <p class="muted small" style="margin:10px 0 0">Demo: a file you pick here stays in your browser and isn't uploaded.</p>
@@ -396,7 +396,7 @@
           ${(() => { const w = F.visitWhen({ visit_date: b.date, time_slot: b.slot }, DEMO_TZ); return `<div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>`; })()}
           <p class="muted small" style="margin:10px 0 0">A link for a short call at the door shows here before the visit, so you can see your sakha arrive.</p></div>
       </div>` : ""}
-      ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add the papers for this place</b><div class="muted small">We send your sakha (property inspector) once we've checked the deed, the KMC tax bill and your ID.</div></div>` : ""}
+      ${b.proof === "later" ? `<div class="card" style="margin-top:14px;border-color:var(--teal)"><b>Add the papers for this place</b><div class="muted small">We send your sakha (property inspector) once we've checked the deed, your tax and electricity bills and your ID.</div></div>` : ""}
       <div style="margin-top:14px">${F.flowHtml({ done: 1, current: true })}</div>
       <div style="text-align:center"><a class="btn btn-primary" href="#home">Back to my place</a></div>`;
   }

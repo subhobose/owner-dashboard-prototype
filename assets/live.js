@@ -129,20 +129,48 @@
   // ---------- Papers that show a place is the owner's ----------
   const ID_KINDS = { aadhaar: "Aadhaar", pan: "PAN card", passport: "Passport", oci: "OCI card", voter: "Voter ID", driving: "Driving licence" };
   const DOC_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic";
-  const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"]];
+  const PAPER_FILES = [["deed", "deed_doc_path"], ["tax", "tax_doc_path"], ["id", "id_doc_path"], ["extra", "extra_doc_path"], ["bill", "elec_bill_path"]];
+  const MUNIS = { kmc: "Kolkata Municipal Corporation (KMC)", rajpur_sonarpur: "Rajpur Sonarpur Municipality", bidhannagar: "Bidhannagar Municipal Corporation", other: "Other" };
+  const MUNI_SHORT = { kmc: "KMC", rajpur_sonarpur: "Rajpur Sonarpur", bidhannagar: "Bidhannagar" };
+  const muniName = (pl) => !pl.municipality ? (pl.kmc_assessee_no ? "KMC" : "") : pl.municipality === "other" ? (pl.municipality_other || "Other") : MUNI_SHORT[pl.municipality];
+  const holdingOf = (pl) => pl.holding_no || pl.kmc_assessee_no || "";
+  const SUPPLIERS = { cesc: "CESC", wbsedcl: "WBSEDCL", other: "Other" };
   const THIS_YEAR = new Date().getFullYear();
+  const holdingLabel = (m) => m === "kmc" ? "KMC assessee number (12 digits, on your property tax bill)" : "Holding number (on your property tax bill)";
+  // Show the "which one" box for Other, and the right name for the number.
+  function wirePapers(form) {
+    const sel = form.querySelector('[name="municipality"]');
+    if (!sel) return;
+    const sync = () => {
+      const o = form.querySelector("[data-muni-other]"); if (o) o.hidden = sel.value !== "other";
+      const l = form.querySelector("[data-holding-label]"); if (l) l.textContent = holdingLabel(sel.value);
+    };
+    sel.addEventListener("change", sync); sync();
+  }
   function papersFields(pl) {
     pl = pl || {};
     const kept = (col) => pl[col] ? `<span class="muted small" style="display:block;margin-top:4px">We have the one you sent. Choose a file only to replace it.</span>` : "";
     return `<div class="papers">
-      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners, so we need your ID, KMC tax bill and deed. Once your ID and tax bill check out, your free first inspection can go ahead. We check the deed with the land registration record in the background, before any paid inspection. Only our team sees these.</p>
-      <label class="fld">KMC assessee number (12 digits, on your property tax bill)<input name="kmc_assessee_no" inputmode="numeric" maxlength="16" value="${esc(pl.kmc_assessee_no)}" placeholder="e.g. 110123456789"></label>
-      <label class="fld">Latest KMC property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
+      <p class="muted small" style="margin:0 0 12px">We only inspect places for their owners, so we need your ID, property tax bill, a recent electricity bill and the deed. Once these check out, your free first inspection can go ahead. We check the deed with the land registration record in the background, before any paid inspection. Only our team sees these.</p>
+      <div class="row-2">
+        <label class="fld">Municipality<select name="municipality"><option value="">Choose</option>${Object.entries(MUNIS).map(([k, t]) => `<option value="${k}" ${(pl.municipality || (pl.kmc_assessee_no ? "kmc" : "")) === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="fld" data-muni-other ${pl.municipality === "other" ? "" : "hidden"}>Which municipality?<input name="municipality_other" maxlength="60" value="${esc(pl.municipality_other)}" placeholder="e.g. Baranagar Municipality"></label>
+      </div>
+      <label class="fld"><span data-holding-label>${holdingLabel(pl.municipality || (pl.kmc_assessee_no ? "kmc" : ""))}</span><input name="holding_no" maxlength="40" value="${esc(holdingOf(pl))}" placeholder="As printed on your property tax bill"></label>
+      <label class="fld">Latest property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
       <div class="row-2">
         <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
       </div>
       <p class="muted small" style="margin:-6px 0 14px">For Aadhaar, send a masked e-Aadhaar with the QR code showing (download it from UIDAI's myAadhaar site, choosing Masked Aadhaar), not a cropped photocopy. Living abroad? A passport works, with your OCI card if you're not an Indian citizen.</p>
+      <h4 style="margin:6px 0 4px">Electricity bill</h4>
+      <p class="muted small" style="margin:0 0 10px">A recent bill for this place shows its full address. Our sakha photographs the electricity meter on the visit, so the consumer number ties your papers to this home.</p>
+      <div class="row-2">
+        <label class="fld">Who sends the bill<select name="elec_supplier"><option value="">Choose</option>${Object.entries(SUPPLIERS).map(([k, t]) => `<option value="${k}" ${pl.elec_supplier === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="fld">Consumer number (on the bill)<input name="elec_consumer_no" inputmode="numeric" maxlength="20" value="${esc(pl.elec_consumer_no)}" placeholder="Numbers only"></label>
+      </div>
+      <label class="fld">Electricity bill from the last 3 months (photo or PDF)<input type="file" name="bill_file" accept="${DOC_ACCEPT}">${kept("elec_bill_path")}
+        <span class="muted small" style="display:block;margin-top:4px">It's fine if it's in a family member's name. We'll ask if anything's unclear.</span></label>
       <h4 style="margin:6px 0 4px">The deed</h4>
       <p class="muted small" style="margin:0 0 10px">All four are needed. They're on the deed's first pages.</p>
       <div class="row-2">
@@ -153,7 +181,7 @@
       <label class="fld">Registered deed, all pages (one PDF is best, up to 10 MB)<input type="file" name="deed_file" accept="${DOC_ACCEPT}">${kept("deed_doc_path")}</label>
       <label class="fld">Other papers, only if the deed isn't in your name (optional)<input type="file" name="extra_file" accept="${DOC_ACCEPT}">
         <span class="muted small" style="display:block;margin-top:4px">For example a mutation certificate, heir papers or a will, or a power of attorney. Put several pages in one PDF.</span>${kept("extra_doc_path")}</label>
-      <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with KMC and the registration office.</span></label>
+      <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with the municipality, the electricity supplier and the registration office.</span></label>
     </div>`;
   }
   // Reads the papers fields. Returns { bad: [field, message] } or { d }.
@@ -162,19 +190,28 @@
     const fd = new FormData(form), t = (k) => String(fd.get(k) || "").trim();
     const file = (k) => { const f = form.querySelector(`[name="${k}"]`); return (f && f.files && f.files[0]) || null; };
     const d = {
-      assessee: t("kmc_assessee_no").replace(/\D/g, ""), deed_no: t("deed_no"), deed_year: Number(t("deed_year")) || null,
+      muni: t("municipality"), muni_other: t("municipality_other"), holding: t("holding_no").toUpperCase().replace(/\s+/g, " "),
+      deed_no: t("deed_no"), deed_year: Number(t("deed_year")) || null,
       deed_office: t("deed_office"), id_kind: t("id_doc_kind"), declare: fd.get("declare") === "on",
-      files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file") },
+      supplier: t("elec_supplier"), consumer: t("elec_consumer_no").replace(/\D/g, ""),
+      files: { deed: file("deed_file"), tax: file("tax_file"), id: file("id_file"), extra: file("extra_file"), bill: file("bill_file") },
     };
+    if (d.muni === "kmc") d.holding = d.holding.replace(/\D/g, "");
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
-    const bad = !/^\d{12}$/.test(d.assessee) ? ["kmc_assessee_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
-      : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest KMC property tax bill or receipt."]
+    const bad = !d.muni ? ["municipality", "Choose which municipality your place is in."]
+      : d.muni === "other" && d.muni_other.length < 2 ? ["municipality_other", "Write which municipality your place is in."]
+      : d.muni === "kmc" && !/^\d{12}$/.test(d.holding) ? ["holding_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
+      : d.muni !== "kmc" && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.holding) ? ["holding_no", "Add the holding number from your property tax bill."]
+      : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest property tax bill or receipt."]
       : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
       : !(d.deed_year >= 1900 && d.deed_year <= THIS_YEAR) ? ["deed_year", "Add the year the deed was registered."]
       : !d.deed_office ? ["deed_office", "Add the registration office named on the deed."]
       : !d.files.deed && !pl.deed_doc_path ? ["deed_file", "Upload the registered deed."]
       : !d.id_kind ? ["id_doc_kind", "Choose which ID you're sending."]
       : !d.files.id && !pl.id_doc_path ? ["id_file", "Upload your ID."]
+      : !d.supplier ? ["elec_supplier", "Choose who sends your electricity bill."]
+      : !/^\d{6,15}$/.test(d.consumer) ? ["elec_consumer_no", "Add the consumer number from your electricity bill."]
+      : !d.files.bill && !pl.elec_bill_path ? ["bill_file", "Upload a recent electricity bill for this place."]
       : big ? [big[0] + "_file", "That file is over 10 MB. A PDF or smaller photos will fit."]
       : !d.declare ? ["declare", "Tick the declaration at the end."] : null;
     return bad ? { bad } : { d };
@@ -192,8 +229,9 @@
       path[k] = p;
     }
     const { error } = await sb.rpc("submit_ownership", {
-      p_property: placeId, p_assessee: d.assessee, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
+      p_property: placeId, p_municipality: d.muni, p_municipality_other: d.muni === "other" ? d.muni_other : null, p_holding: d.holding, p_deed_no: d.deed_no, p_deed_year: d.deed_year, p_deed_office: d.deed_office,
       p_deed_path: path.deed, p_tax_path: path.tax, p_id_path: path.id, p_id_kind: d.id_kind, p_extra_path: path.extra, p_declare: d.declare,
+      p_bill_path: path.bill, p_consumer_no: d.consumer, p_supplier: d.supplier,
     });
     if (error) throw error;
   }
@@ -201,9 +239,9 @@
   function papersNote(pl) {
     const st = (pl && pl.ownership_status) || "none";
     return st === "verified" ? `<span class="ok-badge">✓ Fully verified.</span> We've checked your papers for this place.`
-      : st === "free_ok" ? (pl.deed_doc_path ? "We've checked your ID and KMC tax bill, so your free first inspection can go ahead. We're checking your deed now, and paid inspections open for this place once that's done."
-        : "We've checked your ID and KMC tax bill, so your free first inspection can go ahead. Before a paid inspection, send us the deed and we'll check it.")
-      : st === "uploaded" ? "Sent. We're checking them with KMC and the registration office, and you don't need to do anything."
+      : st === "free_ok" ? (pl.deed_doc_path ? "We've checked your ID and bills, so your free first inspection can go ahead. We're checking your deed now, and paid inspections open for this place once that's done."
+        : "We've checked your ID and bills, so your free first inspection can go ahead. Before a paid inspection, send us the deed and we'll check it.")
+      : st === "uploaded" ? "Sent. We're checking them with the municipality and the registration office, and you don't need to do anything."
       : st === "rejected" ? "We need a bit more from you" + quoteNote(pl.ownership_note)
       : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
       : "We send a sakha (property inspector) only after we've checked your papers for this place.";
@@ -225,13 +263,15 @@
         <p class="small" style="margin:0 0 14px">${papersNote(pl)}</p>
         ${papersOpen(pl) ? `<form id="papers-form" novalidate>${papersFields(pl)}
             <button class="btn btn-primary" type="submit" style="margin-top:10px">Send my papers</button></form>`
-          : pl.kmc_assessee_no ? `<div class="kv" style="margin-top:0">
-            <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no)}</div>
+          : holdingOf(pl) ? `<div class="kv" style="margin-top:0">
+            <div><b>${esc(muniName(pl))} holding number</b>${esc(holdingOf(pl))}</div>
+            <div><b>Electricity consumer number</b>${pl.elec_consumer_no ? esc(pl.elec_consumer_no) + (pl.elec_supplier ? " (" + esc(SUPPLIERS[pl.elec_supplier]) + ")" : "") : "Not sent yet"}</div>
             <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + ", " + esc(pl.deed_year) + "<br>" + esc(pl.deed_office) : "Not sent yet"}</div>
             <div><b>ID</b>${esc(ID_KINDS[pl.id_doc_kind] || "")}</div>
             <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtDate(pl.papers_sent_at.slice(0, 10))) : "—"}</div></div>` : ""}
       </div>`;
     const form = document.getElementById("papers-form");
+    if (form) wirePapers(form);
     if (form) form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const r = readPapers(form, pl);
@@ -456,6 +496,7 @@
   }
   function wirePlaceForm(id) {
     const form = document.getElementById("place-form");
+    wirePapers(form);
     const sync = () => {
       const fd = new FormData(form), house = fd.get("kind") === "house";
       form.querySelectorAll('[data-for="flat"]').forEach((el) => { el.hidden = house; });
@@ -780,7 +821,7 @@
       const st = (pl && pl.ownership_status) || "none";
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
-            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the KMC assessee number, your deed's number, year and office, and photos or PDFs of your tax bill, your ID and the deed.</p>
+            ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: your property tax holding number, your electricity consumer number, your deed's number, year and office, and photos or PDFs of your tax bill, electricity bill, ID and the deed.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
@@ -1006,9 +1047,21 @@
     return [...groups.entries()].sort((a, b) => (a[0] === "Meter reading") - (b[0] === "Meter reading"));
   }
   // where: "booking" (admin, can attach and delete) or "test" (admin, can delete).
-  function photosHtml(photos, where) {
+  // Beside the meter reading photos on a visit: the consumer number from the papers, and the admin's tick.
+  function meterPanel(m) {
+    return `<div class="meter-check" data-booking="${esc(m.booking)}">
+      <div class="small" style="margin:6px 0">Consumer number on the electricity bill: ${m.consumer ? `<b>${esc(m.consumer)}</b>${m.supplier ? " (" + esc(SUPPLIERS[m.supplier] || "") + ")" : ""}` : "<i>not sent with this place's papers</i>"}</div>
+      <label class="chip" style="align-items:flex-start;text-align:left;width:100%"><input type="checkbox" data-act="meter-match" ${m.match ? "checked" : ""} ${m.consumer ? "" : "disabled"}>
+        <span><b>Consumer number on the meter matches the electricity bill</b><br><span class="muted small">Open the meter photo and compare. The number is often painted or stuck on the meter or its box.${m.at ? " Ticked " + esc(fmtWhen(m.at)) + " IST." : ""}</span></span></label></div>`;
+  }
+  function photosHtml(photos, where, meter) {
+    if (meter && !photos.some((p) => p.kind === "meter")) {
+      const none = `<div class="ph-room"><div class="small"><b>⚡ Meter reading</b> <span class="muted">· 0</span></div><p class="muted small" style="margin:4px 0">No meter reading photo from this visit yet.</p>${meterPanel(meter)}</div>`;
+      return (photos.length ? photosHtml(photos, where) : "") + none;
+    }
     if (!photos.length) return `<p class="muted small" style="margin:0">${where === "test" ? "No photos in this test." : "No photos yet. The sakha takes them with the Photo of a problem and Meter reading buttons while recording."}</p>`;
     return byRoom(photos).map(([room, list]) => `<div class="ph-room"><div class="small"><b>${room === "Meter reading" ? "⚡ " : ""}${esc(room)}</b> <span class="muted">· ${list.length}</span></div>
+      ${room === "Meter reading" && meter ? meterPanel(meter) : ""}
       <div class="ph-grid">${list.map((p) => `<figure class="ph" data-photo="${esc(p.id)}">
         <a href="${esc(p.url || "")}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.url || "")}" alt="${esc(room)} photo" loading="lazy"></a>
         <figcaption class="small">${p.rec_key ? `<button class="linkish" type="button" data-act="photo-jump" data-rec="${esc(p.rec_key)}" data-at="${Number(p.at_s) || 0}">▶ ${clockOf(p.at_s)}</button>` : ""}
@@ -1383,11 +1436,12 @@
       <p><b>Statuses:</b> Papers sent → OK for free visit (the free first inspection only) → Fully verified (any visit). Needs more asks the owner for something. Decline is only for a place that isn't theirs.</p>
       <p><b>Before the free visit</b></p><ol>
       <li>Press <b>Open the tax bill</b> and <b>Open the ID</b>. For an e-Aadhaar, scan its QR code with UIDAI's Aadhaar QR Scanner app: it must say verified.</li>
-      <li>Press <b>Open the KMC bill page</b> and enter the assessee number. The address and ward must match, and the name must match the ID. If it finds nothing, use the KMC portal: Online Services → Assessment-Collection → Assessee Information Search.</li>
-      <li>Write the names on the ID and the KMC record. For a close spelling, let the father's or husband's name decide. Tick <b>KMC record matches</b> and <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
+      <li>Look up the holding number on that municipality's tax website (for KMC, press <b>Open the KMC bill page</b>). This is a name check: the owner on the record must match the ID. Tick <b>Tax record names the owner</b>.</li>
+      <li>Press <b>Open the electricity bill</b>. It must be recent, for this place's address, and in the owner's name or a family member's that the papers explain. Tick <b>Electricity bill matches</b>. Papers sent before the bill was asked for: press Needs more and ask for one.</li>
+      <li>Write the names on the ID and the tax record. For a close spelling, let the father's or husband's name decide. Tick <b>ID matches</b>. Papers in a late parent's name: check the heir, will or agent papers and tick that box, or press Needs more.</li>
       <li>Make a three-way call with the owner and the key holder (both numbers are on the place's page). The key holder must say they hold the keys, expect the visit and name the owner. Tick <b>Call with the key holder done</b>.</li>
       <li>Press <b>OK for free visit</b>.</li></ol>
-      <p><b>In the background, before a paid visit</b> (owners send the deed with their papers)</p><ol start="6">
+      <p><b>In the background, before a paid visit</b> (owners send the deed with their papers)</p><ol start="7">
       <li>Press <b>Open the deed</b>, then search it on wbregistration.gov.in under e-Services by the owner's name and year. The number, date, office and address must match.</li>
       <li>Search later years for a sale. Write the name on the deed and tick <b>Deed found</b> and <b>No later sale</b>.</li>
       <li>Press <b>Fully verified</b>.</li></ol>
@@ -1783,7 +1837,7 @@
       if (!box) return;
       box.innerHTML = `<h3 style="margin:0 0 4px">Photos from the visit</h3>
         <p class="muted small" style="margin:0 0 10px">Taken by the sakha while recording. ▶ opens the video at that moment. Attach a photo to a finding and the owner sees it under that finding once you publish. Owners see no other photos.</p>`
-        + (ph ? photosHtml(ph, "booking") : `<p class="warn small">Couldn't load the photos. Reload the page.</p>`);
+        + (ph ? photosHtml(ph, "booking", { booking: b.id, consumer: pl.elec_consumer_no, supplier: pl.elec_supplier, match: b.meter_match, at: b.meter_checked_at }) : `<p class="warn small">Couldn't load the photos. Reload the page.</p>`);
       refreshFindingThumbs();
     });
 
@@ -2029,12 +2083,13 @@
       <div class="card"><div class="kv" style="margin-top:0">
         <div><b>Owner</b>${esc(o.full_name || "—")}<br>${esc(o.email || "")}${o.phone ? "<br>" + esc(o.phone) : ""}${o.lives_in ? "<br>Lives in " + esc(o.lives_in) : ""}</div>
         <div><b>Address</b>${esc(fullAddress(pl) || "—")}${mapQuery(pl) ? `<br><a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Open in maps</a>` : ""}</div>
-        <div><b>KMC assessee number</b>${esc(pl.kmc_assessee_no || "Not sent")}${copy(pl.kmc_assessee_no)}</div>
+        <div><b>Property tax</b>${holdingOf(pl) ? esc(muniName(pl)) + " holding number " + esc(holdingOf(pl)) + copy(holdingOf(pl)) : "Not sent"}</div>
+        <div><b>Electricity bill</b>${pl.elec_consumer_no ? esc(SUPPLIERS[pl.elec_supplier] || "") + " consumer number " + esc(pl.elec_consumer_no) + copy(pl.elec_consumer_no) : pl.papers_sent_at ? "Not sent: the papers came before the bill was asked for. Press Needs more to ask for it." : "Not sent"}</div>
         <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : pl.papers_sent_at ? "Missing: sent before the deed was required. Press Needs more to ask the owner for it." : "Not sent"}</div>
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
         <div><b>Sent</b>${pl.papers_sent_at ? esc(fmtWhen(pl.papers_sent_at)) + " IST" + (pl.owner_declared_at ? "<br>Declaration ticked" : "") : "—"}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${file(urls[0], "Open the deed")}${file(urls[1], "Open the tax bill")}${file(urls[2], "Open the ID")}${file(urls[3], "Open the other papers")}${file(oldFile, "Open the earlier proof file")}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${file(urls[0], "Open the deed")}${file(urls[1], "Open the tax bill")}${file(urls[2], "Open the ID")}${file(urls[4], "Open the electricity bill")}${file(urls[3], "Open the other papers")}${file(oldFile, "Open the earlier proof file")}</div>
       ${urls.some(Boolean) || oldFile ? `<p class="muted small" style="margin:8px 0 0">These links work for an hour.</p>` : ""}</div>
 
       <div class="safe-grid">
@@ -2045,12 +2100,22 @@
             <li>Check the deed number, date, office and address match the deed they sent.</li>
             <li>Search their name in later years too, to see they haven't sold it.</li></ol>
           ${ext("https://wbregistration.gov.in/", "Open wbregistration.gov.in")}</div>
-        <div class="card"><b>KMC tax record</b>
+        ${!pl.municipality || pl.municipality === "kmc" ? `<div class="card"><b>KMC tax record</b> <span class="muted small">(a name check)</span>
           <ol class="small" style="padding-left:18px;margin:8px 0 12px">
             <li>Open the KMC bill page and enter the assessee number.</li>
-            <li>Check the premises, street and ward match the address, and the name matches the deed.</li>
-            <li>Doesn't match? On the KMC portal open Online Services, Assessment-Collection, then Assessee Information Search, and search by ward, street and premises.</li></ol>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">${ext("https://www.kmcgov.in/KMCPortal/jsp/PDDemandPrint.jsp", "Open the KMC bill page")}${ext("https://www.kmcgov.in/KMCPortal/HomeAction.do", "KMC portal", "btn-ghost")}</div></div>
+            <li>Check the owner named on the record matches the ID (and the deed, once sent).</li>
+            <li>Finds nothing? On the KMC portal open Online Services, Assessment-Collection, then Assessee Information Search, and search by ward, street and premises.</li></ol>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">${ext("https://www.kmcgov.in/KMCPortal/jsp/PDDemandPrint.jsp", "Open the KMC bill page")}${ext("https://www.kmcgov.in/KMCPortal/HomeAction.do", "KMC portal", "btn-ghost")}</div></div>`
+          : `<div class="card"><b>${esc(muniName(pl))} tax record</b> <span class="muted small">(a name check)</span>
+          <ol class="small" style="padding-left:18px;margin:8px 0 0">
+            <li>On ${esc(muniName(pl))}'s property tax website, look up holding number ${esc(holdingOf(pl))}.</li>
+            <li>Check the owner named on the record matches the ID (and the deed, once sent).</li>
+            <li>The record may not show the street address. The electricity bill covers that.</li></ol></div>`}
+        <div class="card"><b>Electricity bill</b> <span class="muted small">(the address check)</span>
+          <ol class="small" style="padding-left:18px;margin:8px 0 0">
+            <li>Press <b>Open the electricity bill</b>. It should be from the last few months.</li>
+            <li>Check the address is this place, and the name is the owner's or a family member's that the papers explain.</li>
+            <li>On the visit, compare its consumer number with the sakha's meter reading photo. The tick for that is on the booking.</li></ol></div>
         <div class="card"><b>Call and payment</b>
           <p class="small" style="margin:8px 0">Three-way call with the owner${o.phone ? " (" + esc(o.phone) + ")" : ""} and ${key ? esc(key.key_contact_name || "the key holder") + " (" + esc(key.key_contact_phone) + ")" : "whoever holds the key"}. Ask the key holder whether they hold the keys, whether they expect the visit, and who the owner is. If someone lives there, they have to agree on the call.</p>
           <p class="small" style="margin:0">${paid.length ? "Razorpay payment" + (paid.length > 1 ? "s" : "") + ": " + paid.map((b) => esc(b.razorpay_payment_id)).join(", ") + ". Open it in Razorpay to see the payer's name." : "No card or UPI payments for this place yet."}</p></div>
@@ -2061,12 +2126,13 @@
       <form class="card form-sec" id="review-form" style="margin-top:14px;max-width:760px" novalidate>
         <h3>Your checks</h3>
         <div class="row-2">${txt("name_on_id", "Name on the ID")}${txt("name_on_deed", "Name on the deed")}</div>
-        <div class="row-2">${txt("name_on_tax", "Name on the KMC record")}${txt("name_payer", "Payer's name (if they paid)")}</div>
+        <div class="row-2">${txt("name_on_tax", "Name on the tax record")}${txt("name_payer", "Payer's name (if they paid)")}</div>
         <p class="muted small" style="margin:-6px 0 14px">Bengali spellings vary, like Chowdhury and Chaudhuri. If a name is unclear, the father's or husband's name on the papers settles it.</p>
         ${tick("deed_found", "Deed found on the registration website", "Number, date, office and address match")}
         ${tick("no_later_sale", "No later sale", "No later deed where this owner sold it")}
-        ${tick("kmc_match", "KMC record matches", "Premises, street and ward match the address, and the name matches the ID (and the deed, once sent)")}
-        ${tick("id_match", "ID matches", "The name on the ID matches the KMC record (and the deed, once sent). For an e-Aadhaar, scan its QR with UIDAI's Aadhaar QR Scanner app first")}
+        ${tick("kmc_match", "Tax record names the owner", "The owner named on the municipal record for this holding number matches the ID (and the deed, once sent)")}
+        ${tick("bill_match", "Electricity bill matches", "Recent, the address is this place, and the name is the owner's or a family member's the papers explain" + (pl.elec_bill_path ? "" : ". Only when they sent one"))}
+        ${tick("id_match", "ID matches", "The name on the ID matches the tax record (and the deed, once sent). For an e-Aadhaar, scan its QR with UIDAI's Aadhaar QR Scanner app first")}
         ${tick("extra_ok", "Heir, will or agent papers checked", "Only when the papers aren't in their name")}
         ${tick("call_done", "Call with the key holder done", "They hold the keys, expect the visit and name the owner. Anyone living there agreed.")}
         ${tick("payment_match", "Payer's name matches", "Only when they paid")}
@@ -2076,7 +2142,7 @@
         <h3 style="margin-top:24px">Status <span class="tag ${PROOF[st][1]}" style="margin-left:6px">${esc(PLACE_ST[st])}</span></h3>
         <label class="fld">Note to the owner<textarea name="owner_note" rows="2" maxlength="600" placeholder="Needed for Needs more and Decline. They see it on their dashboard.">${esc(pl.ownership_note)}</textarea></label>
         <ul class="muted small" style="padding-left:18px;margin:-6px 0 12px">
-          <li><b>OK for free visit:</b> ID and KMC tax bill checked, KMC record and ID match, call with the key holder done, names on the ID and KMC record written down. A sakha can go on the free first inspection only.</li>
+          <li><b>OK for free visit:</b> ID, tax bill and electricity bill checked; tax record names the owner, electricity bill and ID match, call with the key holder done, names on the ID and tax record written down. A sakha can go on the free first inspection only.</li>
           <li><b>Fully verified:</b> also the deed: found on the registration website, no later sale, name on the deed written down. Any visit.</li>
           <li><b>Needs more:</b> most mismatches. Ask for exactly what's missing, like the mutation certificate or a clearer tax bill.</li>
           <li><b>Decline:</b> only when it isn't theirs. They can't book this place after that.</li></ul>
@@ -2096,7 +2162,7 @@
       const btn = e.submitter, what = (btn && btn.value) || "save", fd = new FormData(form);
       const t = (k) => String(fd.get(k) || "").trim() || null;
       const row = { property_id: id, updated_at: new Date().toISOString() };
-      ["deed_found", "no_later_sale", "kmc_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
+      ["deed_found", "no_later_sale", "kmc_match", "bill_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
       ["name_on_id", "name_on_deed", "name_on_tax", "name_payer", "call_note", "internal_note"].forEach((k) => (row[k] = t(k)));
       if ((what === "rejected" || what === "declined") && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
       const all = form.querySelectorAll("button"); all.forEach((x) => (x.disabled = true));
@@ -2573,7 +2639,17 @@
   }
 
   // ---------- Events ----------
-  document.addEventListener("change", (e) => {
+  document.addEventListener("change", async (e) => {
+    const mm = e.target.closest && e.target.closest('[data-act="meter-match"]');
+    if (mm) {
+      const box = mm.closest(".meter-check"), want = mm.checked;
+      mm.disabled = true;
+      const { error } = await sb.rpc("set_meter_match", { p_booking: box.dataset.booking, p_match: want });
+      mm.disabled = false;
+      if (error) { mm.checked = !want; toast("Couldn't save: " + error.message); return; }
+      toast(want ? "Saved: the meter matches the electricity bill." : "Tick taken off.");
+      return;
+    }
     const sel = e.target.closest && e.target.closest(".f-row .f-s");
     if (sel) {
       const row = sel.closest(".f-row"), more = row.querySelector(".f-more"), u = row.querySelector(".f-u");

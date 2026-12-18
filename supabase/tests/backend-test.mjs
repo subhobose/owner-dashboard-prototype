@@ -10,18 +10,19 @@ const pdf = () => new Blob([new Uint8Array(200)], { type: "application/pdf" });
 // An owner uploads the deed, the tax bill and an ID for a place and sends the papers.
 async function sendPapers(client, uid, placeId, extra = {}) {
   const paths = {};
-  for (const k of ["deed", "tax", "id"]) {
+  for (const k of ["deed", "tax", "id", "bill"]) {
     paths[k] = `${uid}/${placeId}/${Date.now()}-${k}.pdf`;
     const up = await client.storage.from("ownership-docs").upload(paths[k], pdf(), { contentType: "application/pdf" });
     if (up.error) throw up.error;
   }
-  return client.rpc("submit_ownership", { p_property: placeId, p_assessee: "1101 2345 6789", p_deed_no: "I-04512", p_deed_year: 2014,
+  return client.rpc("submit_ownership", { p_property: placeId, p_municipality: "kmc", p_municipality_other: null, p_holding: "1101 2345 6789",
+    p_bill_path: paths.bill, p_consumer_no: "1234 5678 901", p_supplier: "cesc", p_deed_no: "I-04512", p_deed_year: 2014,
     p_deed_office: "A.D.S.R. Alipore", p_deed_path: paths.deed, p_tax_path: paths.tax, p_id_path: paths.id, p_id_kind: "passport",
     p_extra_path: null, p_declare: true, ...extra });
 }
 // The admin records the checks and approves the place.
 async function approve(client, placeId) {
-  await client.from("ownership_reviews").upsert({ property_id: placeId, deed_found: true, no_later_sale: true, kmc_match: true, id_match: true,
+  await client.from("ownership_reviews").upsert({ property_id: placeId, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: true, id_match: true,
     name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
   return client.rpc("review_ownership", { p_property: placeId, p_decision: "verified", p_note: null });
 }
@@ -267,8 +268,13 @@ ok(!!(await b.storage.from("ownership-docs").createSignedUrl(docPath, 60)).error
 ok(!!(await boss.storage.from("ownership-docs").createSignedUrl(docPath, 60)).data?.signedUrl, "admin can open it");
 
 // The place's papers
-const badNo = await sendPapers(a, aid, place.data.id, { p_assessee: "12345" });
-ok(!!badNo.error, "an assessee number without 12 digits is refused");
+const badNo = await sendPapers(a, aid, place.data.id, { p_holding: "12345" });
+ok(!!badNo.error, "a KMC assessee number without 12 digits is refused");
+ok(!!(await sendPapers(a, aid, place.data.id, { p_municipality: "howrah" })).error, "the municipality has to be one of the choices");
+ok(/which municipality/.test((await sendPapers(a, aid, place.data.id, { p_municipality: "other", p_holding: "12/A" })).error?.message || ""), "Other needs the municipality's name");
+ok(/consumer number/.test((await sendPapers(a, aid, place.data.id, { p_consumer_no: "12" })).error?.message || ""), "the electricity consumer number is needed");
+ok(/electricity bill/.test((await sendPapers(a, aid, place.data.id, { p_bill_path: null })).error?.message || ""), "the electricity bill is needed");
+ok(!!(await sendPapers(a, aid, place.data.id, { p_supplier: "tata" })).error, "the electricity supplier has to be one of the choices");
 const noDecl = await sendPapers(a, aid, place.data.id, { p_declare: false });
 ok(!!noDecl.error, "the declaration has to be ticked");
 const bPapers = await sendPapers(a, aid, place.data.id, { p_property: bPlace.data.id });
@@ -277,6 +283,7 @@ const missing = await sendPapers(a, aid, place.data.id, { p_tax_path: `${aid}/${
 ok(!!missing.error, "can't send a file that wasn't uploaded");
 const sent = await sendPapers(a, aid, place.data.id);
 const pls = (await a.from("properties").select("*").eq("id", place.data.id).single()).data;
+ok(pls.municipality === "kmc" && pls.holding_no === "110123456789" && pls.elec_consumer_no === "12345678901" && pls.elec_supplier === "cesc" && !!pls.elec_bill_path, "the municipality, holding number and electricity bill are saved");
 ok(sent.data === "uploaded" && pls.ownership_status === "uploaded" && pls.kmc_assessee_no === "110123456789" && pls.deed_year === 2014 && !!pls.owner_declared_at,
   "owner sends the papers and they wait to be checked " + (sent.error?.message ?? ""));
 const selfNo = await a.from("properties").update({ kmc_assessee_no: "999999999999" }).eq("id", place.data.id).select();
@@ -292,6 +299,12 @@ const plm = (await a.from("properties").select("ownership_status, ownership_note
 ok(more.data === "rejected" && plm.ownership_status === "rejected" && plm.ownership_note === "Please send the mutation certificate.", "admin asks for more and the owner sees the note");
 const resent = await sendPapers(a, aid, place.data.id);
 ok(resent.data === "uploaded", "owner sends them again");
+{
+  await boss.from("ownership_reviews").upsert({ property_id: place.data.id, deed_found: true, no_later_sale: true, kmc_match: true, bill_match: false, id_match: true,
+    name_on_id: "A Owner", name_on_deed: "A Owner", name_on_tax: "A Owner" }, { onConflict: "property_id" });
+  const noBill = await boss.rpc("review_ownership", { p_property: place.data.id, p_decision: "verified", p_note: null });
+  ok(/Electricity bill matches/.test(noBill.error?.message || ""), "with an electricity bill sent, approving needs the bill ticked too (" + (noBill.error?.message ?? "no error") + ")");
+}
 const rev = await approve(boss, place.data.id);
 const plv = await a.from("properties").select("ownership_status, ownership_note").eq("id", place.data.id).single();
 ok(rev.data === "verified" && plv.data.ownership_status === "verified" && !plv.data.ownership_note, "admin ticks the checks and approves the place " + (rev.error?.message ?? ""));
@@ -556,7 +569,7 @@ async function ownerWithPlace(email, papers, assessee) {
   const pl = (await cl.from("properties").insert({ label: email, bedrooms: 2, bathrooms: 1, carpet_sqft: 800, pincode: "700028" }).select().single()).data;
   // Each place gets its own KMC number unless one is given (the same number means the same place).
   const kmc = assessee ?? String(100000000000 + Math.floor(Math.random() * 8e11));
-  if (papers) await sendPapers(cl, id, pl.id, { p_assessee: kmc });
+  if (papers) await sendPapers(cl, id, pl.id, { p_holding: kmc });
   return { cl, id, pl, kmc, body: { ...body, property_id: pl.id } };
 }
 const D = await ownerWithPlace("owner.d@example.test", false);
@@ -571,7 +584,7 @@ ok(!!(await D.cl.rpc("check_offer_code", { p_code: "FREEFIRST", p_property: cPla
 ok(!!(await D.cl.rpc("offer_code_check", { p_code: "FREEFIRST", p_owner: D.id, p_property: D.pl.id })).error, "owners can't call the inner check");
 const dNoPapers = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } });
 ok(dNoPapers.error?.context?.status === 400, "a code booking needs the place's papers first");
-await sendPapers(D.cl, D.id, D.pl.id, { p_assessee: D.kmc });
+await sendPapers(D.cl, D.id, D.pl.id, { p_holding: D.kmc });
 const dFree = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "freefirst" } });
 ok(dFree.data?.free === true && dFree.data.amount === 0 && !dFree.data.order_id, "with papers sent, the code books the first inspection free " + JSON.stringify(dFree.data ?? dFree.error?.message));
 const dRow = (await admin.from("bookings").select("*").eq("ref", dFree.data?.ref).single()).data;
@@ -589,7 +602,7 @@ const eCo = await E.cl.functions.invoke("create-order", { body: E.body });
 ok(eCo.data?.amount === 149900 && eCo.data.order_id, "without a code it's a ₹1,499 payment");
 const eNo = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
 ok(eNo.error?.context?.status === 400, "a code on an unpaid booking also needs the papers");
-await sendPapers(E.cl, E.id, E.pl.id, { p_assessee: E.kmc });
+await sendPapers(E.cl, E.id, E.pl.id, { p_holding: E.kmc });
 const eOld = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "OLDCODE" } });
 ok(eOld.error?.context?.status === 400, "an ended code is refused on an unpaid booking");
 const eFree = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
@@ -801,4 +814,24 @@ await boss.from("inspectors").delete().eq("id", newSakha.id);
   ok(over.status === 409 && (await over.json()).error === "TOO_MANY", "the 41st test photo is refused for good");
   await admin.from("camera_tests").delete().eq("id", t.id);
   await admin.from("visit_photos").delete().in("id", phs);
+}
+// Other municipalities: a holding number, not KMC's 12 digits.
+{
+  const rs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_holding: "ward 12/ 345a" });
+  const row = (await admin.from("properties").select("municipality, holding_no, kmc_assessee_no").eq("id", bPlace.data.id).single()).data;
+  ok(!rs.error && row.municipality === "rajpur_sonarpur" && row.holding_no === "WARD 12/ 345A" && row.kmc_assessee_no === null,
+    "a Rajpur Sonarpur place takes its holding number as written " + (rs.error?.message ?? JSON.stringify(row)));
+  const ot = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "other", p_municipality_other: "Baranagar Municipality", p_holding: "7-B" });
+  const row2 = (await admin.from("properties").select("municipality, municipality_other, holding_no").eq("id", bPlace.data.id).single()).data;
+  ok(!ot.error && row2.municipality === "other" && row2.municipality_other === "Baranagar Municipality" && row2.holding_no === "7-B", "Other keeps the municipality's name");
+}
+// The admin's tick beside the meter reading photo.
+{
+  const bk = (await admin.from("bookings").select("id, owner_id").limit(1).single()).data;
+  ok(!!(await a.rpc("set_meter_match", { p_booking: bk.id, p_match: true })).error, "an owner can't tick the meter check");
+  ok(!(await boss.rpc("set_meter_match", { p_booking: bk.id, p_match: true })).error, "the admin ticks that the meter matches the bill");
+  const m = (await admin.from("bookings").select("meter_match, meter_checked_at, meter_checked_by").eq("id", bk.id).single()).data;
+  ok(m.meter_match === true && !!m.meter_checked_at && !!m.meter_checked_by, "the tick is saved with when and by whom");
+  await boss.rpc("set_meter_match", { p_booking: bk.id, p_match: false });
+  ok((await admin.from("bookings").select("meter_match").eq("id", bk.id).single()).data.meter_match === false, "and can be taken off");
 }
