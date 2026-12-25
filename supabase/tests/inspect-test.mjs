@@ -226,14 +226,15 @@ ok((await admin.from("camera_tests").select("opened_at").eq("id", tRow.id).singl
   const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: TK, test: true, action: "start", mime: "video/mp4", started_at: new Date().toISOString(), bytes: 100 }) });
   ok(r.status === 400 && (await r.json()).error === "NO_NAME", "the server refuses a test video with no name");
 }
+ok(pt.text().includes("for as long as you like") && !pt.text().includes("5-minute"), "the test page asks for no set length");
 pt.d.querySelector('[data-act="record"]').click();
 ok(await until(() => pt.text().includes("Type your full name first")) && !pt.d.querySelector(".cam"), "recording needs their name first");
 pt.d.getElementById("who").value = "Anil Kumar Pal";
 pt.d.querySelector('[data-act="record"]').click();
-ok(await until(() => pt.d.querySelector(".cam #stop")) && pt.text().includes("/ 5:00"), "the live camera opens with a 5-minute target");
+ok(await until(() => pt.d.querySelector(".cam #stop")) && !/\/\s*\d+:00/.test(pt.d.getElementById("clock").parentElement.textContent), "the live camera opens with no time target");
 await sleep(300);
 pt.d.getElementById("stop").click();
-ok(await until(() => pt.text().includes("of the 5 minutes. Finish anyway?")), "stopping early says it's short of 5 minutes");
+ok(await until(() => pt.text().includes("Stopping ends the test video.")) && !pt.text().includes("Finish anyway"), "stopping just asks to finish, with no minimum length");
 pt.d.getElementById("really").click();
 const tDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", tRow.id).single()).data; return r.status === "ready" && r; }, 30000);
 ok(tDone && tDone.name === "Anil Kumar Pal" && tDone.width === 1920 && tDone.height === 1080 && Number(tDone.frame_rate) === 30 && tDone.storage === "s3" && tDone.duration_s >= 0,
@@ -416,7 +417,7 @@ pt.d.getElementById("who").value = "Photo Tester";
 pt.d.querySelector('[data-act="record"]').click();
 ok(await until(() => pt.d.querySelector(".cam #rooms .chip")), "the test opens the same recording screen");
 const tchips = [...pt.d.querySelectorAll("#rooms .chip")].map((c) => c.textContent.replace("📍", "").trim());
-ok(tchips.join(",") === "Room 1,Room 2" && !pt.d.querySelector("[data-room-add]") && pt.text().includes("/ 5:00"), "the test's rooms are just Room 1 and Room 2: " + tchips.join(", "));
+ok(tchips.join(",") === "Room 1,Room 2" && !pt.d.querySelector("[data-room-add]") && !pt.text().includes("/ 5:00"), "the test's rooms are just Room 1 and Room 2: " + tchips.join(", "));
 ok(pt.d.getElementById("torch").hidden, "a phone whose camera can't say it has a light gets no Light button");
 pt.d.getElementById("photo").click();
 (await until(() => !pt.d.getElementById("tag").hidden && pt.d.querySelector('#tag [data-tag="photo"]'))).click();

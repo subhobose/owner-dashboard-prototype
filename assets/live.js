@@ -1452,7 +1452,7 @@
       <li>A locked visit code shows at the top of Admin. Call the sakha and the owner, then sort it on the booking.</li></ol>` },
     sakha: { title: "Checking a new sakha", href: "#admin/inspectors", body: `
       <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). A sakha can't be given a visit until their police clearance is Clear. Paused and Removed stop visits and their phone link.</p>
-      <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, send the test link on WhatsApp. It's one link for everyone. They type their name and record 5 minutes at home with the live camera. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
+      <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, send the test link on WhatsApp. It's one link for everyone. They type their name and record a walk around their home with the live camera, for as long as they like. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
       <li>Under <b>Add a sakha</b>, add their name, WhatsApp number and photo. They start as Applied.</li>
       <li>Meet them in person. Under <b>Checks</b>, set <b>Met in person on</b>.</li>
       <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save only the last 4 digits and keep no copy.</li>
@@ -2240,7 +2240,7 @@
 
   // Phone tests for applicants: one shared link that records a walk around their own home with the live camera.
   const testPageUrl = (key) => new URL("phone-test.html", location.href.split("#")[0]).href + "#s=" + key;
-  const testShareMsg = (url) => `mamaBARI phone camera test: open this on your phone, type your name and record a 5-minute walk around your home: ${url}`;
+  const testShareMsg = (url) => `mamaBARI phone camera test: open this on your phone, type your name and record a walk around your home: ${url}`;
   const testShareBox = (key) => {
     const url = testPageUrl(key);
     return `<label class="fld" style="margin-top:10px">The test link. It's the same for everyone.
@@ -2266,7 +2266,7 @@
       </div>`).join("");
     return `<div class="card form-sec" id="phone-tests" style="max-width:720px;margin-top:14px">
       <h3>Phone camera test for applicants</h3>
-      <p class="muted small" style="margin-top:0">Send this link to anyone who wants to be a sakha. On their phone they type their name and record a 5-minute walk around their own home with the live camera (they can't send a saved video). Each video shows here on its own row. <b>Change link</b> makes a new one and the old one stops working.</p>
+      <p class="muted small" style="margin-top:0">Send this link to anyone who wants to be a sakha. On their phone they type their name and record a walk around their own home with the live camera, with no time limit, (they can't send a saved video). Each video shows here on its own row. <b>Change link</b> makes a new one and the old one stops working.</p>
       <div class="link-out">${share && share.key ? testShareBox(share.key) : `<p class="warn small">Couldn't load the test link. Reload the page.</p>`}</div>
       ${rows || `<p class="muted small" style="margin:10px 0 0">No tests yet.</p>`}
     </div>`;

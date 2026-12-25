@@ -274,7 +274,7 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
   ok(await a.until(() => { const v = box.querySelector(".link-out input")?.value; return v && v !== first && /#s=[\w-]{30,}$/.test(v); }), "Change link makes a new shared link");
   const again = (await a.w.mbSupabase.functions.invoke("video-access", { body: { action: "test_share" } })).data;
   ok(again && box.querySelector(".link-out input").value.endsWith("#s=" + again.key), "the new link stays the same until changed again");
-  ok(box.textContent.includes("5-minute walk") && !box.textContent.includes("10-minute"), "the test card asks for a 5-minute video");
+  ok(box.textContent.includes("no time limit") && !box.textContent.includes("5-minute"), "the test card says there is no time limit");
   // Delete: asks first, then deletes the file from Drive and the row.
   await admin.from("google_link").upsert({ id: 1, email: "store@example.test", refresh_token: "rt1", folder_id: "folder1",
     scopes: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send", connected_at: new Date().toISOString() });

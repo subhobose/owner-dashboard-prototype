@@ -8,21 +8,19 @@
   "use strict";
   const CFG = window.MB_CONFIG || {};
   const API = (CFG.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/inspector-api";
-  const TARGET_MIN = 5;              // what we ask for
-  const MAX_MIN = 8;                 // stops by itself after this
+  // No time limit: the applicant records for as long as they like and stops it themselves.
   const VIDEO_BPS = 4_000_000;       // the same quality as a visit video
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const T = {
     en: {
-      lang: "বাংলা", title: "Phone camera test", intro: `mamaBARI sakhas film homes for their owners. This test shows us how your phone's camera and microphone do. Record a ${TARGET_MIN}-minute walk around your own home.`,
+      lang: "বাংলা", title: "Phone camera test", intro: `mamaBARI sakhas film homes for their owners. This test shows us how your phone's camera and microphone do. Record a walk around your own home, for as long as you like.`,
       name: "Your full name", nameHelp: "As on your ID card.", nameNeed: "Type your full name first.",
       show: "What to show", steps: ["Film in daylight, with every light switched on", "Start at your front door, then go in", "Walk slowly, phone at chest height. Stay inside", "In each room, hold still 3 seconds on each wall, corner and the ceiling", "Go close to small writing, like a meter or a label, and hold still", "Say out loud what you're showing as you go"],
       tips: "Hold the phone sideways. Record in one go, without stopping. Keep this page open until the video is sent.",
       start: "Start recording", stop: "Stop", camOnly: "Uses your camera live. You can't send a saved video.",
-      sure: "Finish recording?", short: (m) => `You've recorded ${m} of the ${TARGET_MIN} minutes. Finish anyway?`, sureSub: "Stopping ends the test video.", yesStop: "Yes, finish", noGo: "No, keep going",
-      autoStop: `It reached ${MAX_MIN} minutes, so recording stopped.`,
+      sure: "Finish recording?", sureSub: "Stopping ends the test video.", yesStop: "Yes, finish", noGo: "No, keep going",
       recorded: "Your video", sending: "Sending…", sent: "Sent to mamaBARI ✓", sentSub: "Thank you. We'll watch it and get back to you.",
       waitNet: "No internet. It will send by itself when the net is back.", failed: "Couldn't send. It will try again by itself shortly.", retry: "Try again", keepOpen: "Don't close this page until it says sent.",
       notSetUp: "mamaBARI can't take videos right now. Your video is safe on this phone: open this link again later.",
@@ -37,13 +35,12 @@
       again: "Record a new test", busy: "Too many tests today. Try again tomorrow.",
     },
     bn: {
-      lang: "English", title: "ফোনের ক্যামেরা পরীক্ষা", intro: `mamaBARI-র সখারা মালিকদের জন্য বাড়ির ভিডিও করেন। এই পরীক্ষায় আমরা দেখব আপনার ফোনের ক্যামেরা আর মাইক্রোফোন কেমন কাজ করে। নিজের বাড়িতে ${TARGET_MIN} মিনিট ঘুরে ভিডিও করুন।`,
+      lang: "English", title: "ফোনের ক্যামেরা পরীক্ষা", intro: `mamaBARI-র সখারা মালিকদের জন্য বাড়ির ভিডিও করেন। এই পরীক্ষায় আমরা দেখব আপনার ফোনের ক্যামেরা আর মাইক্রোফোন কেমন কাজ করে। নিজের বাড়িতে ঘুরে ভিডিও করুন, যতক্ষণ খুশি।`,
       name: "আপনার পুরো নাম", nameHelp: "আইডি কার্ডে যেমন লেখা।", nameNeed: "আগে আপনার পুরো নাম লিখুন।",
       show: "যা যা দেখাতে হবে", steps: ["দিনের আলোয় ভিডিও করুন, সব লাইট জ্বালিয়ে", "সদর দরজা থেকে শুরু করুন, তারপর ভেতরে ঢুকুন", "ফোন বুকের উচ্চতায় রেখে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন", "প্রতিটা ঘরে, প্রতিটা দেওয়াল, কোণ আর সিলিংয়ে ৩ সেকেন্ড ফোন স্থির রাখুন", "ছোট লেখার কাছে যান, যেমন মিটার বা লেবেল, আর ফোন স্থির রাখুন", "যা দেখাচ্ছেন, জোরে বলে যান"],
       tips: "ফোনটা আড়াআড়ি ধরুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না। ভিডিও পাঠানো শেষ না হওয়া পর্যন্ত পাতাটা খোলা রাখুন।",
       start: "রেকর্ডিং শুরু করুন", stop: "থামান", camOnly: "সরাসরি ক্যামেরা চালু হবে। আগে তোলা ভিডিও পাঠানো যাবে না।",
-      sure: "রেকর্ডিং শেষ করবেন?", short: (m) => `${TARGET_MIN} মিনিটের মধ্যে ${m} রেকর্ড হয়েছে। তবুও শেষ করবেন?`, sureSub: "থামালে পরীক্ষার ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
-      autoStop: `${MAX_MIN} মিনিট হয়ে গেছে, তাই রেকর্ডিং থেমে গেছে।`,
+      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "থামালে পরীক্ষার ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
       recorded: "আপনার ভিডিও", sending: "পাঠানো হচ্ছে…", sent: "mamaBARI-তে পৌঁছে গেছে ✓", sentSub: "ধন্যবাদ। আমরা দেখে আপনাকে জানাব।",
       waitNet: "ইন্টারনেট নেই। নেট এলে নিজে থেকেই পাঠাবে।", failed: "পাঠানো যায়নি। একটু পরে নিজে থেকে আবার চেষ্টা করবে।", retry: "আবার চেষ্টা করুন", keepOpen: "পৌঁছে গেছে না লেখা পর্যন্ত পাতাটা বন্ধ করবেন না।",
       notSetUp: "mamaBARI এখন ভিডিও নিতে পারছে না। ভিডিও এই ফোনেই আছে: পরে লিঙ্কটা আবার খুলুন।",
@@ -183,7 +180,6 @@
       <div class="card up">
         <div><b>${esc(rec.name)}</b> <span class="muted small">· ${fmtLen(rec.duration_s || 0)} ${t("min")}</span></div>
         <div class="small muted">${t("phone")}: ${esc(rec.device || "?")}${rec.width ? ` · ${t("res")}: ${rec.width}×${rec.height}${rec.frame_rate ? ` @ ${Math.round(rec.frame_rate)} fps` : ""}` : ""}</div>
-        ${rec.autoStop ? `<p class="tip">${t("autoStop")}</p>` : ""}
         <div class="bar ${done ? "done" : ""}"><i style="width:${pct}%"></i></div>
         <div class="small">${done ? t("sent") : `${esc(msg)} ${prog.state === "sending" ? `${pct}% · ${mb(prog.sent)}/${mb(prog.total)} MB` : ""}`}</div>
         <div class="small photos-line" id="photo-line"></div>
@@ -250,11 +246,10 @@
     // The same recording screen as a real visit (walkcam.js), with just Room 1 and Room 2.
     const recKey = KEY;
     const ui = window.MBWalk.overlay({
-      stream, lang: () => lang, mode: "test", target: TARGET_MIN, hint: t("hint1"), stopLabel: t("stop"),
+      stream, lang: () => lang, mode: "test", target: 0, hint: t("hint1"), stopLabel: t("stop"),
       scope: photoTransport.scope, owner: KEY, recKey,
       onStop: () => {
-        const s = secs();
-        sheet(`<h1>${t("sure")}</h1><p>${s < TARGET_MIN * 60 ? esc(T[lang].short(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`)) : t("sureSub")}</p>
+        sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
           <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
           <button class="btn ghost" id="really">${t("yesStop")}</button>`);
         $("#really").onclick = () => finish(false);
@@ -282,21 +277,19 @@
       const s = secs();
       ui.clock(fmtLen(s));
       if (s === 20) ui.hint("🚶 " + t("hint2"));
-      if (s >= MAX_MIN * 60) finish(true);
     }, 500);
     mr.onerror = () => finish(false);
     track?.addEventListener?.("ended", () => finish(false));
     mr.start(4000);
 
     let ending = false;
-    async function finish(auto) {
+    async function finish() {
       if (ending) return; ending = true;
       clearInterval(tick);
       await new Promise((res) => { mr.onstop = res; try { mr.stop(); } catch { res(); } });
       stream.getTracks().forEach((x) => x.stop());
       await saving;
       rec.duration_s = Math.round((Date.now() - t0) / 1000);
-      rec.autoStop = !!auto;
       rec.rooms = ui.marks.slice(0, 100);
       rec.status = "saved";
       await putRec(rec);
