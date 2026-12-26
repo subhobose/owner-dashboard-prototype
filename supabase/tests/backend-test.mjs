@@ -70,7 +70,7 @@ ok(!!direct.error, "owner can't insert a booking with their own price");
 
 // create-order
 const d = new Date(Date.now() + 5.5 * 3600e3 + 3 * 86400e3).toISOString().slice(0, 10);
-const body = { service_id: "inspection", property_id: place.data.id, visit_date: d, time_slot: "12 – 3 pm", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", focus: ["Damp or seepage", "bogus"], notes: "Check bedroom 2", summary_language: "Bengali" };
+const body = { service_id: "inspection", property_id: place.data.id, visit_date: d, time_slot: "12 – 3 pm", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", focus: ["Damp or seepage", "Pests and birds", "bogus"], notes: "Check bedroom 2", summary_language: "Bengali" };
 const co = await a.functions.invoke("create-order", { body });
 ok(co.data?.order_id?.startsWith("order_") && co.data.amount === 75000 && co.data.visit_no === 1 && co.data.key_id === "rzp_test_localmock", "first booking is a ₹750 launch-offer Razorpay order " + JSON.stringify(co.data ?? co.error?.message));
 const coRow = (await admin.from("bookings").select("inspector_paise, free_offer, price_detail").eq("ref", co.data.ref).single()).data;
@@ -86,7 +86,7 @@ const noauth = await anonC.functions.invoke("create-order", { body });
 ok(noauth.error && noauth.response?.status === 401, "signed-out call is refused");
 
 const bk = await a.from("bookings").select("*").eq("ref", co.data.ref).single();
-ok(bk.data.status === "awaiting_payment" && bk.data.focus.length === 1, "booking saved awaiting payment, bad focus item dropped");
+ok(bk.data.status === "awaiting_payment" && bk.data.focus.join() === "Damp or seepage,Pests and birds", "booking saved awaiting payment, a new focus item kept, a bad one dropped");
 
 // retry returns same order
 const retry = await a.functions.invoke("create-order", { body: { retry_ref: co.data.ref } });

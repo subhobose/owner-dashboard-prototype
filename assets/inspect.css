@@ -133,3 +133,10 @@ p { margin: 0 0 12px; }
 .walk-review .meta { flex: 1; min-width: 0; }
 .walk-review .note { width: 100%; margin: 6px 0; padding: 10px; font: inherit; font-size: 1rem; border-radius: 10px; border: 1px solid #555; background: #fff; color: #0a0a0b; }
 .walk-review #review-send { margin-top: 14px; }
+
+/* Dust rating on the review screen */
+.walk-review .dust { display: grid; gap: 10px; margin: 0 0 16px; }
+.walk-review .dust-row { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.walk-review .dust-opts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.walk-review .dust-opts .chip { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 2px solid var(--line); background: transparent; color: inherit; font: inherit; font-weight: 600; }
+.walk-review .dust-opts .chip.on { background: var(--yellow); border-color: var(--yellow); color: #111; }

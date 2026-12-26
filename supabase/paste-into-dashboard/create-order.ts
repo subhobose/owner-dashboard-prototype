@@ -144,7 +144,8 @@ const SLOTS = ["9 am – 12 pm", "12 – 3 pm", "3 – 6 pm"];
 const LANGS = ["English", "Bengali", "Hindi"];
 const SPARE_KEY = "mamaBARI holds my spare key";
 const KEY_KINDS = ["Building caretaker", "Neighbour", "Relative or friend", "Society office", SPARE_KEY];
-const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
+// What an owner can ask the sakha to look closely at. "General cleanliness" is the older name for "Dust and cleanliness".
+const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "AC", "Geyser", "Appliances", "Water pump and tank", "Gas, look only", "Doors and locks", "Windows and balcony", "Pests and birds", "Dust and cleanliness", "General cleanliness"];
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 

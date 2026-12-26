@@ -8,7 +8,14 @@
   "use strict";
   const CFG = window.MB_CONFIG || {};
   const API = (CFG.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/inspector-api";
-  const MAX_MIN = 25;                 // stops by itself after this many minutes
+  // The owner's "Look closely at" picks, in Bengali for the sakha.
+  const BN_FOCUS = {
+    "Damp or seepage": "স্যাঁতসেঁতে ভাব বা জল চুঁইয়ে পড়া", "Taps and drains": "কল আর ড্রেন", "Electricals and meter": "ইলেকট্রিক আর মিটার",
+    "AC": "এসি", "Geyser": "গিজার", "Appliances": "ফ্রিজ, ওয়াশিং মেশিন আর অন্য যন্ত্রপাতি", "Water pump and tank": "জলের পাম্প আর ট্যাঙ্ক",
+    "Gas, look only": "গ্যাস (শুধু দেখবেন)", "Doors and locks": "দরজা আর তালা", "Windows and balcony": "জানলা আর বারান্দা",
+    "Pests and birds": "ইঁদুর, আরশোলা আর পাখি", "Dust and cleanliness": "ধুলো আর পরিষ্কার-পরিচ্ছন্নতা", "General cleanliness": "সাধারণ পরিষ্কার-পরিচ্ছন্নতা",
+  };
+  const MAX_MIN = 60;                 // stops by itself after this many minutes (a full check of a 3-bedroom flat; about 1.8 GB)
   const VIDEO_BPS = 4_000_000;        // about 30 MB a minute at 1080p: clear, and quick to upload
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,7 +33,7 @@
       rooms: (b, bath) => `${b} বেডরুম · ${bath} বাথরুম`, ownerNote: "মালিকের কথা", focus: "বিশেষ করে দেখবেন",
       show: "যা যা দেখাতে হবে", callHint: "দরজায় পৌঁছে কলে ঢুকুন। মালিককে আপনার মুখ আর আইডি কার্ড দেখান। মালিক ভিজিট কোডটা বলবেন: নিচে লিখলে রেকর্ডিং চালু হবে।", callStep: "দরজায় কলে ঢুকে মালিককে মুখ আর আইডি দেখান",
       codeStep: "মালিকের বলা কোড লিখে রেকর্ডিং চালু করুন",
-      steps: ["দিনের আলোয় ভিজিট করুন। ঢুকেই সব লাইট আর ফ্যান চালিয়ে দিন", "সদর দরজা আর তার তালা দেখান, তারপর ভেতরে ঢুকুন", "একটা একটা ঘর: প্রতিটা দেওয়াল, কোণ আর সিলিংয়ে ৩ সেকেন্ড ফোন স্থির রাখুন", "রান্নাঘর আর বাথরুম: কল খুলুন, ফ্লাশ টানুন, সিঙ্কের নিচে দেখান", "জানালা, দরজা আর তালা দেখান। কোনো ফাটল, ড্যাম্প বা লিক থাকলে কাছে গিয়ে স্থির রাখুন", "ইলেকট্রিক মিটারের কাছে ছবি চাপুন, তারপর মিটার: রিডিং আর মিটার বা তার বাক্সে লেখা কনজিউমার নম্বর, এত কাছ থেকে যাতে পড়া যায়", "বেরোনোর সময় তালা দেওয়া দেখান"],
+      steps: ["দিনের আলোয় ভিজিট করুন। কোনো সুইচে হাত দেওয়ার আগে গ্যাসের গন্ধ আছে কি না দেখুন। কলে মালিককে জিজ্ঞেস করুন মেইন সুইচ অন করবেন কি না", "বাইরে থেকে সদর দরজা আর তালা দেখান, তারপর ভেতরে ঢুকুন। গিজার অন করুন", "একটা একটা ঘর: সিলিং আর কোণ, দেওয়াল, মেঝে, জানলা আর দরজা। প্রতিটায় ৩ সেকেন্ড ফোন স্থির রাখুন", "একটা একটা করে সব লাইট আর ফ্যান চালান, ফ্যান পুরো জোরে। প্রতিটা প্লাগ পয়েন্টে নিজের চার্জার লাগান। এমসিবি বক্স শুধু দেখবেন: সব সুইচ ওপরে থাকা উচিত", "এসি: রিমোট দিয়ে কুল মোডে চালান, ২ মিনিটে ঠান্ডা হাওয়া আসা উচিত, তারপর বন্ধ করুন। ফ্রিজ, ওয়াশিং মেশিন, টিভি, মাইক্রোওয়েভ, চিমনি, ইনভার্টার: চালিয়ে দেখে বন্ধ করুন। ফ্রিজ যেমন ছিল তেমনই রাখুন", "প্রতিটা কল, শাওয়ার আর হ্যান্ড শাওয়ার খুলুন, তারপর শক্ত করে বন্ধ করুন। প্রতিটা কমোডে ফ্লাশ করুন। প্রতিটা সিঙ্ক আর মেঝের ড্রেনে জল ঢালুন। ফ্ল্যাটের নিজের পাম্প এক মিনিট চালান, বিল্ডিংয়ের পাম্পে হাত দেবেন না", "গ্যাস শুধু দেখবেন: রেগুলেটর বা মেইন ভালভ বন্ধ, উনুনের সব নব বন্ধ, রাবারের পাইপ ফাটা নয় আর তারিখ পেরোয়নি, গন্ধ নেই। গ্যাস কখনও খুলবেন না, উনুন জ্বালাবেন না", "প্রতিটা দরজা আর জানলা খুলে, বন্ধ করে, তালা দিয়ে দেখুন। গ্রিল, মশারির জাল আর প্রতিটা চাবি দেখুন", "ইঁদুরের নাদি, আরশোলা, পাখির বাসা আর বিষ্ঠা খুঁজুন: রান্নাঘরের তাক, ঘরের কোণ, বারান্দা", "প্রতিটা ঘরে ধুলো: আঙুল দিয়ে একটা তাক মুছে বলুন, যেমন “শোবার ঘর: একটু ধুলো”। রেকর্ডিংয়ের পরে ১, ২ বা ৩ বেছে দেবেন", "ইলেকট্রিক মিটারের কাছে ছবি চাপুন, তারপর মিটার: রিডিং আর মিটার বা তার বাক্সে লেখা কনজিউমার নম্বর, এত কাছ থেকে যাতে পড়া যায়", "বেরোনোর আগে: গরম জলের কলে জল গরম আসা উচিত, তারপর গিজার অফ করুন। যা চালিয়েছেন সব বন্ধ করুন, সব কল বন্ধ করুন, মেইন সুইচ মালিক যেমন বলেছেন তেমন রাখুন, আর তালা দেওয়া দেখান"],
       tips: "ফোনটা আড়াআড়ি, বুকের উচ্চতায় ধরে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
       start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
       sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
@@ -58,7 +65,7 @@
       rooms: (b, bath) => `${b} bedroom · ${bath} bathroom`, ownerNote: "Owner's note", focus: "Look closely at",
       show: "What to show", callHint: "At the door, join the call. Show the owner your face and your ID card. They read you the visit code: type it below to unlock recording.", callStep: "At the door, join the call: show the owner your face and ID",
       codeStep: "Type the code the owner reads out to unlock recording",
-      steps: ["Visit in daylight. Switch on every light and fan as you go in", "Show the front door and its lock, then go in", "Room by room: hold still 3 seconds on each wall, corner and the ceiling", "Kitchen and bathrooms: run the taps, flush, show under the sinks", "Show windows, doors and locks. Go close and hold still on any crack, damp patch or leak", "At the electric meter, tap Photo, then Meter: get the meter reading and the consumer number on the meter or its box, close enough to read", "Show the door being locked as you leave"],
+      steps: ["Visit in daylight. Before you touch any switch, smell for gas. Ask the owner on the call if you may switch the main on", "Show the front door and its lock from outside, then go in. Switch the geyser on", "Room by room: ceiling and corners, walls, floor, windows and doors. Hold still 3 seconds on each", "Switch on every light and fan, one by one, fans at full speed. Plug your own charger into every socket. MCB box: look only, every switch should be up", "AC: on with the remote in cool mode, cold air within 2 minutes, then off. Fridge, washing machine, TV, microwave, chimney, inverter: on, check, off. Leave the fridge as you found it", "Open every tap, shower and health faucet, then close it tight. Flush every toilet. Pour water into every sink and floor drain. Run the flat's own pump for a minute, never the building's", "Gas, look only: regulator or main valve off, every knob off, the hose not cracked and its date not passed, no smell. Never turn the gas on or light the stove", "Open, shut and lock every door and window. Try the grills, mosquito nets and every key", "Look for rat droppings, cockroaches, bird nests and droppings: kitchen cupboards, corners, the balcony", "Dust in each room: wipe a shelf with one finger and say it, like “Bedroom: some dust”. You mark it 1, 2 or 3 after recording", "At the electric meter, tap Photo, then Meter: get the meter reading and the consumer number on the meter or its box, close enough to read", "Before you leave: the hot tap should run warm, then switch the geyser off. Switch off what you switched on, close every tap, leave the main as the owner said, and show the door being locked"],
       tips: "Hold the phone sideways at chest height and walk slowly. Stay inside the home. Record everything in one go, without stopping.",
       start: "Start recording", again: "Record again", stop: "Stop",
       sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going",
@@ -243,7 +250,8 @@
     const where = fullAddress(p);
     const floor = p.kind === "flat" && p.floor_no != null ? (p.floor_no === 0 ? t("ground") : `${lang === "en" ? ordinal(p.floor_no) : p.floor_no} ${t("floor")}`) : "";
     const phone = (v.key_contact_phone || "").replace(/[^\d+]/g, "");
-    const icons = v.live_link ? ["📹", "🔢", "☀️", "🚪", "🏠", "🚿", "🪟", "🔌", "🔒"] : ["🔢", "☀️", "🚪", "🏠", "🚿", "🪟", "🔌", "🔒"];
+    const STEP_ICONS = ["☀️", "🚪", "🏠", "💡", "❄️", "🚿", "🔥", "🪟", "🐀", "🧹", "⚡", "🔒"];
+    const icons = v.live_link ? ["📹", "🔢", ...STEP_ICONS] : ["🔢", ...STEP_ICONS];
     const ok = !!v.door_verified_at, locked = !ok && !!v.door_code_locked_at;
     const checkedAt = ok ? new Date(v.door_verified_at).toLocaleTimeString(lang === "bn" ? "bn-IN" : "en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
     const door = ok ? `<div class="code ok"><div class="lbl">${t("verified")}</div><div class="say">${esc(checkedAt)}</div></div>`
@@ -271,7 +279,7 @@
       ${helpPhone ? "" : `<p class="small" style="margin:-4px 0 12px">🆘 ${t("noHelp")}</p>`}
       ${door}
       ${v.notes ? `<div class="card"><b>${t("ownerNote")}:</b> ${esc(v.notes)}</div>` : ""}
-      ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map(esc).join(", ")}</div>` : ""}
+      ${(v.focus || []).length ? `<div class="card"><b>${t("focus")}:</b> ${v.focus.map((f) => esc(lang === "bn" ? BN_FOCUS[f] || f : f)).join(", ")}</div>` : ""}
       <h2>${t("show")}</h2>
       <ol class="steps">${(v.live_link ? [t("callStep"), t("codeStep"), ...T[lang].steps] : [t("codeStep"), ...T[lang].steps]).map((s, i) => `<li><span class="pic">${icons[i]}</span>${esc(s)}</li>`).join("")}</ol>
       <p class="tip">📱 ${t("tips")}</p>
@@ -318,7 +326,7 @@
     if (mime === null || !navigator.mediaDevices?.getUserMedia) { warn.innerHTML = `<p class="warn">${t("noRecorder")}</p>`; return; }
     try {
       const est = await navigator.storage?.estimate?.();
-      if (est && est.quota - est.usage < 1.2e9) warn.innerHTML = `<p class="warn">${t("lowSpace")}</p>`;
+      if (est && est.quota - est.usage < 2.5e9) warn.innerHTML = `<p class="warn">${t("lowSpace")}</p>`;
       await navigator.storage?.persist?.();
     } catch { /* not available */ }
     let stream;
@@ -397,12 +405,28 @@
       await ui.settle?.(); ui.close(); closeSheet();
       pump();
       // The photos, room by room, with a note each if it helps; then the saved screen.
-      await window.MBWalk.review({ lang, recKey: id, transport: photoTransport, onDone: () => sheet(`<div class="big-ok">✅</div><h1>${t("saved")}</h1>
+      const dustNow = (() => { try { return JSON.parse(localStorage.getItem(DUST + bookingId) || "[]"); } catch { return []; } })();
+      await window.MBWalk.review({ lang, recKey: id, transport: photoTransport,
+        dust: { rooms: item.rooms.map((m) => m.r), value: dustNow, save: (list) => { localStorage.setItem(DUST + bookingId, JSON.stringify(list)); sendDust(); } },
+        onDone: () => sheet(`<div class="big-ok">✅</div><h1>${t("saved")}</h1>
         ${auto ? `<p class="tip">${t("autoStop")}</p>` : ""}
         ${item.start || item.end ? "" : `<p class="warn">${t("noLocation")}</p>`}
         <p>${t("savedSub")}</p><button class="btn" data-act="close-home">${t("ok")}</button>`) });
     }
   }
+
+  // ---------- The dust rating for each room, kept on the phone until it reaches mamaBARI ----------
+  const DUST = "mb-dust-";
+  let dusting = Promise.resolve();
+  const sendDust = () => (dusting = dusting.then(async () => {
+    for (const k of Object.keys(localStorage).filter((x) => x.startsWith(DUST))) {
+      const raw = localStorage.getItem(k);
+      try {
+        await api("dust", { booking_id: k.slice(DUST.length), dust: JSON.parse(raw || "[]") });
+        if (localStorage.getItem(k) === raw) localStorage.removeItem(k);
+      } catch (e) { if (e.status === 403 || e.status === 400) localStorage.removeItem(k); }
+    }
+  }).catch(() => {}));
 
   // ---------- Photos taken during the recording, sent one by one as they're taken ----------
   const photoTransport = {
@@ -691,7 +715,7 @@
     open ? renderVisit(open) : renderHome();
   };
   const netBar = () => { const n = $("#net"); n.hidden = navigator.onLine; n.textContent = t("offline"); };
-  window.addEventListener("online", () => { netBar(); wake?.(); pump(); window.MBWalk.pump(photoTransport); });
+  window.addEventListener("online", () => { netBar(); wake?.(); pump(); window.MBWalk.pump(photoTransport); sendDust(); });
   window.addEventListener("offline", netBar);
   navigator.connection?.addEventListener?.("change", () => { wake?.(); pump(); });
 
@@ -703,6 +727,7 @@
     for (const r of await allRecs()) if (r.status === "recording") { r.status = "saved"; r.ended_at ??= new Date().toISOString(); await putRec(r); }
     await home();
     if (KEY || DEMO) { pump(); window.MBWalk.tidy().catch(() => {}); window.MBWalk.pump(photoTransport); }
-    setInterval(() => { wake?.(); pump(); window.MBWalk.pump(photoTransport); }, 120000);
+    setInterval(() => { wake?.(); pump(); window.MBWalk.pump(photoTransport); sendDust(); }, 120000);
+    sendDust();
   })();
 })();

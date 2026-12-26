@@ -268,7 +268,7 @@
     const s = svc(id);
     if (!s || s.status !== "available") { location.hash = "#services"; return; }
     setActive("services");
-    const focus = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
+    const focus = ["Damp or seepage", "Taps and drains", "Electricals and meter", "AC", "Geyser", "Appliances", "Water pump and tank", "Gas, look only", "Doors and locks", "Windows and balcony", "Pests and birds", "Dust and cleanliness"];
     view.innerHTML = `
       <a href="#service/${s.id}" class="small">← Back to ${esc(s.name)}</a>
       <div class="top-row" style="margin-top:10px"><div><h1>Book: ${esc(s.name)}</h1><p class="muted" style="margin:0">Takes about a minute. Times are Kolkata time (IST).</p></div></div>

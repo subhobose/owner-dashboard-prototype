@@ -37,6 +37,7 @@
       review: "Your photos", reviewSub: "Add a word to a photo if it helps. Then send.", note: "What is it? (optional)", send: "Send", remove: "Remove",
       none: "You didn't take any photos. That's fine if nothing looked wrong.", at: "at", sent: "sent", waiting: "waiting to send",
       photosSent: (a, b) => `Photos: ${a} of ${b} sent`,
+      dustTitle: "Dust in each room", dustSub: "Wipe a shelf with one finger, then pick one for each room.", dust1: "1 Clean", dust2: "2 Some dust", dust3: "3 Heavy dust", check: "Check and send",
     },
     bn: {
       photo: "ছবি: সমস্যা বা মিটার", photoSub: "ভিডিও চলতেই থাকবে", meter: "মিটার রিডিং", isA: "এই ছবিটা:", problem: "সমস্যা", meterTag: "মিটার", talk: "যা দেখছেন, জোরে বলুন", torch: "লাইট", torchOn: "লাইট অন", torchOff: "লাইট অফ", another: (r) => `+ আরেকটা ${r}`,
@@ -44,6 +45,7 @@
       review: "আপনার ছবি", reviewSub: "দরকার হলে ছবির পাশে একটা কথা লিখুন। তারপর পাঠান।", note: "এটা কী? (না লিখলেও চলবে)", send: "পাঠান", remove: "বাদ দিন",
       none: "কোনো ছবি তোলেননি। কিছু খারাপ না দেখলে তাতে অসুবিধা নেই।", at: "", sent: "পাঠানো হয়েছে", waiting: "পাঠানো বাকি",
       photosSent: (a, b) => `ছবি: ${b}-টার মধ্যে ${a}-টা পাঠানো হয়েছে`,
+      dustTitle: "প্রতিটা ঘরে ধুলো", dustSub: "আঙুল দিয়ে একটা তাক মুছে দেখুন, তারপর প্রতিটা ঘরের জন্য একটা বাছুন।", dust1: "১ পরিষ্কার", dust2: "২ একটু ধুলো", dust3: "৩ অনেক ধুলো", check: "দেখে নিয়ে পাঠান",
     },
   };
 
@@ -229,11 +231,17 @@
   }
 
   // ---------- After Stop: the photos, room by room ----------
-  // opts: { lang, recKey, transport, onDone() }
+  // opts: { lang, recKey, transport, onDone(), dust?: { rooms: [...], value: [{ room, level }], save(list) } }
+  // With dust, each room the sakha marked gets a 1 to 3 dust rating, shown even when there are no photos.
+  // Dust is rated for the rooms inside, not the door, the stairs or outside.
+  const NO_DUST = /^(Entrance|Stairs and common area|Roof or outside)\b/;
   async function review(opts) {
     const L = W[opts.lang || "en"];
     const mine = (await all()).filter((p) => p.rec_key === opts.recKey && p.status !== "removed").sort((a, b) => a.at_s - b.at_s);
-    if (!mine.length) { opts.onDone?.(); return; }
+    const dustRooms = opts.dust ? [...new Set([...(opts.dust.rooms || []), ...mine.filter((p) => p.kind !== "meter").map((p) => p.room)].filter((r) => r && !NO_DUST.test(r)))].slice(0, 40) : [];
+    if (!mine.length && !dustRooms.length) { opts.onDone?.(); return; }
+    const dust = new Map((opts.dust?.value || []).map((d) => [d.room, d.level]));
+    const dustList = () => dustRooms.filter((r) => dust.has(r)).map((room) => ({ room, level: dust.get(room) }));
     const urls = [];
     const groups = [];
     for (const p of mine) {
@@ -244,7 +252,10 @@
     }
     const box = document.createElement("div");
     box.className = "walk-review"; box.id = "walk-review";
-    box.innerHTML = `<div class="in"><h1>${esc(L.review)}</h1><p>${esc(L.reviewSub)}</p>
+    box.innerHTML = `<div class="in"><h1>${esc(mine.length ? L.review : L.dustTitle)}</h1>${mine.length ? `<p>${esc(L.reviewSub)}</p>` : ""}
+      ${dustRooms.length ? `${mine.length ? `<h2>🧹 ${esc(L.dustTitle)}</h2>` : ""}<p class="small">${esc(L.dustSub)}</p>
+        <div class="dust" id="dust">${dustRooms.map((r) => `<div class="dust-row" data-dust-room="${esc(r)}"><b>${esc(roomName(r, opts.lang))}</b>
+          <div class="dust-opts">${[1, 2, 3].map((n) => `<button type="button" class="chip${dust.get(r) === n ? " on" : ""}" data-dust="${n}" aria-pressed="${dust.get(r) === n}">${esc(L["dust" + n])}</button>`).join("")}</div></div>`).join("")}</div>` : ""}
       ${groups.map((g) => `<h2>${g.room === "Meter" ? "⚡ " + esc(L.meter) : "📍 " + esc(roomName(g.room, opts.lang))}</h2>
         ${g.items.map((p) => { const u = URL.createObjectURL?.(p.blob) || ""; urls.push(u); return `<div class="shot" data-photo="${esc(p.client_id)}">
           ${u ? `<img src="${esc(u)}" alt="">` : ""}
@@ -252,6 +263,7 @@
             <input class="note" maxlength="300" placeholder="${esc(L.note)}" value="${esc(p.note || "")}" aria-label="${esc(L.note)}">
             <button type="button" class="btn small ghost" data-photo-remove="${esc(p.client_id)}">${esc(L.remove)}</button></div></div>`; }).join("")}`).join("")}
       <button class="btn" type="button" id="review-send">${esc(L.send)}</button></div>`;
+    if (!mine.length) $("#review-send", box).textContent = L.check;
     document.body.appendChild(box);
     // Always from the phone's latest copy: the photo may have been sent since this screen opened.
     const save = async (id, note) => {
@@ -262,6 +274,14 @@
     };
     box.addEventListener("input", (e) => { const s = e.target.closest(".shot"); if (s && e.target.classList.contains("note")) save(s.dataset.photo, e.target.value); });
     box.addEventListener("click", async (e) => {
+      const d = e.target.closest("[data-dust]");
+      if (d) {
+        const row = d.closest("[data-dust-room]"), n = Number(d.dataset.dust);
+        dust.set(row.dataset.dustRoom, n);
+        row.querySelectorAll("[data-dust]").forEach((b) => { const on = Number(b.dataset.dust) === n; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+        opts.dust.save?.(dustList());
+        return;
+      }
       const r = e.target.closest("[data-photo-remove]");
       if (r) {
         const p = await get(r.dataset.photoRemove);
@@ -273,6 +293,7 @@
       if (e.target.closest("#review-send")) {
         // Notes typed but not blurred yet.
         for (const el of box.querySelectorAll(".shot")) await save(el.dataset.photo, $(".note", el).value);
+        if (opts.dust) opts.dust.save?.(dustList());
         box.remove(); urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* fine */ } });
         pump(opts.transport);
         opts.onDone?.();

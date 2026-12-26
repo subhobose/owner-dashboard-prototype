@@ -102,8 +102,14 @@ p.d.querySelector(`[data-visit="${bk.id}"]`).click();
 ok(p.d.getElementById("door-code") && !p.text().includes(bk.visit_code) && !p.text().includes(bk.visit_code.replace(" ", "")), "the visit page asks for the owner's code and never shows it");
 ok(p.d.querySelector(`[data-record="${bk.id}"]`).disabled && p.text().includes("Recording unlocks with the code"), "Record is locked until the code is typed");
 ok(p.d.querySelector('.key-call[href^="tel:+919830000000"]')?.textContent.includes("Call Bikash") && p.d.querySelector('a[href^="https://www.google.com/maps/search/"]'), "the key holder's call is a link beside their name, with the map");
-ok(p.d.querySelectorAll(".steps li").length === 9 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
-ok(p.d.querySelectorAll(".steps li")[2].textContent.includes("daylight") && p.d.querySelector(".steps").textContent.includes("hold still 3 seconds") && p.d.querySelector(".steps").textContent.includes("meter reading") && p.d.querySelector(".tip").textContent.includes("Stay inside"), "the checklist says daylight with lights on, hold still on each wall, the meter reading, and stay inside");
+ok(p.d.querySelectorAll(".steps li").length === 14 && p.d.querySelector(".steps li").textContent.includes("join the call"), "the picture checklist starts with the call at the door");
+{
+  const st = p.d.querySelector(".steps").textContent;
+  ok(p.d.querySelectorAll(".steps li")[2].textContent.includes("daylight") && p.d.querySelectorAll(".steps li")[2].textContent.includes("smell for gas") && st.includes("Hold still 3 seconds") && st.includes("meter reading") && p.d.querySelector(".tip").textContent.includes("Stay inside"),
+    "the checklist starts in daylight with a gas smell check, holds still on each wall, gets the meter reading, and stays inside");
+  ok(["every socket", "MCB box: look only", "AC:", "geyser", "Leave the fridge as you found it", "never the building's", "Gas, look only", "Never turn the gas on", "mosquito nets", "bird nests", "Dust in each room", "show the door being locked"].every((x) => st.includes(x)),
+    "it walks through the full working check: sockets, MCB, AC, geyser, appliances, water, pump, gas, doors, pests and dust");
+}
 {
   const map = decodeURIComponent(p.d.querySelector('a[href^="https://www.google.com/maps/search/"]').getAttribute("href").split("query=")[1]);
   ok(map === "Green Park Apartments, 12 Lake Road, Salt Lake, Bidhannagar, North 24 Parganas, 700091, West Bengal", "the map searches the building, street, area, city, district and pin, without the flat number: " + map);
@@ -379,8 +385,24 @@ const gone = shots.find((x) => x.closest("h2") || true) && shots[2];
 const goneId = gone.dataset.photo;
 gone.querySelector("[data-photo-remove]").click();
 await sleep(300);
+const dustRows = [...rv.querySelectorAll("[data-dust-room]")].map((x) => x.dataset.dustRoom);
+ok(dustRows.join(",") === "Bedroom,Bedroom 2,Kitchen" && rv.textContent.includes("Dust in each room") && rv.textContent.includes("1 Clean") && rv.textContent.includes("3 Heavy dust"),
+  "the review asks for a dust rating for each room inside, not the entrance: " + dustRows.join(", "));
+rv.querySelector('[data-dust-room="Bedroom 2"] [data-dust="3"]').click();
+rv.querySelector('[data-dust-room="Kitchen"] [data-dust="1"]').click();
+rv.querySelector('[data-dust-room="Kitchen"] [data-dust="2"]').click();
+ok(rv.querySelector('[data-dust-room="Kitchen"] [data-dust="2"]').classList.contains("on") && !rv.querySelector('[data-dust-room="Kitchen"] [data-dust="1"]').classList.contains("on"), "one rating per room, and it can be changed");
 p.d.getElementById("review-send").click();
 ok(await until(() => p.text().includes("Video saved on the phone")), "Send goes on to the saved video");
+ok(await until(async () => JSON.stringify((await admin.from("bookings").select("sakha_dust").eq("id", bk3.id).single()).data.sakha_dust) === JSON.stringify([{ room: "Bedroom 2", level: 3 }, { room: "Kitchen", level: 2 }])),
+  "the dust ratings reach the office with the visit");
+{
+  const dr = await fetch(PAPI, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action: "dust", booking_id: bk3.id, dust: [{ room: "Bedroom 2", level: 3 }, { room: "Hall", level: 7 }, { room: "", level: 1 }, { room: "Bedroom 2", level: 1 }] }) }).then((r) => r.json());
+  ok(JSON.stringify(dr.dust) === JSON.stringify([{ room: "Bedroom 2", level: 3 }]), "the server keeps only one 1 to 3 rating per named room");
+  const other = await fetch(PAPI, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, action: "dust", booking_id: "00000000-0000-4000-8000-000000000009", dust: [] }) });
+  ok(other.status === 403, "and only for the sakha's own visit");
+  await admin.from("bookings").update({ sakha_dust: [{ room: "Bedroom 2", level: 3 }, { room: "Kitchen", level: 2 }] }).eq("id", bk3.id);
+}
 p.d.querySelector('[data-act="close-home"]').click();
 const v3 = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk3.id).eq("status", "ready").maybeSingle()).data, 30000);
 ok(v3 && v3.rec_key && v3.rec_key === ph1.rec_key, "the video carries the same recording key as its photos, for jumping to a moment");

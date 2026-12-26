@@ -174,6 +174,13 @@ ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes
 ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code unlocks the camera"), "the 8 steps show on the booking page before paying");
 ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
 const bf = p.d.getElementById("book-form");
+{
+  const fc = [...bf.querySelectorAll("input[name=focus]")].map((x) => x.value);
+  ok(fc.length === 12 && ["AC", "Geyser", "Appliances", "Water pump and tank", "Gas, look only", "Pests and birds", "Dust and cleanliness"].every((x) => fc.includes(x)), "Look closely at offers the new checks too: " + fc.join(", "));
+  const sp = await page("#sample");
+  ok(await sp.until(() => text(sp.d).includes("Dust in each room") && text(sp.d).includes("Kitchen: Heavy dust (3 of 3)")), "the sample report shows a dust rating for each room");
+  sp.w.close();
+}
 ok(text(p.d).includes("Papers for this place") && text(p.d).includes("We're checking them") && !bf.querySelector("[name=proof]"), "booking shows the papers are being checked");
 bf.querySelector('[name=key_contact_name]').value = "Bikash";
 bf.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
@@ -558,8 +565,16 @@ ok(await own.until(() => own.d.querySelector("iframe") && own.d.querySelector("i
 ok(own.d.querySelector(".report-text").innerHTML.includes("<br>"), "summary keeps line breaks");
 {
   // (The owner here is also the admin; backend-test.mjs checks that owners see only attached photos.)
+  await admin.from("bookings").update({ sakha_dust: [{ room: "Bedroom 1", level: 1 }, { room: "Kitchen", level: 3 }] }).eq("id", bRow.id);
   const ap = await page("#admin/" + ref, true);
   await ap.until(() => ap.d.querySelector("#photos-admin .ph img") && ap.d.querySelectorAll("#findings .f-row").length === 2);
+  const drows = ap.d.querySelectorAll("#dust-rows .d-row");
+  ok(drows.length === 2 && drows[1].querySelector(".d-room").value === "Kitchen" && drows[1].querySelector(".d-level").value === "3" && text(ap.d).includes("Filled in from what the sakha marked"),
+    "the report editor starts the dust ratings from what the sakha marked");
+  drows[1].querySelector(".d-level").value = "2";
+  ap.d.querySelector('[data-act="add-dust"]').click();
+  const nd = [...ap.d.querySelectorAll("#dust-rows .d-row")].pop();
+  nd.querySelector(".d-room").value = "Bathroom"; nd.querySelector(".d-level").value = "3";
   ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-damp"]}"] [data-act="photo-attach"]`).click();
   const pick = ap.d.querySelector(`#photos-admin [data-photo="${phIds["uiph-damp"]}"] .ph-pick`);
   ok(pick && pick.textContent.includes("1. Bedroom 2: damp patch, north wall") && pick.textContent.includes("New finding from this photo"), "Attach to a finding lists the report's findings, or makes a new one");
@@ -574,8 +589,11 @@ ok(own.d.querySelector(".report-text").innerHTML.includes("<br>"), "summary keep
   ap.d.querySelector('#report-form [data-publish="1"]').click();
   const saved = await (async () => { for (let i = 0; i < 80; i++) { const r = (await admin.from("reports").select("findings").eq("booking_id", bRow.id).single()).data; if (r.findings.length === 3) return r; await sleep(100); } })();
   ok(saved && saved.findings[0].p?.[0] === phIds["uiph-damp"] && saved.findings[2].p?.[0] === phIds["uiph-meter"] && !saved.findings[1].p, "publishing saves which photo goes with which finding");
+  const sd = (await admin.from("reports").select("dust").eq("booking_id", bRow.id).single()).data.dust;
+  ok(JSON.stringify(sd) === JSON.stringify([{ room: "Bedroom 1", level: 1 }, { room: "Kitchen", level: 2 }, { room: "Bathroom", level: 3 }]), "publishing saves the checked dust ratings: " + JSON.stringify(sd));
   const o2 = await page("#booking/" + ref, true);
   ok(await o2.until(() => o2.d.querySelectorAll(".f-thumbs img").length === 2), "the owner's report shows each photo under its finding");
+  ok(text(o2.d).includes("Dust in each room") && text(o2.d).includes("Kitchen: Some dust (2 of 3)") && text(o2.d).includes("Bathroom: Heavy dust (3 of 3)"), "the owner's report shows the dust in each room");
   ap.w.close(); o2.w.close();
 }
 // Feedback on the sakha: a pop-up a moment after the report opens, stars first, then what went well

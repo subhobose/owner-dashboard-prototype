@@ -268,3 +268,5 @@ label.fld input:focus, label.fld select:focus, label.fld textarea:focus { outlin
 .f-ph img, .f-thumb img { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
 .f-ph button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #000; color: #fff; font-size: 11px; line-height: 20px; padding: 0; cursor: pointer; }
 .f-thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.dust-dots { color: var(--teal, #0d9488); letter-spacing: 1px; min-width: 3.2em; }

@@ -30,6 +30,16 @@ const MAX_PARTS = 250;          // up to about 2 GB per recording
 const MIMES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
 const DAY = 864e5;
 
+// The sakha's dust rating for each room: [{ room, level 1 to 3 }], one per room, at most 40.
+const cleanDust = (v: unknown) => {
+  const out: { room: string; level: number }[] = [];
+  for (const x of Array.isArray(v) ? v.slice(0, 40) : []) {
+    const room = typeof x?.room === "string" ? x.room.trim().replace(/\s+/g, " ").slice(0, 40) : "";
+    const level = Number(x?.level);
+    if (room && [1, 2, 3].includes(level) && !out.some((o) => o.room === room)) out.push({ room, level });
+  }
+  return out;
+};
 const num = (v: unknown, lo: number, hi: number) =>
   typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null;
 const when = (v: unknown) => {
@@ -381,6 +391,14 @@ serve(async (req) => {
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
       if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
       return await savePhoto(req, body.meta, { booking_id: b.id, inspector_id: me.id });
+    }
+    case "dust": {
+      const b = await visit(body.booking_id);
+      if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
+      const dust = cleanDust(body.dust);
+      await db.update("bookings", { id: b.id }, { sakha_dust: dust });
+      return json({ ok: true, dust });
     }
     case "photo_note":
     case "photo_remove": {

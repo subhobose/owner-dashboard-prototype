@@ -61,12 +61,27 @@
   const tradeOf = (f) => (f.k && TRADES[f.k] ? f.k : tradeGuess(f.t));
   const urgencyOf = (f) => (f.u && URGENCY[f.u] ? f.u : f.s === "bad" ? "soon" : "watch");
   let quoteAddr = "";
-  const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "Doors and locks", "Windows and balcony", "General cleanliness"];
+  const FOCUS = ["Damp or seepage", "Taps and drains", "Electricals and meter", "AC", "Geyser", "Appliances", "Water pump and tank", "Gas, look only", "Doors and locks", "Windows and balcony", "Pests and birds", "Dust and cleanliness"];
   const STATUS = {
     awaiting_payment: ["Not paid yet", "grey"], paid: ["Paid · confirming time", "teal"], scheduled: ["Visit scheduled", "teal"],
     visited: ["Visited · report coming", "teal"], report_ready: ["Report ready", "green"], cancelled: ["Cancelled", "grey"],
   };
   const ICON = { ok: "✅", watch: "🟡", bad: "🔴" };
+  // Dust, rated per room on the visit: 1 clean, 2 some dust, 3 heavy dust.
+  const DUST = { 1: "Clean", 2: "Some dust", 3: "Heavy dust" };
+  const dustOf = (list) => (Array.isArray(list) ? list : []).filter((d) => d && d.room && DUST[d.level]);
+  const dustBlock = (list) => {
+    const d = dustOf(list);
+    return d.length ? `<h3 style="margin:16px 0 6px">Dust in each room</h3><div class="dust-list">${d.map((x) =>
+      `<div class="finding"><span class="dust-dots" aria-hidden="true">${"●".repeat(x.level)}${"○".repeat(3 - x.level)}</span><span><b>${esc(x.room)}:</b> ${esc(DUST[x.level])} (${x.level} of 3)</span></div>`).join("")}</div>` : "";
+  };
+  const dustRow = (d) => {
+    d = d || { room: "", level: 1 };
+    return `<div class="d-row" style="display:flex;gap:8px;margin-bottom:8px">
+      <input class="d-room" maxlength="40" value="${esc(d.room)}" placeholder="e.g. Bedroom 1" aria-label="Room" style="flex:2;min-width:0">
+      <select class="d-level" aria-label="Dust" style="flex:1;min-width:0">${[1, 2, 3].map((n) => `<option value="${n}" ${n === Number(d.level) ? "selected" : ""}>${n} · ${DUST[n]}</option>`).join("")}</select>
+      <button type="button" class="btn btn-ghost" data-act="del-dust" aria-label="Remove">✕</button></div>`;
+  };
 
   let me = null;            // { user, profile }
   // Go to a screen; re-render when we're already there (hashchange wouldn't fire).
@@ -1318,6 +1333,7 @@
           <h2 style="font-size:1.5rem;margin:16px 0 6px">${esc(rep.headline || "Inspection summary")}</h2>
           ${b.door_verified_at ? `<p class="muted small" style="margin:0 0 10px">✓ ${esc(doorLine(b))}</p>` : ""}
           ${reportFindings(rep, wants)}
+          ${dustBlock(rep.dust)}
           ${rep.summary ? `<div class="report-text">${esc(rep.summary).replace(/\n/g, "<br>")}</div>` : ""}
           <p class="muted small" style="margin:14px 0 0">This report shows how your place looked on the day of the visit. It isn't proof of who owns it.</p>
           <div style="margin-top:16px"><a class="btn btn-primary" href="#service/inspection">Book the next check</a></div>
@@ -1568,6 +1584,8 @@
     "Damp or seepage": "স্যাঁতসেঁতে ভাব বা জল চুঁইয়ে পড়া", "Taps and drains": "কল আর ড্রেন",
     "Electricals and meter": "ইলেকট্রিকের লাইন আর মিটার", "Doors and locks": "দরজা আর তালা",
     "Windows and balcony": "জানলা আর বারান্দা", "General cleanliness": "সাধারণ পরিষ্কার-পরিচ্ছন্নতা",
+    "AC": "এসি", "Geyser": "গিজার", "Appliances": "ফ্রিজ, ওয়াশিং মেশিন আর অন্য যন্ত্রপাতি", "Water pump and tank": "জলের পাম্প আর ট্যাঙ্ক",
+    "Gas, look only": "গ্যাস (শুধু দেখবেন)", "Pests and birds": "ইঁদুর, আরশোলা আর পাখি", "Dust and cleanliness": "ধুলো আর পরিষ্কার-পরিচ্ছন্নতা",
   };
   // A Kolkata clock time in Bengali: "সকাল ৯টা", "বিকেল ৪:৩০".
   function bnClock(d) {
@@ -1841,6 +1859,10 @@
         <p class="muted small" style="margin:0 0 8px">For anything to watch or to fix, say how urgent it is and who usually fixes it. The owner sees both.</p>
         <div id="findings">${(r.findings || []).map(findingRow).join("")}</div>
         <button class="btn btn-accent" type="button" data-act="add-finding" style="margin:6px 0 14px">+ Add a finding</button>
+        <div class="fld" style="margin-bottom:6px">Dust in each room</div>
+        <p class="muted small" style="margin:0 0 8px">${dustOf(r.dust).length ? "1 clean, 2 some dust, 3 heavy dust. The owner sees each room's rating." : dustOf(b.sakha_dust).length ? "Filled in from what the sakha marked after recording. Check it against the video. The owner sees each room's rating." : "1 clean, 2 some dust, 3 heavy dust. The sakha hasn't marked any yet. The owner sees each room's rating."}</p>
+        <div id="dust-rows">${(dustOf(r.dust).length ? dustOf(r.dust) : dustOf(b.sakha_dust)).map(dustRow).join("")}</div>
+        <button class="btn btn-accent" type="button" data-act="add-dust" style="margin:2px 0 14px">+ Add a room</button>
         <label class="fld">Your summary<textarea name="summary" rows="7" maxlength="6000" placeholder="What you saw, what to watch, what to fix, in plain words.">${esc(r.summary)}</textarea></label>
         <h4 style="margin:16px 0 6px">Video</h4>
         <div id="video-now" class="muted small">${r.video_path ? "Uploaded file: " + esc(r.video_path.split("/").pop()) : r.video_url ? "Link: " + esc(r.video_url) : "No video yet."}</div>
@@ -1946,7 +1968,12 @@
       }).filter((f) => f.t);
       const url = String(fd.get("video_url") || "").trim();
       if (url && !/^https:\/\//.test(url)) { toast("The video link should start with https://"); return; }
-      const row = { booking_id: b.id, headline: String(fd.get("headline") || "").trim() || null, summary: String(fd.get("summary") || "").trim() || null, findings, video_url: url || null };
+      const dust = [];
+      form.querySelectorAll("#dust-rows .d-row").forEach((row) => {
+        const room = row.querySelector(".d-room").value.trim().replace(/\s+/g, " ").slice(0, 40), level = Number(row.querySelector(".d-level").value);
+        if (room && DUST[level] && !dust.some((d) => d.room === room)) dust.push({ room, level });
+      });
+      const row = { booking_id: b.id, headline: String(fd.get("headline") || "").trim() || null, summary: String(fd.get("summary") || "").trim() || null, findings, dust, video_url: url || null };
       const file = fd.get("video_file");
       form.querySelectorAll("button").forEach((x) => (x.disabled = true));
       try {
@@ -2661,6 +2688,7 @@
       <div class="card"><video controls playsinline preload="metadata" src="${esc(r.video)}" style="width:100%;border-radius:12px;background:#000"></video>
       <h3 style="margin:12px 0 6px">${esc(r.headline)}</h3>
       ${(r.findings || []).map((f) => `<div class="finding"><span>${ICON[f.s] || "•"}</span><span>${esc(f.t)}</span></div>`).join("")}
+      ${dustBlock(r.dust)}
       <p class="muted small" style="margin-top:10px">Real reports also show, for each item to watch or fix, how urgent it is and who usually fixes it.</p></div>
       <div class="card"><a class="btn btn-accent" href="#service/inspection">Book an inspection</a> <a class="btn btn-ghost" href="./">Back to mamaBARI</a></div>`;
   }
@@ -2852,6 +2880,8 @@
     }
     if (a === "add-finding") document.getElementById("findings").insertAdjacentHTML("beforeend", findingRow());
     if (a === "del-finding") act.closest(".f-row").remove();
+    if (a === "add-dust") document.getElementById("dust-rows").insertAdjacentHTML("beforeend", dustRow());
+    if (a === "del-dust") act.closest(".d-row").remove();
     if (a === "photo-jump") { await jumpTo(act); return; }
     if (a === "f-photo-off") {
       const row = act.closest(".f-row");
