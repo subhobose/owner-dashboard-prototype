@@ -109,8 +109,8 @@ window.SERVICES = [
 ];
 
 window.OWNER = {
-  name: "Ananya Sen",
-  initials: "AS",
+  name: "Sample Owner",   // a made-up demo owner, not a real customer
+  initials: "SO",
   location: "Lives in New Jersey, USA",
   flat: {
     label: "Flat 4B, Sample Residency",

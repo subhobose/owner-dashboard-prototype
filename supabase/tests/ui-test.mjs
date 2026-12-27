@@ -66,7 +66,7 @@ function fillPapers(form) {
 
 const admin = createClient("http://127.0.0.1:54321", SERVICE, { auth: { persistSession: false } });
 const email = "ui.owner@example.test";
-await admin.auth.admin.createUser({ email, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Ananya Sen" } });
+await admin.auth.admin.createUser({ email, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Pia Sample" } });
 const nodeClient = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
 const { data: sess } = await nodeClient.auth.signInWithPassword({ email, password: "Test-pass-12345" });
 // The ₹750 launch price is off as shipped; these older checks switch it on, and part 7 switches it off.
@@ -85,9 +85,9 @@ ok(text(p.d).includes("₹1,499") && !text(p.d).includes("₹750"), "signed out,
 // 2. Sign in (session handed in, as Google would), first visit asks for the place.
 await p.w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, refresh_token: sess.session.refresh_token });
 p.w.location.hash = "#home";
-ok(await p.until(() => text(p.d).includes("Welcome, Ananya")), "new owner is welcomed by name and asked for their place");
-ok(p.d.getElementById("s-name").textContent === "Ananya Sen", "sidebar shows their name");
-ok(p.d.getElementById("s-name").title === "Ananya Sen" && p.d.getElementById("s-loc").title === p.d.getElementById("s-loc").textContent, "a long name or email is cut short with its full text on hover");
+ok(await p.until(() => text(p.d).includes("Welcome, Pia")), "new owner is welcomed by name and asked for their place");
+ok(p.d.getElementById("s-name").textContent === "Pia Sample", "sidebar shows their name");
+ok(p.d.getElementById("s-name").title === "Pia Sample" && p.d.getElementById("s-loc").title === p.d.getElementById("s-loc").textContent, "a long name or email is cut short with its full text on hover");
 const f = p.d.getElementById("place-form");
 f.querySelector('[name=label]').value = "Flat 2C, Green Park";
 f.querySelector('[name=locality]').value = "Salt Lake";
@@ -351,7 +351,7 @@ ok(await a.until(() => a.d.querySelectorAll("form.insp-edit[data-id]").length ==
   vf.querySelector('[data-act="sakha-status"]').click();
   ok(await a.until(() => [...a.d.querySelectorAll("form.insp-edit[data-id] .sakha-status .tag")].some((t) => t.textContent === "Verified")), "admin saves the checks and sets the sakha to Verified");
   const vf2 = [...a.d.querySelectorAll("form.insp-edit[data-id]")].find((x) => x.querySelector("[name=name]").value === "R. Das");
-  ok(vf2.querySelector(".sakha-status details") && vf2.querySelector(".sakha-status details").textContent.includes("Applied → Verified") && vf2.querySelector(".sakha-status details").textContent.includes("Ananya Sen"),
+  ok(vf2.querySelector(".sakha-status details") && vf2.querySelector(".sakha-status details").textContent.includes("Applied → Verified") && vf2.querySelector(".sakha-status details").textContent.includes("Pia Sample"),
     "the status history shows the change and who made it");
 }
 const lb = [...a.d.querySelectorAll('[data-act="insp-link"]')].find((x) => x.textContent === "Create phone link");
@@ -408,9 +408,9 @@ ok(text(a.d).includes("Time zone America/New_York") && text(a.d).includes("Owner
   btn("verified").click();
   ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick these first: Deed names the owner")), "Fully verified needs the checks ticked");
   ["deed_name_match", "kmc_match", "id_match", "call_done"].forEach((k) => (rf.querySelector(`[name=${k}]`).checked = true));
-  rf.querySelector("[name=name_on_id]").value = "Ananya Sen";
-  rf.querySelector("[name=name_on_deed]").value = "Ananya Sen";
-  rf.querySelector("[name=name_on_tax]").value = "Ananya Sen";
+  rf.querySelector("[name=name_on_id]").value = "Pia Sample";
+  rf.querySelector("[name=name_on_deed]").value = "Pia Sample";
+  rf.querySelector("[name=name_on_tax]").value = "Pia Sample";
   a.d.getElementById("toast").textContent = "";
   btn("verified").click();
   ok(await a.until(() => a.d.getElementById("toast").textContent.includes("Tick Electricity bill matches first")), "with an electricity bill sent, it has to be ticked too");

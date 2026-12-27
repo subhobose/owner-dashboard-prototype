@@ -99,7 +99,7 @@
     const f = O.flat, last = O.inspections[0];
     view.innerHTML = `
       <div class="top-row">
-        <div><h1>Good to see you, ${esc(O.name.split(" ")[0])}</h1><p class="muted" style="margin:0">Here's how your place looked at the last visit.</p></div>
+        <div><h1>Good to see you, ${esc(O.name)}</h1><p class="muted" style="margin:0">Here's how your place looked at the last visit.</p></div>
         <a class="btn btn-accent" href="#services">Browse services</a>
       </div>
 

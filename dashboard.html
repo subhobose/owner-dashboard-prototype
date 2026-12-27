@@ -21,7 +21,7 @@
       <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#ffc20e"/><path d="M7 16 16 8l9 8v9H7z" fill="#0a0a0b"/></svg>
       <span class="wordmark">mamaBARI</span>
     </a>
-    <div class="avatar" id="m-avatar">AS</div>
+    <div class="avatar" id="m-avatar"></div>
   </div>
 
   <div class="app">
@@ -36,7 +36,7 @@
         <a href="#inspections" data-view="inspections">🎥 Inspections</a>
         <a href="./">↩ Back to site</a>
       </nav>
-      <div class="owner"><div class="avatar" id="s-avatar">AS</div><div><b id="s-name">Owner</b><div class="muted small" id="s-loc"></div></div></div>
+      <div class="owner"><div class="avatar" id="s-avatar"></div><div><b id="s-name">Owner</b><div class="muted small" id="s-loc"></div></div></div>
     </aside>
 
     <main class="main" id="view" tabindex="-1"></main>
@@ -57,7 +57,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="assets/config.js?v=19"></script>
-  <script src="assets/data.js?v=24"></script>
+  <script src="assets/data.js?v=25"></script>
   <script src="assets/flow.js?v=24"></script>
   <script>
     // Demo until assets/config.js has a Supabase project; then real sign-in and payments.
@@ -68,7 +68,7 @@
         ? [c.supabaseJs || "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js",
            c.checkoutJs || "https://checkout.razorpay.com/v1/checkout.js",
            "assets/live.js?v=58"]
-        : ["assets/app.js?v=26"];
+        : ["assets/app.js?v=27"];
       (function next(i) {
         if (i >= files.length) return;
         var s = document.createElement("script");
