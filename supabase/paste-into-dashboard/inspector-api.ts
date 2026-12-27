@@ -554,7 +554,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     }
     case "video_ready":
       return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
-        `Your sakha's video of ${placeName(p)} is on your booking page now, and plays right there. The one-page summary follows within 48 hours.`,
+        `Your sakha's video of ${placeName(p)} is on your booking page now. Press Play there to watch it in Google Drive. The one-page summary follows within 48 hours.`,
       ].filter(Boolean), { text: "Watch the video", url: page }) };
     case "report_ready":
       return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [
@@ -635,6 +635,8 @@ async function inspectorLinkUrl(inspectorId: string) {
 //   sign      → { video_id, parts: [1, 2, ...] } signed URLs to PUT those parts straight to storage
 //   complete  → { video_id, parts: [{ n, etag }], bytes, duration_s, ended_at, lat, lng, accuracy }
 //   discard   → { video_id } drops an upload that won't be finished
+//   discarded → { booking_id, rec_key, mime, started_at, duration_s, bytes, lat, lng, accuracy } notes a recording
+//               the sakha deleted on the phone to record again (nothing of it was sent), for the office to see
 //   telegram  → the inspector's one-time link to the mamaBARI Telegram bot, for visit messages
 //   photo       → raw JPEG bytes, with x-mb-key and x-mb-photo (URL-encoded JSON: client_id, booking_id,
 //                 rec_key, room, kind, at_s, taken_at, width, height, note) headers: a photo taken during
@@ -1013,6 +1015,20 @@ serve(async (req) => {
       if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
       if (!b.door_verified_at) return json({ error: "NOT_VERIFIED" }, 403);
       return await savePhoto(req, body.meta, { booking_id: b.id, inspector_id: me.id });
+    }
+    case "discarded": {
+      const b = await visit(body.booking_id);
+      if (!b) return json({ error: "NOT_YOUR_VISIT" }, 403);
+      const mime = String(body.mime || "").split(";")[0].trim().toLowerCase();
+      const started = when(body.started_at);
+      if (!started) return json({ error: "BAD_TIME" }, 400);
+      const id = crypto.randomUUID();
+      await db.insert("visit_videos", {
+        id, booking_id: b.id, inspector_id: me.id, object_key: "discarded/" + id, mime: MIMES[mime] ? mime : "video/mp4", status: "discarded",
+        started_at: started, ended_at: new Date().toISOString(), duration_s: num(body.duration_s, 0, 86400), bytes: num(body.bytes, 0, 1e11),
+        start_lat: num(body.lat, -90, 90), start_lng: num(body.lng, -180, 180), start_accuracy_m: num(body.accuracy, 0, 1e6), rec_key: clip(body.rec_key, 64) || null,
+      });
+      return json({ ok: true });
     }
     case "dust": {
       const b = await visit(body.booking_id);

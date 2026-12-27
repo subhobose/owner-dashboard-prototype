@@ -554,7 +554,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     }
     case "video_ready":
       return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
-        `Your sakha's video of ${placeName(p)} is on your booking page now, and plays right there. The one-page summary follows within 48 hours.`,
+        `Your sakha's video of ${placeName(p)} is on your booking page now. Press Play there to watch it in Google Drive. The one-page summary follows within 48 hours.`,
       ].filter(Boolean), { text: "Watch the video", url: page }) };
     case "report_ready":
       return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [
@@ -627,7 +627,8 @@ async function inspectorLinkUrl(inspectorId: string) {
 // ---------- video-access ----------
 // The dashboard's side of the walkthrough videos. Needs a signed-in user.
 // Body: { action, ... }
-//   play       → { video_id }      the owner of that visit, or an admin: a link that plays for 3 hours
+//   play       → { video_id }      the owner of that visit, or an admin: where to watch it (Google Drive,
+//                                    or a 3-hour link for older S3 videos)
 //   issue_link → { inspector_id }  admins only: makes (or replaces) an inspector's private phone link key
 //   share      → { video_id }      admins only: share a Drive video with the owner again (after
 //                                    they sign in with a Google address, say)
@@ -639,44 +640,17 @@ async function inspectorLinkUrl(inspectorId: string) {
 //                for 3 hours. Admins get every photo; the owner only those attached to a finding in
 //                their published report.
 //   photo_delete → { photo_id }    admins only: deletes one photo
-// GET ?v=&e=&s=  a signed 3-hour address from "play": streams a Drive video through the storage
-//                account, so it plays in the site's own player with no Google sign-in on the viewer's side.
+// GET            retired: videos used to stream through this function, which counted every byte against
+//                the Supabase data allowance. Drive videos now open in Google Drive itself.
 
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/.test(v);
 
-const FUNCTIONS = (Deno.env.get("PUBLIC_FUNCTIONS_URL") ?? `${Deno.env.get("SUPABASE_URL")}/functions/v1`).replace(/\/+$/, "");
-const SIGN_KEY = "video-stream:" + (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "");
-const STREAM_HOURS = 3;
-async function streamUrl(id: string) {
-  const e = Math.floor(Date.now() / 1000) + STREAM_HOURS * 3600;
-  return `${FUNCTIONS}/video-access?v=${id}&e=${e}&s=${await hmacHex(SIGN_KEY, `${id}.${e}`)}`;
-}
-const vcors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges" };
+const vcors = { "Access-Control-Allow-Origin": "*" };
 const plain = (msg: string, status: number) => new Response(msg, { status, headers: { ...vcors, "Content-Type": "text/plain; charset=utf-8" } });
-
-async function stream(req: Request) {
-  const u = new URL(req.url);
-  const id = u.searchParams.get("v"), e = Number(u.searchParams.get("e")), sig = u.searchParams.get("s") ?? "";
-  if (!isUuid(id) || !e || !sig) return plain("No such video.", 404);
-  if (!safeEqual(sig, await hmacHex(SIGN_KEY, `${id}.${e}`))) return plain("No such video.", 404);
-  if (e * 1000 < Date.now()) return plain("This video link has run out. Go back to your dashboard and press Play again.", 403);
-  // A visit video, or an applicant's phone test.
-  const v = await db.one("visit_videos", "id,status,storage,drive_file_id,mime", { id }) ?? await db.one("camera_tests", "id,status,storage,drive_file_id,mime", { id });
-  if (!v || v.status !== "ready" || v.storage !== "drive" || !v.drive_file_id) return plain("No such video.", 404);
-  const g = await googleAccess();
-  if (!g) return plain("The video can't be reached right now.", 503);
-  const r = await drive.media(g.token, v.drive_file_id, req.headers.get("range"));
-  if (!r.ok) { await r.body?.cancel(); return plain(r.status === 416 ? "Range not available." : "The video can't be reached right now.", r.status === 416 ? 416 : 502); }
-  const h = new Headers({ ...vcors, "Accept-Ranges": "bytes", "Content-Type": (v.mime || r.headers.get("content-type") || "video/mp4").split(";")[0],
-    "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline" });
-  for (const k of ["content-length", "content-range"]) { const x = r.headers.get(k); if (x) h.set(k, x); }
-  if (req.method === "HEAD") { await r.body?.cancel(); return new Response(null, { status: r.status, headers: h }); }
-  return new Response(r.body, { status: r.status, headers: h });
-}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method === "GET" || req.method === "HEAD") return await stream(req);
+  if (req.method === "GET" || req.method === "HEAD") return plain("Videos open in Google Drive now. Go back to your dashboard and press Play again.", 410);
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   const user = await requestUser(req);
   if (!user) return json({ error: "Please sign in again." }, 401);
@@ -692,11 +666,12 @@ serve(async (req) => {
       const b = await db.one("bookings", "owner_id", { id: v.booking_id });
       if (!b || b.owner_id !== user.id) return json({ error: "No such video" }, 404);
     }
-    // Drive videos play in Drive's own player, for the Google address they're shared with.
+    // Drive videos open in Google Drive itself, for the Google address they're shared with, so
+    // none of the video passes through Supabase. as = the address to be signed in to Google as.
     if (v.storage === "drive") return json({
-      kind: "drive", url: await streamUrl(v.id), embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
+      kind: "drive", embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
       open: `https://drive.google.com/file/d/${v.drive_file_id}/view`,
-      shared_with: admin ? v.shared_with : v.shared_with, share_error: admin ? v.share_error : null, mime: v.mime,
+      shared_with: v.shared_with, as: admin ? user.email ?? null : v.shared_with, share_error: admin ? v.share_error : null, mime: v.mime,
     });
     if (!s3Ready()) return json({ error: "Video storage isn't set up yet." }, 503);
     return json({ url: await presign("GET", v.object_key, {}, 3 * 3600), mime: v.mime });
@@ -734,8 +709,8 @@ serve(async (req) => {
     const v = await db.one("camera_tests", "id,object_key,mime,status,storage,drive_file_id", { id: body.test_id });
     if (!v || v.status !== "ready") return json({ error: "No such video" }, 404);
     if (v.storage === "drive") return json({
-      kind: "drive", url: await streamUrl(v.id), embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
-      open: `https://drive.google.com/file/d/${v.drive_file_id}/view`, mime: v.mime,
+      kind: "drive", embed: `https://drive.google.com/file/d/${v.drive_file_id}/preview`,
+      open: `https://drive.google.com/file/d/${v.drive_file_id}/view`, as: user.email ?? null, mime: v.mime,
     });
     if (!s3Ready()) return json({ error: "Video storage isn't set up yet." }, 503);
     return json({ url: await presign("GET", v.object_key, {}, 3 * 3600), mime: v.mime });
