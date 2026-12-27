@@ -480,6 +480,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
 }
 let sch = await page("#booking/" + ref, true);
 ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
+ok(await sch.until(() => sch.d.querySelector(".insp-card .sakha-stat")?.textContent.includes("New sakha")), "and that they're a new sakha with no reviews yet: " + sch.d.querySelector(".insp-card .sakha-stat")?.textContent);
 ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join meeting" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join meeting next to their code: " + text(sch.d).slice(0, 400));
 ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send your sakha (property inspector) once"), "no papers reminder once they're checked");
 // The door check: 5 wrong codes lock it; the admin sees it, unlocks it, or checks the inspector in
@@ -633,7 +634,7 @@ ok(optTxt.some((t) => t.includes("R. Das") && t.includes("★4.0") && t.includes
 const newOpt = [...adm2.d.querySelectorAll('#sched-form [name=inspector_id] option')].find((o) => o.value && !o.textContent.includes("R. Das"));
 if (newOpt) {
   const sel = adm2.d.querySelector('#sched-form [name=inspector_id]'); sel.value = newOpt.value; sel.dispatchEvent(new adm2.w.Event("change"));
-  ok(await adm2.until(() => adm2.d.querySelector("#sakha-pick-card").textContent.includes("No reviews yet") && adm2.d.querySelector("#sakha-pick-card").textContent.includes("No visits yet")), "a new sakha's card says no reviews yet and no visits yet");
+  ok(await adm2.until(() => adm2.d.querySelector("#sakha-pick-card").textContent.includes("New sakha") && adm2.d.querySelector("#sakha-pick-card").textContent.includes("no reviews yet")), "a new sakha's card says New sakha, no reviews yet");
 }
 adm2.w.location.hash = "#admin/inspectors";
 ok(await adm2.until(() => text(adm2.d).includes("Owner reviews (1)") && text(adm2.d).includes("Very careful with the damp wall.")), "the Sakhas page shows each sakha's stars and owner reviews");

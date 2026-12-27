@@ -38,6 +38,7 @@
   // "★★★★☆ 4.3 (6 reviews) · 12 visits done", or "No reviews yet · No visits yet" for someone new.
   function sakhaStatLine(st) {
     const v = (st && st.visits) || 0, r = (st && st.ratings) || 0;
+    if (!v && !r) return `<span class="sakha-stat"><span class="new-badge">New sakha</span> <span class="muted">· no reviews yet</span></span>`;
     const stars = r ? `${starsHtml(st.avg_stars)} <b>${esc(Number(st.avg_stars).toFixed(1))}</b> <span class="muted">(${r} ${r === 1 ? "review" : "reviews"})</span>` : `<span class="muted">No reviews yet</span>`;
     return `<span class="sakha-stat">${stars} <span class="muted">·</span> ${v ? `${v} ${v === 1 ? "visit" : "visits"} done` : `<span class="muted">No visits yet</span>`}</span>`;
   }
@@ -325,6 +326,21 @@
       toast("Sent. We'll check them and let you know.");
       go(back);
     });
+  }
+  // A photo made no bigger than max pixels on its longer side, as a JPEG; null where the browser can't.
+  async function shrinkPhoto(file, max) {
+    try {
+      if (typeof createImageBitmap !== "function") return null;
+      const img = await createImageBitmap(file);
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const ctx = c.getContext && c.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob ? c.toBlob(res, "image/jpeg", 0.85) : res(null));
+      return blob && blob.size ? blob : null;
+    } catch (e) { return null; }
   }
   async function signedUrl(bucket, path) {
     if (!path) return null;
@@ -1326,7 +1342,7 @@
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small" style="margin:2px 0">${sakhaStatLine(inspStat)}</div>
-            <div class="small">${insp.police_verified_on && insp.status === "verified" ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them, and our team watches the whole visit on a live call.</span>` : ""}</div></div></div>`
+            <div class="small">${insp.police_verified_on && insp.status === "verified" ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them for the whole visit.</span>` : ""}</div></div></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
@@ -2433,8 +2449,10 @@
       const file = fd.get("photo");
       if (file && file.size) {
         if (file.size > 5 * 1024 * 1024) throw new Error("That photo is over 5 MB.");
-        const path = `${saved.data.id}/${Date.now()}-${safeName(file.name)}`;
-        const up = await sb.storage.from("inspector-photos").upload(path, file, { contentType: file.type || "image/jpeg" });
+        // Made small (480 px) before it's stored: owners load it on every booking page.
+        const small = await shrinkPhoto(file, 480);
+        const path = `${saved.data.id}/${Date.now()}-${safeName(file.name).replace(/\.\w+$/, "")}${small ? ".jpg" : "." + (safeName(file.name).split(".").pop() || "jpg")}`;
+        const up = await sb.storage.from("inspector-photos").upload(path, small || file, { contentType: small ? "image/jpeg" : file.type || "image/jpeg", cacheControl: "604800" });
         if (up.error) throw up.error;
         const res = await sb.from("inspectors").update({ photo_path: path }).eq("id", saved.data.id);
         if (res.error) throw res.error;
