@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Loader extends ResourceLoader {
   fetch(url, opts) {
     if (url.includes("assets/config.js")) return Promise.resolve(Buffer.from(
-      `window.MB_CONFIG={mode:"test",supabaseUrl:"http://127.0.0.1:54321",supabaseAnonKey:${JSON.stringify(ANON)},supabaseJs:"http://127.0.0.1:8000/__sb.js",checkoutJs:"http://127.0.0.1:8000/__rz.js"}`));
+      `window.MB_CONFIG={mode:"test",supabaseUrl:"http://127.0.0.1:54321",supabaseAnonKey:${JSON.stringify(ANON)},supabaseJs:"http://127.0.0.1:8000/__sb.js",checkoutJs:"http://127.0.0.1:8000/__rz.js",launchCode:"BARIFREE"}`));
     if (url.endsWith("__sb.js")) return Promise.resolve(Buffer.from(UMD));
     if (url.endsWith("__rz.js")) return Promise.resolve(Buffer.from(
       `window.Razorpay=function(o){this.o=o};Razorpay.prototype.on=function(){};Razorpay.prototype.open=function(){window.__rz=this.o;}`));
@@ -77,6 +77,7 @@ let p = await page();
 ok(await p.until(() => p.d.querySelector(".signin")), "signed-out visitor sees the sign-in screen");
 ok(p.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "signed-out bar says only the code line");
 ok(!!p.d.querySelector('[data-act="google"]'), "Continue with Google button is there");
+ok(!p.d.getElementById("email-form") && text(p.d).includes("Any Google account works"), "with no email-sending account set up, sign-in offers Google only");
 p.w.location.hash = "#services";
 ok(await p.until(() => text(p.d).includes("Available now")), "services page works signed out");
 ok(text(p.d).includes("₹1,499") && !text(p.d).includes("₹750"), "signed out, the services card shows ₹1,499 (the launch price is off as shipped)");
@@ -122,9 +123,11 @@ ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=ass
   sel.value = "";
 }
 ok(text(p.d).includes("masked e-Aadhaar with the QR code showing"), "owners are asked for a masked e-Aadhaar with its QR code, not a cropped copy");
+ok(text(p.d).includes("You can add these now or later"), "the papers part says it can wait");
+f.querySelector("[name=municipality]").value = "kmc";
 f.requestSubmit();
 await sleep(300);
-ok(p.d.getElementById("toast").textContent.includes("Choose which municipality") && !text(p.d).includes("No inspection booked"), "the place isn't saved without the papers");
+ok(p.d.getElementById("toast").textContent.includes("12 digits") && !text(p.d).includes("No inspection booked"), "once papers are started, they're checked and the place isn't saved half-done");
 fillPapers(f);
 f.querySelector("[name=declare]").checked = false;
 f.requestSubmit();
@@ -764,6 +767,45 @@ ok(await q3.until(() => pb3().includes("Paid inspections open soon")) && !pb3().
 ok(q3.d.querySelector(".demo-bar").textContent.trim() === "Use code BARIFREE to get your first booking free", "the owner's bar still says only the code line once signed in and loaded");
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
 
+// 8b. A new owner saves a place with no papers, and while payments are off the launch code is tried for them
+await admin.from("offer_codes").upsert({ code: "BARIFREE", active: true });
+await admin.from("pricing_settings").update({ owners_can_pay: false }).eq("id", 1);
+const email3 = "ui.owner3@example.test";
+await admin.auth.admin.createUser({ email: email3, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Tara Roy" } });
+const c3 = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
+const { data: sess3 } = await c3.auth.signInWithPassword({ email: email3, password: "Test-pass-12345" });
+const q5 = await page("#home", true, sess3);
+ok(await q5.until(() => q5.d.getElementById("place-form")), "a new owner gets the place form");
+{
+  const f5 = q5.d.getElementById("place-form");
+  f5.querySelector("[name=label]").value = "Tara's flat";
+  f5.querySelector("[name=carpet_sqft]").value = "700";
+  f5.querySelector("[name=pincode]").value = "700029";
+  f5.querySelector("[name=city]").value = "Kolkata";
+  f5.querySelector("[name=district]").value = "Kolkata";
+  f5.requestSubmit();
+  ok(await q5.until(() => text(q5.d).includes("Tara's flat") && text(q5.d).includes("No inspection booked")), "the place saves with the papers part left empty");
+  ok(q5.d.getElementById("toast").textContent.includes("Add its papers when you have them"), "and says the papers can come later");
+  const row = (await admin.from("properties").select("ownership_status").eq("label", "Tara's flat").single()).data;
+  ok(row.ownership_status === "none", "the place is saved with no papers sent: " + row.ownership_status);
+  ok(text(q5.d).includes("Add your papers"), "home links to adding the papers");
+}
+q5.w.location.hash = "#book/inspection";
+const pb5 = () => q5.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ") ?? "";
+ok(await q5.until(() => pb5().includes("Code BARIFREE: first inspection free") && pb5().includes("Book free inspection")), "with payments off, BARIFREE is filled in and applied by itself: " + pb5().slice(0, 200));
+{
+  const bf5 = q5.d.getElementById("book-form");
+  bf5.querySelector("[name=key_contact_name]").value = "Bikash";
+  bf5.querySelector("[name=key_contact_phone]").value = "+91 98300 00000";
+  bf5.requestSubmit();
+  await sleep(500);
+  ok(q5.d.getElementById("toast").textContent.includes("Add your papers first"), "the free booking still asks for the papers first");
+}
+await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
+const q6 = await page("#book/inspection", true, sess3);
+const pb6 = () => q6.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ") ?? "";
+ok(await q6.until(() => pb6().includes("Pay ₹1,499") && q6.d.getElementById("code-box")?.open && q6.d.getElementById("code-in")?.value === "BARIFREE"), "with payments on, the code box is open with BARIFREE in it, not applied: " + pb6().slice(0, 160));
+
 // 9. Coming back to the tab: Supabase sends SIGNED_IN again, and a half-filled form must stay as it was
 const q4 = await page("#book/inspection", true, sess2);
 await q4.until(() => q4.d.querySelector("#view textarea, #view input[type=text]"));
@@ -774,5 +816,5 @@ await q4.w.mbSupabase.auth._notifyAllSubscribers("SIGNED_IN", s4.session);
 await sleep(800);
 ok(fld.isConnected && fld.value === "half-typed note", "back on the tab, the page isn't redrawn and what they typed stays");
 
-for (const x of [p, a, own, q2, q3, q4]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
+for (const x of [p, a, own, q2, q3, q4, q5, q6]) if (x.errors.length) console.log("ERRORS:", x.errors.slice(0, 5));
 process.exit(0);

@@ -216,6 +216,13 @@
       <label class="chip" style="align-items:flex-start;text-align:left"><input type="checkbox" name="declare"><span>This place is mine, or I'm allowed to act for its owner, and I agree to mamaBARI checking these papers with the municipality, the electricity supplier and the registration office.</span></label>
     </div>`;
   }
+  // Whether the owner has started on the papers part of a new place: anything chosen, typed, attached or ticked.
+  function papersTouched(form) {
+    const box = form.querySelector(".papers");
+    if (!box) return false;
+    return [...box.querySelectorAll("input, select, textarea")].some((el) =>
+      el.type === "file" ? !!(el.files && el.files.length) : el.type === "checkbox" ? el.checked : String(el.value || "").trim() !== "");
+  }
   // Reads the papers fields. Returns { bad: [field, message] } or { d }.
   function readPapers(form, pl) {
     pl = pl || {};
@@ -384,15 +391,16 @@
         <h1>Sign in to mamaBARI</h1>
         <p class="muted">See your place, book an inspection and watch your videos. New here? Signing in makes your account.</p>
         <button class="btn btn-primary btn-block" data-act="google">Continue with Google</button>
-        <div class="or"><span>or</span></div>
+        ${C.emailSignIn ? `<div class="or"><span>or</span></div>
         <form id="email-form" novalidate>
           <label class="fld">Email<input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
           <button class="btn btn-accent btn-block" type="submit">Email me a sign-in link</button>
-        </form>
+        </form>` : `<p class="muted small" style="margin:12px 0 0">Any Google account works, including a Gmail address.</p>`}
         <p class="muted small" style="margin-top:14px">You can look around <a href="#services">our services</a> without signing in.</p>
       </div>`;
     sessionStorage.setItem("mb-next", next || "#home");
-    document.getElementById("email-form").addEventListener("submit", async (e) => {
+    const emailForm = document.getElementById("email-form");
+    if (emailForm) emailForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = String(new FormData(e.target).get("email") || "").trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Please enter your email address."); return; }
@@ -526,7 +534,8 @@
       <p class="muted small" style="margin:-6px 0 14px">Only your sakha (property inspector) sees your address. Their map uses the building and street, not the flat number.</p>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
       <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our sakha (property inspector) checks them on the first visit.</p>
-      ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>${papersFields()}`}
+      ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>
+        <p class="small" style="margin:0 0 12px"><b>You can add these now or later.</b> Leave this part empty to save your place first: we need the papers before we send a sakha (property inspector), and before a free first inspection is booked.</p>${papersFields()}`}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
         <button class="btn btn-primary" type="submit">${pl.id ? "Save changes" : "Save my place"}</button>
         ${pl.id ? `<a class="btn btn-accent" href="#home">Cancel</a>` : ""}
@@ -567,7 +576,7 @@
         : !house && row.floor_no != null && !(row.floor_no >= 0 && row.floor_no <= 100) ? ["floor_no", "Check the floor number."]
         : house && row.floors != null && !(row.floors >= 1 && row.floors <= 10) ? ["floors", "Check the number of floors."] : null;
       if (bad) { toast(bad[1]); form.querySelector(`[name="${bad[0]}"]`).focus(); return; }
-      const papers = id ? null : readPapers(form);
+      const papers = id || !papersTouched(form) ? null : readPapers(form);
       if (papers && papers.bad) { toast(papers.bad[1]); const f = form.querySelector(`[name="${papers.bad[0]}"]`); if (f) f.focus(); return; }
       const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
       const res = id ? await sb.from("properties").update(row).eq("id", id) : await sb.from("properties").insert(row).select("id").single();
@@ -584,7 +593,7 @@
         }
       }
       await load(true);
-      toast(id ? "Saved." : "Your place and papers are saved. We'll check the papers and let you know.");
+      toast(id ? "Saved." : papers ? "Your place and papers are saved. We'll check the papers and let you know." : "Your place is saved. Add its papers when you have them to hand.");
       const next = sessionStorage.getItem("mb-after-place");
       sessionStorage.removeItem("mb-after-place");
       go(next || "#home");
@@ -717,9 +726,9 @@
   function codeBox(q) {
     if (q.by_code) return `<p class="small" style="margin:10px 0 0">Code <b>${esc(q.by_code)}</b> applied. <a href="#" id="code-remove">Remove</a></p>`;
     if (q.visit_no !== 1 || q.free) return "";
-    return `<details class="small" id="code-box" style="margin-top:10px"><summary>Have a code?</summary>
+    return `<details class="small" id="code-box" style="margin-top:10px" open><summary>Have a code?</summary>
       <div style="margin-top:8px;gap:8px;display:flex">
-        <input id="code-in" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" style="flex:1;text-transform:uppercase">
+        <input id="code-in" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" value="${esc(C.launchCode || "")}" style="flex:1;text-transform:uppercase">
         <button type="button" class="btn" id="code-apply">Apply</button></div>
       <p class="muted small" id="code-msg" style="margin:6px 0 0"></p></details>`;
   }
@@ -831,6 +840,7 @@
     const form = document.getElementById("book-form");
     const box = document.getElementById("price-box");
     let current = null, base = null;
+    const autoTried = new Set();   // places where the launch code was tried by itself, once
     // Shows the price box for the quote, with the code box wired up.
     const showBox = () => {
       box.innerHTML = priceBox(s, current);
@@ -840,7 +850,7 @@
       if (rm) rm.addEventListener("click", (e) => { e.preventDefault(); current = base; showBox(); });
       if (!inp) return;
       const msg = document.getElementById("code-msg");
-      const go = async () => {
+      const go = async (quiet) => {
         const code = inp.value.toUpperCase().replace(/\s+/g, "");
         if (!code) { inp.focus(); return; }
         apply.disabled = true; msg.textContent = "Checking…";
@@ -852,9 +862,11 @@
         if (!base || placeId !== base.property_id) return;
         current = withCode(base, data.code);
         showBox();
-        toast("Code applied: your first inspection is free.");
+        if (!quiet) toast("Code applied: your first inspection is free.");
       };
-      apply.addEventListener("click", go);
+      apply.addEventListener("click", () => go());
+      // While paid inspections aren't open, the launch code is the way to book: try it straight away.
+      if (!paidOpen() && C.launchCode && base && !autoTried.has(base.property_id)) { autoTried.add(base.property_id); go(true); }
       inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
     };
     const showPrice = async () => {
@@ -1325,7 +1337,7 @@
         : `<div><b>Not booked yet.</b><div class="muted small">${b.visit_no === 1 ? "Paid inspections open soon. Add a launch code below and your first inspection is free." : "Paid inspections open soon. This booking stays saved until then."}</div></div>`}
         ${b.visit_no === 1 ? `<details class="small" style="flex-basis:100%"${paidOpen() ? "" : " open"}><summary>Have a code?</summary>
           <div style="margin-top:8px;gap:8px;display:flex;max-width:360px">
-            <input id="retry-code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" style="flex:1;text-transform:uppercase">
+            <input id="retry-code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Code" value="${esc(C.launchCode || "")}" style="flex:1;text-transform:uppercase">
             <button class="btn" data-act="pay-code" data-ref="${esc(b.ref)}">Use code</button></div>
           <p class="muted small" style="margin:6px 0 0">A launch code makes your first inspection free. We need your papers for the place first.</p></details>` : ""}</div>` : ""}
       ${rep ? `<div class="card report-card">
