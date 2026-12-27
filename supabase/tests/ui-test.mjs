@@ -642,6 +642,22 @@ adm2.w.location.hash = "#admin/inspectors";
 ok(await adm2.until(() => text(adm2.d).includes("Owner reviews (1)") && text(adm2.d).includes("Very careful with the damp wall.")), "the Sakhas page shows each sakha's stars and owner reviews");
 ok(text(adm2.d).includes("Other owners of this sakha see it, without the owner's name.") && !!adm2.d.querySelector('[data-act="fb-hide"][data-hide="1"]'), "the admin sees the note is shared and can hide it");
 ok(adm2.d.querySelectorAll(".aadhaar-box").length >= 1 && text(adm2.d).includes("Aadhaar card image") && text(adm2.d).includes("Only admins can see it."), "each sakha has a private place for their Aadhaar card image");
+{
+  const tmp = (await admin.from("inspectors").insert({ name: "UI Throwaway" }).select().single()).data;
+  adm2.w.location.hash = "#admin"; await sleep(300); adm2.w.location.hash = "#admin/inspectors";
+  await adm2.until(() => adm2.d.querySelector(`form.insp-edit[data-id="${tmp.id}"]`));
+  const tf = adm2.d.querySelector(`form.insp-edit[data-id="${tmp.id}"]`);
+  ok(!!tf && tf.querySelector(".sakha-delete").textContent.includes("This can't be undone") && tf.querySelector(".sakha-delete").textContent.includes("nothing of theirs is kept"), "each sakha has a delete option that says what it does");
+  tf.querySelector("[name=delete_name]").value = "UI Throw";
+  tf.querySelector('[data-act="sakha-delete"]').click();
+  await sleep(500);
+  ok(!!(await admin.from("inspectors").select("id").eq("id", tmp.id).maybeSingle()).data, "a name that doesn't match deletes nothing");
+  tf.querySelector("[name=delete_name]").value = "UI Throwaway";
+  tf.querySelector('[data-act="sakha-delete"]').click();
+  await adm2.until(() => text(adm2.d).includes("UI Throwaway is deleted."));
+  await adm2.until(() => adm2.d.querySelector("form.insp-edit[data-id]") && !adm2.d.querySelector(`form.insp-edit[data-id="${tmp.id}"]`));
+  ok(!(await admin.from("inspectors").select("id").eq("id", tmp.id).maybeSingle()).data && !adm2.d.querySelector(`form.insp-edit[data-id="${tmp.id}"]`), "typing the name deletes the sakha and takes them off the page");
+}
 const rdf = own.d.getElementById("redo-form");
 ok(!!rdf, "owner can ask for a free redo on a new report");
 rdf.querySelector("[name=note]").value = "Second balcony not filmed";

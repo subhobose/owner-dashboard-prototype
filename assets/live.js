@@ -2344,7 +2344,7 @@
     if (!me.profile || !me.profile.is_admin) { location.hash = "#home"; return; }
     setActive("admin");
     loading();
-    const { data: list, error } = await sb.from("inspectors").select("*").order("name");
+    const { data: list, error } = await sb.from("inspectors").select("*").is("deleted_at", null).order("name");
     if (error) { view.innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
     const [photos, links, contacts, vetting, hist, visits, sStats, reviews, tests, share] = await Promise.all([
       Promise.all(list.map((i) => signedUrl("inspector-photos", i.photo_path))),
@@ -2425,7 +2425,11 @@
           <div class="muted small">${linkOf(i.id) ? `Made ${esc(fmtDate(linkOf(i.id).created_at))}${linkOf(i.id).last_used_at ? ", last opened " + esc(fmtWhen(linkOf(i.id).last_used_at)) + " IST" : ", not opened yet"}.` : "No link yet. The sakha opens it on their phone to see their visits and record the walkthrough. Nothing to install."}${["paused", "removed"].includes(i.status) ? " It doesn't work while they're " + esc(SAKHA_ST[i.status][0].toLowerCase()) + "." : ""}</div>
           <button class="btn btn-ghost" type="button" data-act="insp-link" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-wa="${esc(waOf(i.id))}" style="margin-top:8px">${linkOf(i.id) ? "Create a new link" : "Create phone link"}</button>
           <div class="link-out"></div>
-          ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div></form>`).join("")}
+          ${tgOf(i.id) ? `<div class="muted small" style="margin-top:10px"><b>Telegram:</b> connected${tgOf(i.id).telegram_name ? " as " + esc(tgOf(i.id).telegram_name) : ""} on ${esc(fmtDate(tgOf(i.id).telegram_linked_at))}. New and changed visits also reach them there.</div>` : ""}</div>
+        <details class="sakha-delete" style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px"><summary class="small" style="cursor:pointer"><b>Delete this sakha</b></summary>
+          <p class="muted small" style="margin:8px 0">This can't be undone. Their phone link stops working, and their photo, Aadhaar card image, checks and contact details are deleted. You can't delete someone with a visit coming up: give it to another sakha first. ${(statsOf(sStats, i.id) || {}).visits || (statsOf(sStats, i.id) || {}).ratings ? "They've done visits, so their name stays on those past visits for the owners. They won't show here again." : "They have no past visits, so nothing of theirs is kept."}</p>
+          <label class="fld">Type their name to confirm<input name="delete_name" autocomplete="off" placeholder="${esc(i.name)}"></label>
+          <button class="btn btn-ghost" type="button" data-act="sakha-delete" style="border-color:var(--bad,#b3261e);color:var(--bad,#b3261e)">Delete ${esc(i.name)}</button></details></form>`).join("")}
       <form class="card form-sec insp-edit" style="max-width:720px;margin-top:14px" novalidate>
         <h3>Add a sakha (property inspector)</h3>
         <label class="fld">Name<input name="name" maxlength="80" placeholder="e.g. R. Das"></label>
@@ -2524,6 +2528,19 @@
         const rm = await sb.storage.from("sakha-ids").remove([path]);
         if (rm.error) throw rm.error;
         toast("Card image deleted.");
+      });
+      const del = q("sakha-delete");
+      if (del) del.addEventListener("click", async () => {
+        const typed = form.querySelector("[name=delete_name]").value.trim(), i = list.find((x) => x.id === id);
+        if (!i || typed.toLowerCase() !== String(i.name).trim().toLowerCase()) { toast("Type their name exactly as it shows to delete them."); form.querySelector("[name=delete_name]").focus(); return; }
+        del.disabled = true; del.textContent = "Deleting…";
+        const { data, error: err } = await sb.rpc("delete_sakha", { p_inspector: id, p_name: typed });
+        if (err) { toast(err.message); del.disabled = false; del.textContent = "Delete " + i.name; return; }
+        // The files go too: their photo and Aadhaar card image.
+        if (data && data.photo_path) await sb.storage.from("inspector-photos").remove([data.photo_path]);
+        if (data && data.card_path) await sb.storage.from("sakha-ids").remove([data.card_path]);
+        toast(i.name + " is deleted." + (data && data.kept_history ? " Their name stays on their past visits." : ""));
+        if (location.hash === "#admin/inspectors") renderAdminInspectors();
       });
       if (q("photo-del")) twoTap(q("photo-del"), "Tap again to remove", async () => {
         const i = list.find((x) => x.id === id);

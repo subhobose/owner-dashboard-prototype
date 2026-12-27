@@ -898,3 +898,43 @@ await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("ins
   await boss.rpc("set_meter_match", { p_booking: bk.id, p_match: false });
   ok((await admin.from("bookings").select("meter_match").eq("id", bk.id).single()).data.meter_match === false, "and can be taken off");
 }
+// Deleting a sakha.
+{
+  const fresh = (await boss.from("inspectors").insert({ name: "Throwaway Sakha" }).select().single()).data;
+  const fLink = await vidApi(boss, { action: "issue_link", inspector_id: fresh.id });
+  await boss.from("inspector_contacts").upsert({ inspector_id: fresh.id, whatsapp: "98300 12345" }, { onConflict: "inspector_id" });
+  await boss.from("inspector_vetting").upsert({ inspector_id: fresh.id, aadhaar_last4: "1234", aadhaar_card_path: fresh.id + "/c.jpg" }, { onConflict: "inspector_id" });
+  ok((await insApi(fLink.data.key, "me")).status === 200, "the throwaway sakha's phone link works before");
+  ok(!!(await a.rpc("delete_sakha", { p_inspector: fresh.id, p_name: "Throwaway Sakha" })).error, "an owner can't delete a sakha");
+  const wrong = await boss.rpc("delete_sakha", { p_inspector: fresh.id, p_name: "Throwaway" });
+  ok(!!wrong.error && /Type their name/.test(wrong.error.message), "the admin has to type the name exactly " + (wrong.error?.message ?? ""));
+  const del = await boss.rpc("delete_sakha", { p_inspector: fresh.id, p_name: " throwaway sakha " });
+  ok(!del.error && del.data?.kept_history === false && del.data.card_path === fresh.id + "/c.jpg", "a sakha with no visits is deleted, and the page is told which files to delete " + (del.error?.message ?? JSON.stringify(del.data)));
+  ok(!(await admin.from("inspectors").select("id").eq("id", fresh.id)).data?.length && !(await admin.from("inspector_links").select("inspector_id").eq("inspector_id", fresh.id)).data?.length
+    && !(await admin.from("inspector_contacts").select("inspector_id").eq("inspector_id", fresh.id)).data?.length && !(await admin.from("inspector_vetting").select("inspector_id").eq("inspector_id", fresh.id)).data?.length
+    && !(await admin.from("status_log").select("id").eq("subject_id", fresh.id)).data?.length, "their row, link, contact details, checks and status history are gone");
+  ok((await insApi(fLink.data.key, "me")).status !== 200, "their old phone link stops working");
+  // A sakha with a visit coming up can't be deleted.
+  const busy = (await admin.from("bookings").select("inspector_id, inspectors(name)").in("status", ["paid", "scheduled"]).not("inspector_id", "is", null).limit(1).maybeSingle()).data;
+  if (busy) {
+    const blk = await boss.rpc("delete_sakha", { p_inspector: busy.inspector_id, p_name: busy.inspectors.name });
+    ok(!!blk.error && /coming up/.test(blk.error.message) && !!(await admin.from("inspectors").select("id").eq("id", busy.inspector_id).single()).data, "a sakha with a visit coming up isn't deleted " + (blk.error?.message ?? ""));
+  }
+  // A sakha with past visits keeps their name on them (a copy of a done visit, given to a new test sakha).
+  const old = (await admin.from("inspectors").insert({ name: "Former Test Sakha", photo_path: "x/old.jpg", police_verified_on: "2026-12-01" }).select().single()).data;
+  await admin.from("inspector_vetting").upsert({ inspector_id: old.id, met_on: "2026-12-01", aadhaar_checked_on: "2026-12-01", police_status: "clear" }, { onConflict: "inspector_id" });
+  const vOk = await boss.rpc("set_sakha_status", { p_inspector: old.id, p_status: "verified" });
+  ok(!vOk.error, "the test sakha is set to Verified " + (vOk.error?.message ?? ""));
+  const src = (await admin.from("bookings").select("*").in("status", ["visited", "report_ready"]).limit(1).single()).data;
+  const copy = { ...src }; for (const k of ["id", "ref", "created_at", "updated_at", "razorpay_order_id", "razorpay_payment_id"]) delete copy[k];
+  const pastB = await admin.from("bookings").insert({ ...copy, ref: "MB-DELTEST", inspector_id: old.id, status: "visited" }).select("id").single();
+  ok(!pastB.error, "a done visit for the test sakha " + (pastB.error?.message ?? ""));
+  const past = { id: pastB.data.id, inspector_id: old.id, inspectors: { name: old.name } };
+  const kd = await boss.rpc("delete_sakha", { p_inspector: past.inspector_id, p_name: past.inspectors.name });
+  const after = (await admin.from("inspectors").select("name, status, deleted_at, photo_path, active").eq("id", past.inspector_id).single()).data;
+  ok(!kd.error && kd.data.kept_history === true && kd.data.photo_path === "x/old.jpg" && after.name === past.inspectors.name && after.status === "removed" && !!after.deleted_at && after.photo_path === null && after.active === false,
+    "a sakha with past visits is marked deleted, with their name kept and photo taken off " + (kd.error?.message ?? JSON.stringify(after)));
+  ok((await admin.from("bookings").select("inspector_id").eq("id", past.id).single()).data.inspector_id === past.inspector_id, "their past visits still name them");
+  ok(!!(await boss.rpc("delete_sakha", { p_inspector: past.inspector_id, p_name: past.inspectors.name })).error, "a deleted sakha can't be deleted twice");
+  await admin.from("bookings").delete().eq("id", past.id); await admin.from("inspectors").delete().eq("id", old.id);
+}
