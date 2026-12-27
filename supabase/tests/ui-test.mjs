@@ -616,9 +616,11 @@ ok(own.d.getElementById("fb-more").classList.contains("open") && own.d.getElemen
   && !fbf.querySelector('[data-act="fb-send"]').disabled, "tapping 4 stars lights them, says Very good and shows what went well");
 fbf.querySelector('input[name=liked][value=on_time]').checked = true;
 fbf.querySelector('input[name=liked][value=thorough]').checked = true;
+ok(fbf.textContent.includes("Other owners who get R. as their sakha will see your stars and this note, but not your name."), "the form says other owners will see the note, without the owner's name");
 fbf.querySelector("[name=comment]").value = "Very careful with the damp wall.";
 fbf.querySelector('[data-act="fb-send"]').click();
 ok(await own.until(() => !own.d.getElementById("sheet-bg").classList.contains("open") && own.d.getElementById("fb-card")?.textContent.includes("You rated R. Das")), "sending closes it and the report shows the rating");
+ok(own.d.getElementById("fb-card").textContent.includes("Other owners of R. Das can see this note, without your name."), "the owner's own card says others can see the note");
 const fbDb = (await admin.from("sakha_feedback").select("*").eq("booking_id", bRow.id).single()).data;
 ok(fbDb?.stars === 4 && fbDb.liked.sort().join() === "on_time,thorough" && fbDb.comment === "Very careful with the damp wall.", "the rating is saved with what went well and the note");
 const rated = await page("#booking/" + ref, true);
@@ -638,6 +640,8 @@ if (newOpt) {
 }
 adm2.w.location.hash = "#admin/inspectors";
 ok(await adm2.until(() => text(adm2.d).includes("Owner reviews (1)") && text(adm2.d).includes("Very careful with the damp wall.")), "the Sakhas page shows each sakha's stars and owner reviews");
+ok(text(adm2.d).includes("Other owners of this sakha see it, without the owner's name.") && !!adm2.d.querySelector('[data-act="fb-hide"][data-hide="1"]'), "the admin sees the note is shared and can hide it");
+ok(adm2.d.querySelectorAll(".aadhaar-box").length >= 1 && text(adm2.d).includes("Aadhaar card image") && text(adm2.d).includes("Only admins can see it."), "each sakha has a private place for their Aadhaar card image");
 const rdf = own.d.getElementById("redo-form");
 ok(!!rdf, "owner can ask for a free redo on a new report");
 rdf.querySelector("[name=note]").value = "Second balcony not filmed";

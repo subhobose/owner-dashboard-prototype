@@ -42,6 +42,11 @@
     const stars = r ? `${starsHtml(st.avg_stars)} <b>${esc(Number(st.avg_stars).toFixed(1))}</b> <span class="muted">(${r} ${r === 1 ? "review" : "reviews"})</span>` : `<span class="muted">No reviews yet</span>`;
     return `<span class="sakha-stat">${stars} <span class="muted">·</span> ${v ? `${v} ${v === 1 ? "visit" : "visits"} done` : `<span class="muted">No visits yet</span>`}</span>`;
   }
+  // Other owners' notes about a sakha (newest 3), without names: stars, the note, the month.
+  const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+  const sakhaNotes = (rows) => `<div class="sakha-notes" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+    <div class="muted small">What other owners said</div>
+    ${rows.slice(0, 3).map((r) => `<p class="small" style="margin:6px 0 0">${starsHtml(r.stars)} “${esc(clip(r.comment, 220))}” <span class="muted">${esc(new Date(r.month + "T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" }))}</span></p>`).join("")}</div>`;
   const likedText = (arr) => (arr || []).map((k) => FB_THINGS[k]).filter(Boolean).join(", ");
   // Repairs: we don't offer them yet. Each item to watch or to fix shows how urgent it is and who usually fixes it.
   const TRADES = { plumber: ["Plumber", "a plumber"], electrician: ["Electrician", "an electrician"], carpenter: ["Carpenter", "a carpenter"],
@@ -1231,7 +1236,7 @@
     const name = esc(insp.name);
     if (fb && fb.stars) return `<div class="card" id="fb-card" style="margin-top:14px"><div class="muted small">Your feedback</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px">
-        <div>You rated <b>${name}</b> ${starsHtml(fb.stars)}${fb.liked && fb.liked.length ? `<div class="muted small">${esc(likedText(fb.liked))}</div>` : ""}${fb.comment ? `<div class="small" style="margin-top:4px">“${esc(fb.comment)}”</div>` : ""}</div>
+        <div>You rated <b>${name}</b> ${starsHtml(fb.stars)}${fb.liked && fb.liked.length ? `<div class="muted small">${esc(likedText(fb.liked))}</div>` : ""}${fb.comment ? `<div class="small" style="margin-top:4px">“${esc(fb.comment)}”</div>${fb.shared && !fb.hidden_by_admin ? `<div class="muted small">Other owners of ${name} can see this note, without your name.</div>` : ""}` : ""}</div>
         <button class="btn btn-ghost" type="button" data-act="fb-open">Change</button></div></div>`;
     return `<div class="card" id="fb-card" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div><b>How was ${name}?</b><div class="muted small">Optional. It takes a few seconds.</div></div>
@@ -1250,6 +1255,7 @@
           <h4 style="margin:18px 0 8px">What went well? <span class="muted small" style="font-weight:400">Pick any</span></h4>
           <div class="chips">${Object.entries(FB_THINGS).map(([k, t]) => `<label class="chip"><input type="checkbox" name="liked" value="${k}"><span>${esc(t)}</span></label>`).join("")}</div>
           <label class="fld" style="margin-top:14px">Anything to say about ${first}? (optional)<textarea name="comment" rows="3" maxlength="600" placeholder="e.g. Filmed every room slowly and showed the damp patch up close"></textarea></label>
+          <p class="muted small" style="margin:-6px 0 0">Other owners who get ${first} as their sakha will see your stars and this note, but not your name.</p>
         </div>
         <div class="cta"><button class="btn btn-primary" type="submit" data-act="fb-send" disabled>Send</button><button class="btn btn-ghost" type="button" data-act="fb-close">Not now</button></div>
       </form>`);
@@ -1342,7 +1348,8 @@
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small" style="margin:2px 0">${sakhaStatLine(inspStat)}</div>
-            <div class="small">${insp.status === "verified" ? `<span class="ok-badge">✓ Verified</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them for the whole visit.</span>` : ""}</div></div></div>`
+            <div class="small">${insp.status === "verified" ? `<span class="ok-badge">✓ Verified</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them for the whole visit.</span>` : ""}</div></div></div>
+            <div id="insp-notes"></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
@@ -1435,6 +1442,10 @@
         setTimeout(() => { if (location.hash === here && !sheetBg.classList.contains("open")) openFb(0); }, 1500);
       }
     }
+    if (insp && (inspStat && inspStat.ratings)) sb.rpc("sakha_comments", { p_inspector: insp.id }).then(({ data }) => {
+      const slot = document.getElementById("insp-notes");
+      if (slot && data && data.length) slot.innerHTML = sakhaNotes(data);
+    });
     if (insp && insp.photo_path) {
       const url = await signedUrl("inspector-photos", insp.photo_path), ph = document.getElementById("insp-photo");
       if (url && ph) ph.outerHTML = `<img src="${esc(url)}" alt="${esc(insp.name)}">`;
@@ -2343,7 +2354,7 @@
       sb.from("status_log").select("*").eq("kind", "sakha").order("changed_at", { ascending: false }).then((r) => r.data || []),
       sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
       sb.rpc("sakha_stats").then((r) => r.data || []),
-      sb.from("sakha_feedback").select("inspector_id, stars, liked, comment, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
+      sb.from("sakha_feedback").select("booking_id, inspector_id, stars, liked, comment, shared, hidden_by_admin, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
       sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, storage, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera, room_marks")
         .order("created_at", { ascending: false }).limit(50).then((r) => r.data || []),
       sb.functions.invoke("video-access", { body: { action: "test_share" } }).then((r) => r.data || null).catch(() => null),
@@ -2365,7 +2376,7 @@
         ${statusHistory(hist.filter((h) => h.subject_id === i.id), names)}</div>`;
     };
     const reviewsBox = (rows, st) => rows.length ? `<details style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Owner reviews</b> <span class="muted">(${rows.length})</span>${st && st.top_liked && st.top_liked.length ? ` <span class="muted">· liked most: ${esc(likedText(st.top_liked))}</span>` : ""}</summary>
-        <ul class="small" style="padding-left:0;list-style:none;margin:8px 0 0">${rows.slice(0, 20).map((r) => `<li style="margin:0 0 8px">${starsHtml(r.stars)} <span class="muted">${esc(fmtDate(r.created_at.slice(0, 10)))}${r.bookings ? " · " + esc(r.bookings.ref) : ""}</span>${r.liked && r.liked.length ? `<br>${esc(likedText(r.liked))}` : ""}${r.comment ? `<br>“${esc(r.comment)}”` : ""}</li>`).join("")}</ul></details>` : `<p class="muted small" style="margin:0 0 14px">No owner reviews yet.</p>`;
+        <ul class="small" style="padding-left:0;list-style:none;margin:8px 0 0">${rows.slice(0, 20).map((r) => `<li style="margin:0 0 8px">${starsHtml(r.stars)} <span class="muted">${esc(fmtDate(r.created_at.slice(0, 10)))}${r.bookings ? " · " + esc(r.bookings.ref) : ""}</span>${r.liked && r.liked.length ? `<br>${esc(likedText(r.liked))}` : ""}${r.comment ? `<br>“${esc(r.comment)}”<br><span class="muted">${!r.shared ? "Private: sent before notes were shown to other owners." : r.hidden_by_admin ? "Hidden from other owners." : "Other owners of this sakha see it, without the owner's name."}</span>${r.shared ? ` <button class="btn btn-ghost" type="button" style="padding:2px 10px;font-size:.8rem" data-act="fb-hide" data-b="${esc(r.booking_id)}" data-hide="${r.hidden_by_admin ? "0" : "1"}">${r.hidden_by_admin ? "Show it again" : "Hide from owners"}</button>` : ""}` : ""}</li>`).join("")}</ul></details>` : `<p class="muted small" style="margin:0 0 14px">No owner reviews yet.</p>`;
     const vetBox = (i) => {
       const v = vetOf(i.id), d = (k) => `value="${esc(v[k])}"`;
       return `<details class="vet" ${i.status !== "verified" ? "open" : ""} style="margin:0 0 14px"><summary class="small" style="cursor:pointer"><b>Checks</b></summary>
@@ -2374,6 +2385,14 @@
           <label class="fld">2. Aadhaar QR checked on<input type="date" name="aadhaar_checked_on" ${d("aadhaar_checked_on")}></label></div>
         <p class="muted small" style="margin:-6px 0 12px">Meet them, take a photo, and pay only into a bank account in their own name. Scan the QR on their Aadhaar with UIDAI's free Aadhaar QR scanner and check the photo and name.</p>
         <label class="fld">Last 4 digits of the Aadhaar<input name="aadhaar_last4" inputmode="numeric" maxlength="4" ${d("aadhaar_last4")} placeholder="Only the last 4"></label>
+        <div class="aadhaar-box" style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 14px">
+          <b class="small">Aadhaar card image</b> <span class="muted small">Only admins can see it. Owners and sakhas never do.</span>
+          ${v.aadhaar_card_path ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0">
+            <button class="btn btn-ghost" type="button" data-act="aad-view">View card</button>
+            <button class="btn btn-accent" type="button" data-act="aad-face">Use the face as their photo</button>
+            <button class="btn btn-ghost" type="button" data-act="aad-del">Delete card image</button></div>` : ""}
+          <label class="fld" style="margin:10px 0 0">${v.aadhaar_card_path ? "Replace the card image" : "Card image (photo or scan, JPG or PNG)"}<input type="file" name="aadhaar_card" accept="image/jpeg,image/png,image/webp"></label>
+          <p class="muted small" style="margin:4px 0 0">A masked Aadhaar, with only the last 4 digits showing, is best. It's saved when you press Save.</p></div>
         <div class="row-2">
           <label class="fld">3. Police clearance<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
           <label class="fld">Applied on<input type="date" name="police_applied_on" ${d("police_applied_on")}></label></div>
@@ -2396,7 +2415,7 @@
         <label class="fld">Name<input name="name" maxlength="80" value="${esc(i.name)}"></label></div></div>
         <div class="small" style="margin:-4px 0 4px">${sakhaStatLine(statsOf(sStats, i.id))}</div>
         ${reviewsBox(reviews.filter((r) => r.inspector_id === i.id), statsOf(sStats, i.id))}
-        <div class="row-2"><label class="fld">New photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+        <div class="row-2"><label class="fld">${i.photo_path ? "Upload a different photo" : "Upload a photo"} (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp">${i.photo_path ? `<button class="btn btn-ghost" type="button" data-act="photo-del" style="margin-top:6px;padding:4px 12px">Remove photo</button>` : ""}</label>
           <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" value="${esc(waOf(i.id))}" placeholder="e.g. 98300 12345"></label></div>
         ${statusBox(i)}
         ${vetBox(i)}
@@ -2441,6 +2460,18 @@
       if (vet) {
         const vs = await sb.from("inspector_vetting").upsert(vet, { onConflict: "inspector_id" });
         if (vs.error) throw vs.error;
+        const card = fd.get("aadhaar_card");
+        if (card && card.size) {
+          if (card.size > 10 * 1024 * 1024) throw new Error("That card image is over 10 MB.");
+          const small = await shrinkPhoto(card, 1600);
+          const path = `${id}/${Date.now()}-aadhaar.${small ? "jpg" : (safeName(card.name).split(".").pop() || "jpg")}`;
+          const up = await sb.storage.from("sakha-ids").upload(path, small || card, { contentType: small ? "image/jpeg" : card.type || "image/jpeg" });
+          if (up.error) throw up.error;
+          const old = vetOf(id).aadhaar_card_path;
+          const r = await sb.from("inspector_vetting").update({ aadhaar_card_path: path }).eq("inspector_id", id);
+          if (r.error) throw r.error;
+          if (old) await sb.storage.from("sakha-ids").remove([old]);
+        }
       }
       if (wa || (id && waOf(id))) {
         const c = await sb.from("inspector_contacts").upsert({ inspector_id: saved.data.id, whatsapp: wa || null, updated_at: new Date().toISOString() }, { onConflict: "inspector_id" });
@@ -2459,6 +2490,103 @@
       }
       return saved.data.id;
     }
+    // The Aadhaar card image and the profile photo, for each sakha already added.
+    const cardOf = async (id) => {
+      const { data, error: err } = await sb.storage.from("sakha-ids").download(vetOf(id).aadhaar_card_path);
+      if (err) throw err;
+      return data;
+    };
+    const twoTap = (x, ask, run) => x.addEventListener("click", async () => {
+      if (!x.dataset.sure) { x.dataset.sure = "1"; x.dataset.was = x.textContent; x.textContent = ask; setTimeout(() => { if (x.isConnected) { delete x.dataset.sure; x.textContent = x.dataset.was; } }, 5000); return; }
+      x.disabled = true;
+      try { await run(); if (location.hash === "#admin/inspectors") renderAdminInspectors(); }
+      catch (err) { toast(err.message || String(err)); x.disabled = false; }
+    });
+    view.querySelectorAll("form.insp-edit[data-id]").forEach((form) => {
+      const id = form.dataset.id, q = (a) => form.querySelector(`[data-act="${a}"]`);
+      if (q("aad-view")) q("aad-view").addEventListener("click", async () => {
+        try {
+          const url = URL.createObjectURL(await cardOf(id));
+          openSheet(`<button class="close" type="button" data-act="sh-close" aria-label="Close">✕</button><div class="txt">
+            <h2 id="sheet-title" style="margin:0 0 10px">Aadhaar card</h2><img src="${esc(url)}" alt="Aadhaar card" style="width:100%;border-radius:8px">
+            <p class="muted small">Only admins can see this.</p></div>`);
+          sheet.querySelectorAll('[data-act="sh-close"]').forEach((b) => b.addEventListener("click", () => { closeSheet(); URL.revokeObjectURL(url); }));
+        } catch (err) { toast("Couldn't open it: " + (err.message || err)); }
+      });
+      if (q("aad-face")) q("aad-face").addEventListener("click", async () => {
+        try { cropFace(id, await createImageBitmap(await cardOf(id))); }
+        catch (err) { toast("Couldn't open it: " + (err.message || err)); }
+      });
+      if (q("aad-del")) twoTap(q("aad-del"), "Tap again to delete", async () => {
+        const path = vetOf(id).aadhaar_card_path;
+        const r = await sb.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("inspector_id", id);
+        if (r.error) throw r.error;
+        const rm = await sb.storage.from("sakha-ids").remove([path]);
+        if (rm.error) throw rm.error;
+        toast("Card image deleted.");
+      });
+      if (q("photo-del")) twoTap(q("photo-del"), "Tap again to remove", async () => {
+        const i = list.find((x) => x.id === id);
+        const r = await sb.from("inspectors").update({ photo_path: null }).eq("id", id);
+        if (r.error) throw r.error;
+        if (i && i.photo_path) await sb.storage.from("inspector-photos").remove([i.photo_path]);
+        toast("Photo removed.");
+      });
+    });
+    // Crop the face from the card into the sakha's small profile photo. The card itself stays private.
+    function cropFace(id, img) {
+      openSheet(`<button class="close" type="button" data-act="crop-close" aria-label="Close">✕</button><div class="txt">
+        <h2 id="sheet-title" style="margin:0 0 4px">Pick their face</h2>
+        <p class="muted small" style="margin:0 0 10px">Drag the square onto their face. The slider makes it bigger or smaller. Only the square becomes their photo.</p>
+        <canvas id="crop-cv" style="width:100%;touch-action:none;border-radius:8px;cursor:move"></canvas>
+        <label class="fld" style="margin-top:10px">Size<input type="range" id="crop-size" min="8" max="100" value="40"></label>
+        <div class="cta"><button class="btn btn-primary" type="button" data-act="crop-use">Use as their photo</button><button class="btn btn-ghost" type="button" data-act="crop-close">Cancel</button></div></div>`);
+      const cv = document.getElementById("crop-cv"), sz = document.getElementById("crop-size"), ctx = cv.getContext("2d");
+      const k = Math.min(1, 1000 / img.width), short = Math.min(img.width, img.height);
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      let cx = img.width * 0.22, cy = img.height * 0.55;
+      const side = () => (short * Number(sz.value)) / 100;
+      const box = () => { const s = side(); return [Math.max(0, Math.min(img.width - s, cx - s / 2)), Math.max(0, Math.min(img.height - s, cy - s / 2)), s]; };
+      const draw = () => {
+        const [x, y, s] = box();
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height); ctx.rect(x * k, y * k, s * k, s * k); ctx.fill("evenodd");
+        ctx.strokeStyle = "#f5c518"; ctx.lineWidth = 3; ctx.strokeRect(x * k, y * k, s * k, s * k);
+      };
+      let down = false;
+      const at = (e) => { const r = cv.getBoundingClientRect(); cx = ((e.clientX - r.left) / r.width) * img.width; cy = ((e.clientY - r.top) / r.height) * img.height; draw(); };
+      cv.addEventListener("pointerdown", (e) => { down = true; cv.setPointerCapture(e.pointerId); at(e); });
+      cv.addEventListener("pointermove", (e) => { if (down) at(e); });
+      cv.addEventListener("pointerup", () => { down = false; });
+      sz.addEventListener("input", draw);
+      draw();
+      sheet.querySelectorAll('[data-act="crop-close"]').forEach((b) => b.addEventListener("click", closeSheet));
+      const use = sheet.querySelector('[data-act="crop-use"]');
+      use.addEventListener("click", async () => {
+        use.disabled = true; use.textContent = "Saving…";
+        try {
+          const [x, y, s] = box(), out = Math.min(480, Math.round(s)), c = document.createElement("canvas");
+          c.width = c.height = out;
+          c.getContext("2d").drawImage(img, x, y, s, s, 0, 0, out, out);
+          const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.88));
+          if (!blob) throw new Error("This browser couldn't make the photo.");
+          const path = `${id}/${Date.now()}-photo.jpg`;
+          const up = await sb.storage.from("inspector-photos").upload(path, blob, { contentType: "image/jpeg", cacheControl: "604800" });
+          if (up.error) throw up.error;
+          const r = await sb.from("inspectors").update({ photo_path: path }).eq("id", id);
+          if (r.error) throw r.error;
+          closeSheet(); toast("Photo set from the card.");
+          if (location.hash === "#admin/inspectors") renderAdminInspectors();
+        } catch (err) { toast("Couldn't save it: " + (err.message || err)); use.disabled = false; use.textContent = "Use as their photo"; }
+      });
+    }
+    view.querySelectorAll('[data-act="fb-hide"]').forEach((x) => x.addEventListener("click", async () => {
+      x.disabled = true;
+      const { error: err } = await sb.rpc("admin_hide_feedback", { p_booking: x.dataset.b, p_hide: x.dataset.hide === "1" });
+      if (err) { toast(err.message); x.disabled = false; return; }
+      toast(x.dataset.hide === "1" ? "Hidden from other owners." : "Other owners can see it again.");
+      if (location.hash === "#admin/inspectors") renderAdminInspectors();
+    }));
     view.querySelectorAll("form.insp-edit").forEach((form) => {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();

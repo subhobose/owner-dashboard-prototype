@@ -798,6 +798,35 @@ const ns = (await boss.rpc("sakha_stats")).data?.find((x) => x.inspector_id === 
 ok(ns && ns.visits === 0 && ns.ratings === 0 && ns.avg_stars === null, "a new sakha has no visits and no reviews yet " + JSON.stringify(ns));
 await boss.from("inspectors").delete().eq("id", newSakha.id);
 
+// ---------- Owners' notes shown to other owners, and the sakha's Aadhaar card image ----------
+ok(fbSaved?.shared === true && fbSaved.hidden_by_admin === false, "a note sent now is marked as shown to other owners");
+ok((await L.cl.from("sakha_feedback").select("shared").eq("booking_id", fbBk.id).single()).data?.shared === false, "a rating with no note isn't shared");
+await L.cl.rpc("submit_sakha_feedback", { p_booking: fbBk.id, p_stars: 4, p_comment: "Careful and on time." });
+const cAdmin = (await boss.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? [];
+ok(cAdmin.length === 1 && cAdmin[0].comment === "Careful and on time." && cAdmin[0].stars === 4 && /^\d{4}-\d{2}-01$/.test(cAdmin[0].month) && !("owner_id" in cAdmin[0]),
+  "notes come back with stars and month, never a name " + JSON.stringify(cAdmin));
+ok(((await L.cl.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? []).length === 0, "an owner doesn't get their own note back as another owner's");
+ok(((await stranger.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? []).length === 0, "an owner without that sakha on a booking sees no notes");
+ok(!!(await stranger.rpc("admin_hide_feedback", { p_booking: fbBk.id, p_hide: true })).error, "only admins can hide a note");
+await boss.rpc("admin_hide_feedback", { p_booking: fbBk.id, p_hide: true });
+ok(((await boss.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? []).length === 0, "a hidden note isn't shown");
+await boss.rpc("admin_hide_feedback", { p_booking: fbBk.id, p_hide: false });
+ok(((await boss.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? []).length === 1, "an admin can show it again");
+await admin.from("sakha_feedback").update({ shared: false }).eq("booking_id", fbBk.id);
+ok(((await boss.rpc("sakha_comments", { p_inspector: fbBk.inspector_id })).data ?? []).length === 0, "notes sent before the change stay private");
+const card = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" });
+const cardPath = fbBk.inspector_id + "/test-aadhaar.jpg";
+ok(!!(await L.cl.storage.from("sakha-ids").upload(fbBk.inspector_id + "/owner-try.jpg", card, { contentType: "image/jpeg" })).error, "an owner can't put files in the Aadhaar bucket");
+const upCard = await boss.storage.from("sakha-ids").upload(cardPath, card, { contentType: "image/jpeg" });
+ok(!upCard.error, "the admin stores a sakha's Aadhaar card image " + (upCard.error?.message ?? ""));
+ok(!(await boss.from("inspector_vetting").upsert({ inspector_id: fbBk.inspector_id, aadhaar_card_path: cardPath }, { onConflict: "inspector_id" })).error, "and records where it is");
+ok(!!(await L.cl.storage.from("sakha-ids").download(cardPath)).error && !(await L.cl.storage.from("sakha-ids").createSignedUrl(cardPath, 60)).data?.signedUrl,
+  "the owner of a visit with that sakha can't read the card image");
+ok(((await L.cl.from("inspector_vetting").select("*")).data ?? []).length === 0, "or the sakha's checks");
+ok(!(await boss.storage.from("sakha-ids").download(cardPath)).error, "the admin can open it");
+ok(!(await boss.storage.from("sakha-ids").remove([cardPath])).error && !(await boss.storage.from("sakha-ids").download(cardPath)).data, "and delete it");
+await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("inspector_id", fbBk.inspector_id);
+
 // Photos taken while recording: owners see only the ones attached to a published report's findings.
 {
   const phs = [];
