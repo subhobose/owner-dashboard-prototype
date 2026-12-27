@@ -36,7 +36,7 @@
       steps: ["দিনের আলোয় ভিজিট করুন। কোনো সুইচে হাত দেওয়ার আগে গ্যাসের গন্ধ আছে কি না দেখুন। মালিক দরজার কলে হ্যাঁ বললে তবেই মেইন সুইচ অন করুন", "বাইরে থেকে সদর দরজা আর তালা দেখান, তারপর ভেতরে ঢুকুন। গিজার অন করুন", "একটা একটা ঘর: সিলিং আর কোণ, দেওয়াল, মেঝে, জানলা আর দরজা। প্রতিটায় ৩ সেকেন্ড ফোন স্থির রাখুন", "একটা একটা করে সব লাইট আর ফ্যান চালান, ফ্যান পুরো জোরে। প্রতিটা প্লাগ পয়েন্টে নিজের চার্জার লাগান। এমসিবি বক্স শুধু দেখবেন: সব সুইচ ওপরে থাকা উচিত", "এসি: রিমোট দিয়ে কুল মোডে চালান, ২ মিনিটে ঠান্ডা হাওয়া আসা উচিত, তারপর বন্ধ করুন। ফ্রিজ, ওয়াশিং মেশিন, টিভি, মাইক্রোওয়েভ, চিমনি, ইনভার্টার: চালিয়ে দেখে বন্ধ করুন। ফ্রিজ যেমন ছিল তেমনই রাখুন", "প্রতিটা কল, শাওয়ার আর হ্যান্ড শাওয়ার খুলুন, তারপর শক্ত করে বন্ধ করুন। প্রতিটা কমোডে ফ্লাশ করুন। প্রতিটা সিঙ্ক আর মেঝের ড্রেনে জল ঢালুন। ফ্ল্যাটের নিজের পাম্প এক মিনিট চালান, বিল্ডিংয়ের পাম্পে হাত দেবেন না", "গ্যাস শুধু দেখবেন: রেগুলেটর বা মেইন ভালভ বন্ধ, উনুনের সব নব বন্ধ, রাবারের পাইপ ফাটা নয় আর তারিখ পেরোয়নি, গন্ধ নেই। গ্যাস কখনও খুলবেন না, উনুন জ্বালাবেন না", "প্রতিটা দরজা আর জানলা খুলে, বন্ধ করে, তালা দিয়ে দেখুন। গ্রিল, মশারির জাল আর প্রতিটা চাবি দেখুন", "ইঁদুরের নাদি, আরশোলা, পাখির বাসা আর বিষ্ঠা খুঁজুন: রান্নাঘরের তাক, ঘরের কোণ, বারান্দা", "প্রতিটা ঘরে ধুলো: আঙুল দিয়ে একটা তাক মুছে বলুন, যেমন “শোবার ঘর: একটু ধুলো”। রেকর্ডিংয়ের পরে ১, ২ বা ৩ বেছে দেবেন", "ইলেকট্রিক মিটারের কাছে ছবি চাপুন, তারপর মিটার: রিডিং আর মিটার বা তার বাক্সে লেখা কনজিউমার নম্বর, এত কাছ থেকে যাতে পড়া যায়", "বেরোনোর আগে: গরম জলের কলে জল গরম আসা উচিত, তারপর গিজার অফ করুন। যা চালিয়েছেন সব বন্ধ করুন, সব কল বন্ধ করুন, মেইন সুইচ মালিক যেমন বলেছেন তেমন রাখুন, আর তালা দেওয়া দেখান"],
       tips: "ফোনটা আড়াআড়ি, বুকের উচ্চতায় ধরে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না।",
       start: "রেকর্ডিং শুরু করুন", again: "আবার রেকর্ড করুন", stop: "থামান",
-      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
+      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "সব ঘর দেখানো হয়েছে তো? থামালে এই ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান", redo: "মুছে আবার রেকর্ড করুন", redoSure: "এই রেকর্ডিং মুছে দেবেন?", redoSub: "ভিডিও আর তার ছবি এই ফোন থেকে মুছে যাবে, অফিসে যাবে না। আপনি দরজায় যাচাই করা অবস্থাতেই থাকবেন, তাই সদর দরজা থেকে আবার শুরু করতে পারবেন। অফিস দেখতে পাবে যে একটা রেকর্ডিং মোছা হয়েছে।", redoYes: "হ্যাঁ, মুছে দিন", redoNo: "না, ফিরে যান", redoDone: "রেকর্ডিং মুছে দেওয়া হয়েছে", redoDoneSub: "আপনি এখনও যাচাই করা অবস্থায় আছেন। সদর দরজা থেকে আবার শুরু করতে রেকর্ডিং শুরু করুন চাপুন।",
       saved: "ভিডিও ফোনে সেভ হয়েছে", savedSub: "এবার এটা অফিসে যাবে। পাতাটা খোলা রাখুন।", ok: "ঠিক আছে",
       minutes: "মিনিট", autoStop: `${MAX_MIN} মিনিট হয়ে গেছে, তাই রেকর্ডিং থেমে গেছে।`,
       hintCode: "সদর দরজা থেকে শুরু করুন", hintWalk: "ধীরে হাঁটুন, প্রতিটা দেওয়ালে ৩ সেকেন্ড থামুন",
@@ -68,7 +68,7 @@
       steps: ["Visit in daylight. Before you touch any switch, smell for gas. Switch the main on only if the owner said yes on the call at the door", "Show the front door and its lock from outside, then go in. Switch the geyser on", "Room by room: ceiling and corners, walls, floor, windows and doors. Hold still 3 seconds on each", "Switch on every light and fan, one by one, fans at full speed. Plug your own charger into every socket. MCB box: look only, every switch should be up", "AC: on with the remote in cool mode, cold air within 2 minutes, then off. Fridge, washing machine, TV, microwave, chimney, inverter: on, check, off. Leave the fridge as you found it", "Open every tap, shower and health faucet, then close it tight. Flush every toilet. Pour water into every sink and floor drain. Run the flat's own pump for a minute, never the building's", "Gas, look only: regulator or main valve off, every knob off, the hose not cracked and its date not passed, no smell. Never turn the gas on or light the stove", "Open, shut and lock every door and window. Try the grills, mosquito nets and every key", "Look for rat droppings, cockroaches, bird nests and droppings: kitchen cupboards, corners, the balcony", "Dust in each room: wipe a shelf with one finger and say it, like “Bedroom: some dust”. You mark it 1, 2 or 3 after recording", "At the electric meter, tap Photo, then Meter: get the meter reading and the consumer number on the meter or its box, close enough to read", "Before you leave: the hot tap should run warm, then switch the geyser off. Switch off what you switched on, close every tap, leave the main as the owner said, and show the door being locked"],
       tips: "Hold the phone sideways at chest height and walk slowly. Stay inside the home. Record everything in one go, without stopping.",
       start: "Start recording", again: "Record again", stop: "Stop",
-      sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going",
+      sure: "Finish recording?", sureSub: "Have you shown every room? Stopping ends this video.", yesStop: "Yes, finish", noGo: "No, keep going", redo: "Delete and record again", redoSure: "Delete this recording?", redoSub: "The video and its photos are deleted from this phone and never sent. You stay checked in, so you can start again from the front door. The office sees that a recording was deleted.", redoYes: "Yes, delete it", redoNo: "No, go back", redoDone: "Recording deleted", redoDoneSub: "You're still checked in. Press Start recording to begin again from the front door.",
       saved: "Video saved on the phone", savedSub: "Now it goes to the office. Keep this page open.", ok: "OK",
       minutes: "min", autoStop: `It reached ${MAX_MIN} minutes, so recording stopped.`,
       hintCode: "Start at the front door", hintWalk: "Walk slowly, stop 3 seconds on each wall",
@@ -124,6 +124,7 @@
   const putChunk = (id, seq, blob) => tx("chunks", "readwrite", (s) => { s.put(blob, `${id}:${String(seq).padStart(6, "0")}`); });
   const chunksOf = (id) => tx("chunks", "readonly", async (s, set) =>
     set(await req(s.getAll(IDBKeyRange.bound(`${id}:`, `${id}:￿`)))));
+  const dropRec = (id) => tx("recs", "readwrite", (s) => { s.delete(id); });
   const dropChunks = (id) => tx("chunks", "readwrite", (s) => { s.delete(IDBKeyRange.bound(`${id}:`, `${id}:￿`)); });
 
   // ---------- Addresses ----------
@@ -353,7 +354,14 @@
       scope: photoTransport.scope, owner: bookingId, recKey: id,
       onStop: () => sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
         <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
-        <button class="btn ghost" id="really">${t("yesStop")}</button>`, () => $("#really").onclick = () => { closeSheet(); finish(false); }),
+        <button class="btn ghost" id="really">${t("yesStop")}</button>
+        <button class="btn ghost" id="redo" style="color:#b3261e;border-color:#b3261e">🗑️ ${t("redo")}</button>`, () => {
+        $("#really").onclick = () => { closeSheet(); finish(false); };
+        // A botched recording: a second, plain question before anything is deleted.
+        $("#redo").onclick = () => sheet(`<h1>${t("redoSure")}</h1><p>${t("redoSub")}</p>
+          <button class="btn" data-act="close" style="background:var(--green)">${t("redoNo")}</button>
+          <button class="btn ghost" id="redo-yes" style="color:#b3261e;border-color:#b3261e">${t("redoYes")}</button>`, () => $("#redo-yes").onclick = () => { closeSheet(); finish(false, true); });
+      }),
       onPhoto: () => window.MBWalk.pump(photoTransport),
     });
     const cam = ui.el;
@@ -386,13 +394,27 @@
     item.start = await startLoc;
 
     let ending = false;
-    async function finish(auto) {
+    async function finish(auto, discard = false) {
       if (ending) return; ending = true;
       clearInterval(tick);
       const endLoc = where();
       await new Promise((res) => { rec.onstop = res; try { rec.stop(); } catch { res(); } });
       stream.getTracks().forEach((x) => x.stop());
       await saving;
+      if (discard) {
+        // Deleted to record again: nothing of it is sent. The office gets a note of it, and the
+        // sakha stays checked in at the door.
+        const duration = Math.round((Date.now() - t0) / 1000);
+        await dropChunks(id); await dropRec(id); await ui.settle?.();
+        const photos = await window.MBWalk.discard(id, photoTransport);
+        document.removeEventListener("visibilitychange", onVis);
+        window.removeEventListener("beforeunload", onLeave);
+        try { await lock?.release(); } catch { /* fine */ }
+        ui.close(); closeSheet();
+        if (!DEMO) api("discarded", { booking_id: bookingId, rec_key: id, mime: item.mime, started_at: item.started_at, duration_s: duration, bytes: item.bytes, photos, ...(item.start || {}) }).catch(() => {});
+        sheet(`<div class="big-ok">🗑️</div><h1>${t("redoDone")}</h1><p>${t("redoDoneSub")}</p><button class="btn" data-act="close-visit" data-id="${esc(bookingId)}">${t("ok")}</button>`);
+        return;
+      }
       item.ended_at = new Date().toISOString();
       item.duration_s = Math.round((Date.now() - t0) / 1000);
       item.end = await endLoc;
@@ -684,6 +706,7 @@
     if (act === "home") return home();
     if (act === "close") return closeSheet();
     if (act === "close-home") { closeSheet(); return renderHome(); }
+    if (act === "close-visit") { closeSheet(); return renderVisit(a.dataset.id); }
     if (act === "mobile") { mobileOK = true; wake?.(); pump(); }
     if (act === "retry") { wake?.(); pump(); window.MBWalk.pump(photoTransport); }
     if (act === "telegram") return openTelegram(a);

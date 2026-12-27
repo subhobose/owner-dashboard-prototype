@@ -204,25 +204,16 @@ const shares = log.filter((e) => e.t === "share").map((e) => e.email);
 ok(shares.includes("owner.a@example.test") && shares.includes("admin@example.test") && log.filter((e) => e.t === "share").every((e) => e.notify === "false"),
   "shared view-only with the owner and the admin, with no email from Google");
 const vmail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /walkthrough video/.test(e.subject)));
-ok(/Your sakha's video of .* plays right there/.test(vmail?.text ?? "") && !/Google Drive/.test(vmail?.text ?? ""), "owner is emailed that their sakha's video is ready to play on the booking page");
+ok(/Your sakha's video of .* is on your booking page now\. Press Play there to watch it in Google Drive/.test(vmail?.text ?? ""), "owner is emailed that their sakha's video is ready on the booking page, to watch in Google Drive");
 ok((await admin.from("bookings").select("status").eq("id", bk.id).single()).data.status === "visited", "booking moves to visited");
 const play = await owner.functions.invoke("video-access", { body: { action: "play", video_id: vrow.id } });
 ok(play.data?.kind === "drive" && play.data.embed === `https://drive.google.com/file/d/${vrow.drive_file_id}/preview`, "owner's play gives Drive's player for that file");
+ok(play.data.open === `https://drive.google.com/file/d/${vrow.drive_file_id}/view` && !play.data.url && play.data.as === "owner.a@example.test",
+  "owner's play opens the file in Google Drive, for the address it's shared with, with no stream through our server");
 {
-  const su = new globalThis.URL(play.data.url); const local = FN + "/video-access" + su.search;
-  ok(/\/functions\/v1\/video-access\?v=/.test(play.data.url) && su.searchParams.get("v") === vrow.id, "owner's play also gives a signed stream address for the site's own player");
-  const part = await fetch(local, { headers: { Range: "bytes=0-99" } });
-  const pb = Buffer.from(await part.arrayBuffer());
-  ok(part.status === 206 && pb.length === 100 && pb.equals(video.subarray(0, 100)) && part.headers.get("content-range") === `bytes 0-99/${video.length}`
-    && part.headers.get("accept-ranges") === "bytes" && /^video\//.test(part.headers.get("content-type") || ""), "the stream serves the asked-for part of the video, with no sign-in");
-  const tail = await fetch(local, { headers: { Range: `bytes=${video.length - 10}-` } });
-  ok(tail.status === 206 && Buffer.from(await tail.arrayBuffer()).equals(video.subarray(video.length - 10)), "and the end of it, for seeking");
-  const forged = new globalThis.URL(local); forged.searchParams.set("e", String(Number(forged.searchParams.get("e")) + 3600));
-  ok((await fetch(forged)).status === 404, "a changed expiry breaks the signature");
-  const other = new globalThis.URL(local); other.searchParams.set("v", crypto.randomUUID());
-  ok((await fetch(other)).status === 404, "the signature only works for its own video");
-  const ml = (await mockLog()).filter((e) => e.t === "media");
-  ok(ml.length >= 2 && ml.every((e) => e.auth === "Bearer at2") && ml[0].range === "bytes=0-99", "the server fetches from Drive as the storage account, passing the range on");
+  const media0 = (await mockLog()).filter((e) => e.t === "media").length;
+  const old = await fetch(FN + "/video-access?v=" + vrow.id + "&e=9999999999&s=x", { headers: { Range: "bytes=0-99" } });
+  ok(old.status === 410 && (await mockLog()).filter((e) => e.t === "media").length === media0, "the old stream address is retired and nothing is fetched from Drive");
 }
 const b2 = await signIn("owner.b@example.test");
 const steal = await b2.functions.invoke("video-access", { body: { action: "play", video_id: vrow.id } });

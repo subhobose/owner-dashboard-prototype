@@ -83,7 +83,7 @@ export function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; 
     }
     case "video_ready":
       return { to: "owner", subject: `The walkthrough video of ${placeName(p)} is ready`, ...emailBody(`Your walkthrough video is ready`, [
-        `Your sakha's video of ${placeName(p)} is on your booking page now, and plays right there. The one-page summary follows within 48 hours.`,
+        `Your sakha's video of ${placeName(p)} is on your booking page now. Press Play there to watch it in Google Drive. The one-page summary follows within 48 hours.`,
       ].filter(Boolean), { text: "Watch the video", url: page }) };
     case "report_ready":
       return { to: "owner", subject: `Your inspection summary for ${placeName(p)} is ready`, ...emailBody(`Your inspection summary is ready`, [

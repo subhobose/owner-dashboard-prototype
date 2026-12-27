@@ -1,8 +1,8 @@
 // The recording screen shared by the sakha's visit page (inspect.html) and the applicant phone test
 // (phone-test.html). Each page still records and uploads its own video; this file draws what's on
 // top of the camera and handles the photos:
-//   • the room the sakha is in, picked in any order (a visit has room types and "another bedroom";
-//     the phone test has just Room 1 and Room 2), and a reminder to say out loud what they see;
+//   • the room the sakha is in, picked in any order from the room types, with "another bedroom" and
+//     the like (the phone test has the same rooms as a real visit), and a reminder to say out loud what they see;
 //   • one Photo button that takes a still from the live camera without stopping the recording,
 //     tagged with the room and the second in the video. Right after, one tap marks it Problem
 //     (the default) or Meter, so the office still gets its meter reading photos apart;
@@ -96,7 +96,7 @@
     const secs = () => Math.floor((Date.now() - t0) / 1000);
     const marks = [];
     const used = {};                 // room type → how many of it so far
-    let room = test ? "Room 1" : "Entrance";
+    let room = "Entrance";
     used[typeOf(room)] = 1;
     marks.push({ r: room, s: 0 });
     let count = 0;
@@ -140,13 +140,12 @@
     };
 
     const drawRooms = () => {
-      const list = test ? ["Room 1", "Room 2"] : TYPES;
       const cur = typeOf(room);
-      $("#rooms", cam).innerHTML = list.map((x) => {
-        const on = test ? x === room : x === cur;
-        const label = test ? roomName(x, lang()) : (on ? roomName(room, lang()) : roomName(x, lang()));
+      $("#rooms", cam).innerHTML = TYPES.map((x) => {
+        const on = x === cur;
+        const label = on ? roomName(room, lang()) : roomName(x, lang());
         return `<button type="button" class="chip${on ? " on" : ""}" data-room="${esc(x)}">${on ? "📍 " : ""}${esc(label)}</button>`;
-      }).join("") + (!test && MANY.has(cur) ? `<button type="button" class="chip add" data-room-add="${esc(cur)}">${esc(L().another(roomName(cur, lang())))}</button>` : "");
+      }).join("") + (MANY.has(cur) ? `<button type="button" class="chip add" data-room-add="${esc(cur)}">${esc(L().another(roomName(cur, lang())))}</button>` : "");
       $("#talk", cam).textContent = "🗣️ " + L().talk;
     };
     const go = (next) => {
@@ -165,7 +164,6 @@
         return go(`${ty} ${used[ty]}`);
       }
       const x = b.dataset.room;
-      if (test) return go(x);
       if (typeOf(room) === x) return;
       // Back to a room type seen before: the last one of it.
       if (!used[x]) used[x] = 1;
@@ -341,6 +339,19 @@
       }
     } finally { pumping[transport.scope] = false; transport.changed?.(); }
   }
+  // A recording the sakha deleted to record again: its photos go too, from the phone and, where
+  // already sent, from the office.
+  async function discard(recKey, transport) {
+    let n = 0;
+    for (const p of await all()) {
+      if (p.rec_key !== recKey || p.status === "removed" || p.status === "removing") continue;
+      n++;
+      if (p.status === "done") p.status = "removing"; else { p.status = "removed"; p.blob = null; }
+      await put(p);
+    }
+    pump(transport);
+    return n;
+  }
   // How many photos of this recording (or of everything in a scope) are sent.
   async function stats(match) {
     const list = (await all()).filter((p) => match(p) && p.status !== "removed" && p.status !== "removing");
@@ -352,5 +363,5 @@
     for (const p of await all()) if ((p.status === "done" || p.status === "rejected") && (p.sent_at || p.created) < old) await drop(p.client_id);
   }
 
-  window.MBWalk = { overlay, review, pump, stats, tidy, roomName, W, _all: all };
+  window.MBWalk = { overlay, review, pump, stats, tidy, discard, roomName, W, _all: all };
 })();

@@ -1024,35 +1024,32 @@
       <p class="muted small" style="margin:0 0 10px">Recorded in one take by your sakha${inspName ? ", " + esc(inspName) + "," : ""} straight from their phone. It's yours to watch any time.</p>
       ${videos.map((v) => `<div class="walk-row" data-video="${esc(v.id)}">
         <div class="small"><b>${esc(fmtWhen(v.started_at, tz))}</b>${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}</div>
-        <button class="btn btn-primary" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button></div>`).join("")}
+        <button class="btn btn-primary" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}"${v.storage === "drive" ? ' data-drive="1"' : ""} style="margin-top:8px">▶ Play</button></div>`).join("")}
     </div>`;
   }
-  async function playWalk(btn) {
+  // at: seconds into the video to start from (a photo or room chip), or 0.
+  const driveAt = (url, at) => at > 0 ? url + "?t=" + Math.floor(at) : url;
+  async function playWalk(btn, at = 0) {
     btn.disabled = true;
+    // A Drive video opens in Google Drive itself, so none of it passes through our server. The tab is
+    // opened now, while the tap still counts, or the browser would block it after the wait.
+    const tab = btn.dataset.drive ? window.open("", "_blank") : null;
     const { data, error } = await sb.functions.invoke("video-access", { body: btn.dataset.test ? { action: "test_play", test_id: btn.dataset.id } : { action: "play", video_id: btn.dataset.id } });
-    if (error || !data || !(data.url || data.embed)) {
+    if (error || !data || !(data.url || data.open)) {
+      try { tab && tab.close(); } catch (e) {}
       let msg = "Couldn't open the video.";
       try { const j = await error.context.json(); if (j.error) msg = j.error; } catch (e) {}
       toast(msg); btn.disabled = false; return;
     }
-    // Kept on Google Drive: streamed through our server into the site's own player, so no Google sign-in is needed.
-    if (data.kind === "drive" && data.url) {
-      const host = btn.parentElement;
-      btn.outerHTML = `<div class="video-box" style="margin-top:8px"><video controls playsinline preload="metadata" src="${esc(data.url)}"></video></div>
-        <p class="small muted walk-fallback" style="margin:6px 0 0">Doesn't play? <a href="${esc(data.open)}" target="_blank" rel="noopener noreferrer">Open it in Google Drive</a>${data.shared_with ? " (signed in to Google as " + esc(data.shared_with) + ")" : ""}.</p>`
-        + (data.share_error ? `<p class="small" style="margin:6px 0 0;color:var(--bad,#b3261e)">Not shared with the owner yet: ${esc(data.share_error)}</p>` : "");
-      const vid = host && host.querySelector("video");
-      if (vid) { vid.play().catch(() => {}); vid.addEventListener("error", () => { const f = host.querySelector(".walk-fallback"); if (f) f.classList.remove("muted"); }); }
-      return;
-    }
-    // Older answer with no stream address: Drive's own player, for the Google address it's shared with.
     if (data.kind === "drive") {
-      const who = data.shared_with ? `signed in to Google as <b>${esc(data.shared_with)}</b>` : "signed in to Google with the address the video is shared with";
-      btn.outerHTML = `<div class="video-box drive-box" style="margin-top:8px"><iframe src="${esc(data.embed)}" allow="autoplay; fullscreen" allowfullscreen title="Walkthrough video"></iframe></div>
-        <p class="small muted" style="margin:6px 0 0">Plays in Google Drive while you're ${who}. If it asks you to sign in or request access, <a href="${esc(data.open)}" target="_blank" rel="noopener noreferrer">open it in Drive</a> and switch to that account.</p>`
+      if (tab) { try { tab.opener = null; tab.location.href = driveAt(data.open, at); } catch (e) {} }
+      const who = data.as ? ` Sign in to Google as <b>${esc(data.as)}</b> if it asks.` : "";
+      btn.outerHTML = `<a class="btn btn-primary" data-drive-open href="${esc(data.open)}" target="_blank" rel="noopener noreferrer" style="margin-top:8px">▶ Watch in Google Drive</a>
+        <p class="small muted" style="margin:6px 0 0">It opens in Google Drive, or its app on a phone.${who} A video sent in the last hour may still be getting ready there.</p>`
         + (data.share_error ? `<p class="small" style="margin:6px 0 0;color:var(--bad,#b3261e)">Not shared with the owner yet: ${esc(data.share_error)}</p>` : "");
       return;
     }
+    try { tab && tab.close(); } catch (e) {}
     const canPlay = document.createElement("video").canPlayType(data.mime || btn.dataset.mime);
     btn.outerHTML = `<div class="video-box" style="margin-top:8px"><video controls playsinline preload="metadata" src="${esc(data.url)}"></video></div>`
       + (canPlay ? "" : `<p class="small" style="margin:6px 0 0">If it doesn't play here, <a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">download the video</a> and open it on a computer.</p>`);
@@ -1070,15 +1067,15 @@
         const near = start && ref.length ? Math.min(...ref.map((x) => metres(start, { lat: x.start_lat, lng: x.start_lng }))) : null;
         const dayOff = Math.abs(Date.parse(v.started_at) - Date.parse(b.visit_date + "T06:30:00Z")) > 2 * 864e5;
         return `<div data-walk="1" data-rec="${esc(v.rec_key || v.id)}" style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${v.status === "ready" ? "green" : "grey"}">${v.status === "ready" ? "Uploaded" : v.status === "uploading" ? "Uploading" : "Dropped"}</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${v.status === "ready" ? "green" : "grey"}">${v.status === "ready" ? "Uploaded" : v.status === "uploading" ? "Uploading" : String(v.object_key || "").startsWith("discarded/") ? "Deleted by the sakha" : "Dropped"}</span>
             <b class="small">${esc(fmtWhen(v.started_at))} IST</b><span class="muted small">phone clock${v.duration_s ? " · " + esc(mins(v.duration_s)) : ""}${v.bytes ? " · " + Math.round(v.bytes / 1048576) + " MB" : ""}</span></div>
-          <div class="small" style="margin-top:6px">Upload ${v.completed_at ? "finished " + esc(fmtWhen(v.completed_at)) : "started " + esc(fmtWhen(v.received_at))} IST (our clock)</div>
+          <div class="small" style="margin-top:6px">${String(v.object_key || "").startsWith("discarded/") ? `Deleted on the phone to record again at ${esc(fmtWhen(v.received_at))} IST (our clock). Nothing of it was sent.` : `Upload ${v.completed_at ? "finished " + esc(fmtWhen(v.completed_at)) : "started " + esc(fmtWhen(v.received_at))} IST (our clock)`}</div>
           <div class="small">${start ? `Start: <a href="${esc(mapLink(start.lat, start.lng))}" target="_blank" rel="noopener noreferrer">map</a>${v.start_accuracy_m ? " ±" + Math.round(v.start_accuracy_m) + " m" : ""}` : "Start: no location"}
             · ${end ? `End: <a href="${esc(mapLink(end.lat, end.lng))}" target="_blank" rel="noopener noreferrer">map</a>${start ? " (" + distText(metres(start, end)) + " from start)" : ""}` : "End: no location"}</div>
           ${near != null ? `<div class="small ${near > 300 ? "" : "muted"}">${near > 300 ? "⚠ " : ""}${distText(near)} from earlier recordings at this place</div>` : ""}
           ${dayOff ? `<div class="small">⚠ Recorded more than 2 days from the visit date</div>` : ""}
           ${!start && !end ? `<div class="small">⚠ The phone gave no location</div>` : ""}
-          ${v.status === "ready" ? `<button class="btn btn-accent" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}" style="margin-top:8px">▶ Play</button>` : ""}
+          ${v.status === "ready" ? `<button class="btn btn-accent" data-act="play-walk" data-id="${esc(v.id)}" data-mime="${esc(v.mime)}"${v.storage === "drive" ? ' data-drive="1"' : ""} style="margin-top:8px">▶ Play</button>` : ""}
           ${v.status === "ready" ? roomChips(v.room_marks, v.rec_key || v.id) : ""}
         </div>`;
       }).join("")}
@@ -1130,6 +1127,11 @@
     const at = Number(btn.dataset.at) || 0;
     const box = [...document.querySelectorAll("[data-walk][data-rec]")].find((x) => x.dataset.rec === btn.dataset.rec);
     if (!box) { toast("That recording isn't on this page."); return; }
+    // A Drive recording opens in Google Drive at that moment.
+    const driveLink = box.querySelector("[data-drive-open]");
+    if (driveLink) { window.open(driveAt(driveLink.href, at), "_blank", "noopener"); return; }
+    const drivePlay = box.querySelector('[data-act="play-walk"][data-drive]');
+    if (drivePlay) { await playWalk(drivePlay, at); return; }
     let vid = box.querySelector("video");
     if (!vid) {
       const play = box.querySelector('[data-act="play-walk"]');
@@ -1428,7 +1430,7 @@
         document.querySelectorAll(".f-thumbs[data-photos]").forEach((el) => { el.innerHTML = findingThumbs(el.dataset.photos.split(",")); });
       });
     }
-    const { data: vids } = await sb.from("visit_videos").select("id, started_at, duration_s, mime").eq("booking_id", b.id).eq("status", "ready").order("started_at");
+    const { data: vids } = await sb.from("visit_videos").select("id, started_at, duration_s, mime, storage").eq("booking_id", b.id).eq("status", "ready").order("started_at");
     const ws = document.getElementById("walk-slot");
     if (ws && vids && vids.length) ws.innerHTML = walkCard(vids, insp && insp.name, myTz());
   }
@@ -2298,7 +2300,7 @@
         <div class="small"><b>${x.name ? esc(x.name) : `<span class="muted">No name yet</span>`}</b> ${state(x)}</div>
         <div class="muted small">Link made ${esc(fmtDate(x.created_at))}${x.completed_at ? ` · recorded ${esc(fmtDate(x.started_at || x.completed_at))}` : x.status !== "ready" && Date.parse(x.expires_at) >= now ? ` · works until ${esc(new Date(x.expires_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))}` : ""}</div>
         ${x.started_at ? `<div class="small">${x.duration_s ? esc(mins(x.duration_s)) : "?"}${x.width ? ` · ${x.width}×${x.height}${x.frame_rate ? ` at ${Math.round(x.frame_rate)} fps` : ""}` : ""}${x.bytes ? ` · ${Math.round(x.bytes / 1048576)} MB` : ""}${x.device ? ` · ${esc(x.device)}` : ""}</div>` : ""}
-        ${x.status === "ready" ? `<button class="btn btn-primary" data-act="play-walk" data-test="1" data-id="${esc(x.id)}" data-mime="${esc(x.mime || "")}" style="margin-top:8px">▶ Play</button>` : ""}
+        ${x.status === "ready" ? `<button class="btn btn-primary" data-act="play-walk" data-test="1" data-id="${esc(x.id)}" data-mime="${esc(x.mime || "")}"${x.storage === "drive" ? ' data-drive="1"' : ""} style="margin-top:8px">▶ Play</button>` : ""}
         ${x.status === "ready" ? roomChips(x.room_marks, x.id) : ""}
         ${x.started_at ? `<div class="test-photos" data-test-photos="${esc(x.id)}" style="margin-top:8px"></div>` : ""}
         <button class="btn btn-ghost small" type="button" data-act="test-del" data-id="${esc(x.id)}" style="margin-top:8px">Delete</button>
@@ -2326,7 +2328,7 @@
       sb.from("bookings").select("inspector_id, status").not("inspector_id", "is", null).neq("status", "cancelled").then((r) => r.data || []),
       sb.rpc("sakha_stats").then((r) => r.data || []),
       sb.from("sakha_feedback").select("inspector_id, stars, liked, comment, created_at, bookings(ref)").not("stars", "is", null).order("created_at", { ascending: false }).limit(500).then((r) => r.data || []),
-      sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera, room_marks")
+      sb.from("camera_tests").select("id, name, created_at, expires_at, opened_at, status, mime, storage, started_at, completed_at, bytes, duration_s, width, height, frame_rate, device, camera, room_marks")
         .order("created_at", { ascending: false }).limit(50).then((r) => r.data || []),
       sb.functions.invoke("video-access", { body: { action: "test_share" } }).then((r) => r.data || null).catch(() => null),
     ]);

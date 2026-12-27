@@ -20,7 +20,7 @@
       show: "What to show", steps: ["Film in daylight, with every light switched on", "Start at your front door, then go in", "Walk slowly, phone at chest height. Stay inside", "In each room, hold still 3 seconds on each wall, corner and the ceiling", "Go close to small writing, like a meter or a label, and hold still", "Say out loud what you're showing as you go"],
       tips: "Hold the phone sideways. Record in one go, without stopping. Keep this page open until the video is sent.",
       start: "Start recording", stop: "Stop", camOnly: "Uses your camera live. You can't send a saved video.",
-      sure: "Finish recording?", sureSub: "Stopping ends the test video.", yesStop: "Yes, finish", noGo: "No, keep going",
+      sure: "Finish recording?", sureSub: "Stopping ends the test video.", yesStop: "Yes, finish", noGo: "No, keep going", redo: "Delete and record again", redoSure: "Delete this recording?", redoSub: "The video and its photos are deleted from this phone and not sent. Then you can record your test again.", redoYes: "Yes, delete it", redoNo: "No, go back",
       recorded: "Your video", sending: "Sending…", sent: "Sent to mamaBARI ✓", sentSub: "Thank you. We'll watch it and get back to you.",
       waitNet: "No internet. It will send by itself when the net is back.", failed: "Couldn't send. It will try again by itself shortly.", retry: "Try again", keepOpen: "Don't close this page until it says sent.",
       notSetUp: "mamaBARI can't take videos right now. Your video is safe on this phone: open this link again later.",
@@ -40,7 +40,7 @@
       show: "যা যা দেখাতে হবে", steps: ["দিনের আলোয় ভিডিও করুন, সব লাইট জ্বালিয়ে", "সদর দরজা থেকে শুরু করুন, তারপর ভেতরে ঢুকুন", "ফোন বুকের উচ্চতায় রেখে ধীরে হাঁটুন। বাড়ির ভেতরেই থাকুন", "প্রতিটা ঘরে, প্রতিটা দেওয়াল, কোণ আর সিলিংয়ে ৩ সেকেন্ড ফোন স্থির রাখুন", "ছোট লেখার কাছে যান, যেমন মিটার বা লেবেল, আর ফোন স্থির রাখুন", "যা দেখাচ্ছেন, জোরে বলে যান"],
       tips: "ফোনটা আড়াআড়ি ধরুন। একবারেই পুরোটা রেকর্ড করুন, মাঝে থামাবেন না। ভিডিও পাঠানো শেষ না হওয়া পর্যন্ত পাতাটা খোলা রাখুন।",
       start: "রেকর্ডিং শুরু করুন", stop: "থামান", camOnly: "সরাসরি ক্যামেরা চালু হবে। আগে তোলা ভিডিও পাঠানো যাবে না।",
-      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "থামালে পরীক্ষার ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান",
+      sure: "রেকর্ডিং শেষ করবেন?", sureSub: "থামালে পরীক্ষার ভিডিও শেষ।", yesStop: "হ্যাঁ, শেষ", noGo: "না, চালিয়ে যান", redo: "মুছে আবার রেকর্ড করুন", redoSure: "এই রেকর্ডিং মুছে দেবেন?", redoSub: "ভিডিও আর তার ছবি এই ফোন থেকে মুছে যাবে, পাঠানো হবে না। তারপর আবার পরীক্ষার ভিডিও রেকর্ড করতে পারবেন।", redoYes: "হ্যাঁ, মুছে দিন", redoNo: "না, ফিরে যান",
       recorded: "আপনার ভিডিও", sending: "পাঠানো হচ্ছে…", sent: "mamaBARI-তে পৌঁছে গেছে ✓", sentSub: "ধন্যবাদ। আমরা দেখে আপনাকে জানাব।",
       waitNet: "ইন্টারনেট নেই। নেট এলে নিজে থেকেই পাঠাবে।", failed: "পাঠানো যায়নি। একটু পরে নিজে থেকে আবার চেষ্টা করবে।", retry: "আবার চেষ্টা করুন", keepOpen: "পৌঁছে গেছে না লেখা পর্যন্ত পাতাটা বন্ধ করবেন না।",
       notSetUp: "mamaBARI এখন ভিডিও নিতে পারছে না। ভিডিও এই ফোনেই আছে: পরে লিঙ্কটা আবার খুলুন।",
@@ -93,6 +93,7 @@
   const getRec = () => tx("recs", "readonly", async (s, set) => set(await rq(s.get(KEY))));
   const putChunk = (seq, blob) => tx("chunks", "readwrite", (s) => { s.put(blob, `${KEY}:${String(seq).padStart(6, "0")}`); });
   const chunks = () => tx("chunks", "readonly", async (s, set) => set(await rq(s.getAll(IDBKeyRange.bound(`${KEY}:`, `${KEY}:￿`)))));
+  const dropRec = () => tx("recs", "readwrite", (s) => { s.delete(KEY); });
   const dropChunks = () => tx("chunks", "readwrite", (s) => { s.delete(IDBKeyRange.bound(`${KEY}:`, `${KEY}:￿`)); });
 
   // ---------- Talking to mamaBARI ----------
@@ -243,7 +244,7 @@
       device: await deviceName(), camera: (track?.label || "").slice(0, 120), width: st.width || null, height: st.height || null, frame_rate: st.frameRate || null };
     await putRec(rec);
 
-    // The same recording screen as a real visit (walkcam.js), with just Room 1 and Room 2.
+    // The same recording screen as a real visit (walkcam.js), with the same rooms.
     const recKey = KEY;
     const ui = window.MBWalk.overlay({
       stream, lang: () => lang, mode: "test", target: 0, hint: t("hint1"), stopLabel: t("stop"),
@@ -251,8 +252,15 @@
       onStop: () => {
         sheet(`<h1>${t("sure")}</h1><p>${t("sureSub")}</p>
           <button class="btn" data-act="close" style="background:var(--green)">${t("noGo")}</button>
-          <button class="btn ghost" id="really">${t("yesStop")}</button>`);
+          <button class="btn ghost" id="really">${t("yesStop")}</button>
+          <button class="btn ghost" id="redo" style="color:#b3261e;border-color:#b3261e">🗑️ ${t("redo")}</button>`);
         $("#really").onclick = () => finish(false);
+        $("#redo").onclick = () => {
+          sheet(`<h1>${t("redoSure")}</h1><p>${t("redoSub")}</p>
+            <button class="btn" data-act="close" style="background:var(--green)">${t("redoNo")}</button>
+            <button class="btn ghost" id="redo-yes" style="color:#b3261e;border-color:#b3261e">${t("redoYes")}</button>`);
+          $("#redo-yes").onclick = () => finish(false, true);
+        };
       },
       onPhoto: () => window.MBWalk.pump(photoTransport),
     });
@@ -283,12 +291,24 @@
     mr.start(4000);
 
     let ending = false;
-    async function finish() {
+    async function finish(auto, discard = false) {
       if (ending) return; ending = true;
       clearInterval(tick);
       await new Promise((res) => { mr.onstop = res; try { mr.stop(); } catch { res(); } });
       stream.getTracks().forEach((x) => x.stop());
       await saving;
+      if (discard) {
+        // Deleted to record again: nothing of it is sent, and the test can be recorded afresh.
+        await dropChunks(); await dropRec(); await ui.settle?.();
+        await window.MBWalk.discard(KEY, photoTransport);
+        rec = null;
+        document.removeEventListener("visibilitychange", onVis);
+        window.removeEventListener("beforeunload", onLeave);
+        try { await lock?.release(); } catch { /* fine */ }
+        ui.close(); closeSheet();
+        draw();
+        return;
+      }
       rec.duration_s = Math.round((Date.now() - t0) / 1000);
       rec.rooms = ui.marks.slice(0, 100);
       rec.status = "saved";
@@ -340,7 +360,7 @@
   // ---------- Sending ----------
   let pumping = false, wake = null;
   const sleep = (ms) => new Promise((res) => { const h = setTimeout(res, ms); wake = () => { clearTimeout(h); res(); }; });
-  const setProg = (state, sent = prog.sent, total = prog.total) => { prog = { state, sent, total }; if (!$(".cam")) drawSending(); };
+  const setProg = (state, sent = prog.sent, total = prog.total) => { prog = { state, sent, total }; if (!document?.body) return; if (!$(".cam")) drawSending(); };
 
   async function pump() {
     if (pumping) return; pumping = true;

@@ -131,6 +131,30 @@ p.d.getElementById("door-code").value = bk.visit_code;
 p.d.querySelector("#code-form button").click();
 ok(await until(() => p.text().includes("Checked in at the door") && !p.d.querySelector(`[data-record="${bk.id}"]`).disabled), "the right code checks them in and unlocks Record");
 
+// 3a. A botched recording: deleted on the phone and recorded again, with nothing sent
+p.d.querySelector(`[data-record="${bk.id}"]`).click();
+await until(() => p.d.querySelector(".cam #stop"));
+await sleep(300);
+p.d.getElementById("photo").click();
+(await until(() => !p.d.getElementById("tag").hidden && p.d.querySelector('#tag [data-tag="photo"]'))).click();
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk.id)).data?.length === 1), "a photo from the botched recording reaches the office");
+p.d.getElementById("stop").click();
+ok(!!p.d.getElementById("redo"), "stopping offers to delete and record again");
+p.d.getElementById("redo").click();
+ok(!!p.d.getElementById("redo-yes") && p.text().includes("You stay checked in"), "deleting asks again first, and says they stay checked in");
+p.d.getElementById("redo-yes").click();
+ok(await until(() => p.text().includes("Recording deleted")), "the recording is deleted");
+{
+  const vv = await until(async () => (await admin.from("visit_videos").select("*").eq("booking_id", bk.id)).data?.find((v) => v.status === "discarded"));
+  ok(vv && vv.object_key.startsWith("discarded/") && vv.duration_s >= 0 && !(await admin.from("visit_videos").select("id").eq("booking_id", bk.id).neq("status", "discarded")).data.length,
+    "the office gets a note that a recording was deleted, and nothing of it was uploaded");
+  ok(await until(async () => (await admin.from("visit_photos").select("id").eq("booking_id", bk.id)).data?.length === 0), "its photo is taken back from the office too");
+  const kept = await new Promise((res) => { const r = indexedDB.open("mamabari-inspect"); r.onsuccess = () => { const c = r.result.transaction("chunks").objectStore("chunks").count(); c.onsuccess = () => res(c.result); }; });
+  ok(kept === 0, "and the phone's copy is gone");
+}
+p.d.querySelector('[data-act="close-visit"]').click();
+ok(await until(() => p.text().includes("Checked in at the door") && !p.d.querySelector(`[data-record="${bk.id}"]`).disabled), "they're still checked in and can record again");
+
 // 3. Record, stop, and it uploads by itself
 p.d.querySelector(`[data-record="${bk.id}"]`).click();
 ok(await until(() => p.d.querySelector(".cam #stop")), "the camera opens full screen with a big stop button");
@@ -165,7 +189,7 @@ puts.length = 0; holdPart = 0;
 p = await open("#k=" + KEY);
 const done2 = await until(async () => (await admin.from("visit_videos").select("status").eq("id", half.id).single()).data.status === "ready", 30000);
 ok(done2 && !puts.includes(1) && puts.includes(2), "reopening the page finishes the same upload without re-sending part 1 " + JSON.stringify(puts));
-ok((await admin.from("visit_videos").select("id").eq("booking_id", bk.id)).data.length === 2, "no duplicate recording was made");
+ok((await admin.from("visit_videos").select("id").eq("booking_id", bk.id).neq("status", "discarded")).data.length === 2, "no duplicate recording was made");
 
 // 4. A link that no longer works
 const bad = await open("#k=" + "x".repeat(43));
@@ -430,22 +454,33 @@ ok(await until(() => p.text().includes("Photos: 2 of 2 sent")), "the uploads car
 }
 ok(p.w.MBWalk.roomName("Kitchen", "bn") !== "Kitchen" && p.w.MBWalk.W.bn.photo === "ছবি: সমস্যা বা মিটার" && p.w.MBWalk.W.bn.meterTag === "মিটার" && p.w.MBWalk.W.bn.torchOn === "লাইট অন" && p.w.MBWalk.W.bn.meter === "মিটার রিডিং" && p.w.MBWalk.roomName("Meter", "bn") === "মিটার রিডিং", "rooms and buttons have Bengali words");
 
-// 8. The same screen on the applicant's 5-minute test, with just Room 1 and Room 2.
+// 8. The same screen on the applicant's test, with the same rooms as a real visit.
 const PK = tkey();
 const pRow = (await admin.from("camera_tests").insert({ key_hash: hash(PK) }).select().single()).data;
 pt = await open("#t=" + PK, "phone-test.html");
 await until(() => pt.d.getElementById("who"));
 pt.d.getElementById("who").value = "Photo Tester";
 pt.d.querySelector('[data-act="record"]').click();
+await until(() => pt.d.querySelector(".cam #stop")); await sleep(300);
+pt.d.getElementById("photo").click();
+(await until(() => !pt.d.getElementById("tag").hidden && pt.d.querySelector('#tag [data-tag="photo"]'))).click();
+await until(async () => (await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data?.length === 1);
+pt.d.getElementById("stop").click(); pt.d.getElementById("redo").click(); pt.d.getElementById("redo-yes").click();
+ok(await until(() => pt.d.getElementById("who") && !pt.d.querySelector(".cam")), "a test recording can be deleted, back to the start");
+ok(await until(async () => (await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data?.length === 0)
+  && (await admin.from("camera_tests").select("status").eq("id", pRow.id).single()).data.status !== "ready", "its photo is taken back and no video was sent");
+pt.d.getElementById("who").value = "Photo Tester";
+pt.d.querySelector('[data-act="record"]').click();
 ok(await until(() => pt.d.querySelector(".cam #rooms .chip")), "the test opens the same recording screen");
 const tchips = [...pt.d.querySelectorAll("#rooms .chip")].map((c) => c.textContent.replace("📍", "").trim());
-ok(tchips.join(",") === "Room 1,Room 2" && !pt.d.querySelector("[data-room-add]") && !pt.text().includes("/ 5:00"), "the test's rooms are just Room 1 and Room 2: " + tchips.join(", "));
+ok(tchips.join(",") === "Entrance,Living room,Bedroom,Kitchen,Bathroom,Balcony,Stairs and common area,Roof or outside,Other" && !pt.text().includes("/ 5:00"), "the test offers the same rooms as a real visit: " + tchips.join(", "));
 ok(pt.d.getElementById("torch").hidden, "a phone whose camera can't say it has a light gets no Light button");
 pt.d.getElementById("photo").click();
 (await until(() => !pt.d.getElementById("tag").hidden && pt.d.querySelector('#tag [data-tag="photo"]'))).click();
 await until(async () => (await admin.from("visit_photos").select("id").eq("test_id", pRow.id)).data?.length === 1);
 await sleep(2100);
-pt.d.querySelector('#rooms [data-room="Room 2"]').click();
+pt.d.querySelector('#rooms [data-room="Bedroom"]').click();
+ok(!!pt.d.querySelector('[data-room-add="Bedroom"]'), "and can add another bedroom, as on a visit");
 await sleep(600);
 pt.d.getElementById("photo").click();
 (await until(() => !pt.d.getElementById("tag").hidden && pt.d.querySelector('#tag [data-tag="photo"]'))).click();
@@ -456,9 +491,9 @@ const tsh = pt.d.querySelector("#walk-review .shot .note");
 tsh.value = "Crack near the switch"; tsh.dispatchEvent(new pt.w.Event("input", { bubbles: true }));
 pt.d.getElementById("review-send").click();
 const pDone = await until(async () => { const r = (await admin.from("camera_tests").select("*").eq("id", pRow.id).single()).data; return r.status === "ready" && r; }, 30000);
-ok(pDone && JSON.stringify(pDone.room_marks.map((m) => m.r)) === '["Room 1","Room 2"]', "the test video keeps when Room 2 started: " + JSON.stringify(pDone?.room_marks));
+ok(pDone && JSON.stringify(pDone.room_marks.map((m) => m.r)) === '["Entrance","Bedroom"]', "the test video keeps when the bedroom started: " + JSON.stringify(pDone?.room_marks));
 const tph = (await admin.from("visit_photos").select("*").eq("test_id", pRow.id).order("at_s")).data;
-ok(tph.length === 2 && tph[0].room === "Room 1" && tph[1].room === "Room 2" && tph[0].booking_id === null, "the test photos are kept with the test, by room");
+ok(tph.length === 2 && tph[0].room === "Entrance" && tph[1].room === "Bedroom" && tph[0].booking_id === null, "the test photos are kept with the test, by room");
 ok(await until(async () => (await admin.from("visit_photos").select("note").eq("test_id", pRow.id).eq("note", "Crack near the switch")).data.length === 1), "the note from the test's review reaches the office");
 ok(await until(() => pt.text().includes("Sent to mamaBARI") && pt.text().includes("Photos: 2 of 2 sent")), "the test page says the video and both photos were sent");
 pt.close();

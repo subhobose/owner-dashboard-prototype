@@ -307,6 +307,12 @@ ok(await a.until(() => text(a.d).includes("Add a sakha (property inspector)")), 
     ok(tr.textContent.includes("Room 2") && tr.textContent.includes("Crack by the switch") && tr.querySelector('[data-act="photo-jump"][data-at="75"]') && tr.querySelector('.ph-chapters [data-act="photo-jump"][data-at="70"]'),
       "grouped by room, with the note, a jump to the moment and where Room 2 starts in the video");
   }
+  {
+    let opened = 0; a.w.open = () => { opened++; return null; };
+    a.d.querySelector(`#phone-tests [data-test="${dA.id}"] [data-act="play-walk"]`).click();
+    ok(await a.until(() => a.d.querySelector(`#phone-tests [data-test="${dA.id}"] [data-drive-open]`)?.href === "https://drive.google.com/file/d/fgone1/view")
+      && opened === 1 && !a.d.querySelector(`#phone-tests [data-test="${dA.id}"] video`), "a test video on Drive opens in Google Drive, with no player streaming it through our server");
+  }
   const delA = a.d.querySelector(`#phone-tests [data-test="${dA.id}"] [data-act="test-del"]`);
   ok(delA && delA.textContent === "Delete", "each test video row has a Delete button");
   delA.click();
