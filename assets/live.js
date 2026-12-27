@@ -1342,7 +1342,7 @@
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           ${insp ? `<div class="insp-card" style="margin-top:8px"><span class="ph" id="insp-photo" aria-hidden="true">🧑</span><div><b>${esc(insp.name)}</b>
             <div class="small" style="margin:2px 0">${sakhaStatLine(inspStat)}</div>
-            <div class="small">${insp.police_verified_on && insp.status === "verified" ? `<span class="ok-badge">✓ Police-verified</span> <span class="muted">${esc(fmtDate(insp.police_verified_on))}</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them for the whole visit.</span>` : ""}</div></div></div>`
+            <div class="small">${insp.status === "verified" ? `<span class="ok-badge">✓ Verified</span>` : insp.status === "provisional" ? `<span class="muted">New with us: the key holder stays with them for the whole visit.</span>` : ""}</div></div></div>`
             : `<p class="small" style="margin:8px 0 0">We'll show your sakha's name and photo here before the visit.</p>`}</div>
         <div class="card"><div class="muted small">${w.exact ? "Visit time" : "Visit window"}</div>
           <div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>
@@ -1793,7 +1793,7 @@
   // What each sakha status allows, in one line, for the admin.
   const SAKHA_ALLOWS = {
     applied: "No visits until their police clearance is Clear and you set them to Verified.",
-    verified: "Police clearance is clear. Any visit, and owners see Police-verified.",
+    verified: "Police clearance is clear. Any visit. Owners see Verified (police checks aren't shown to owners for now).",
     paused: "Not sent anywhere, and their phone link stops working.",
     removed: "No longer with us. Their phone link stops working.",
   };
@@ -2380,7 +2380,7 @@
         <div class="row-2">
           <label class="fld">Police clearance came through on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label>
           <label class="fld">Notes (only admins see these)<input name="vet_note" maxlength="2000" ${d("note")}></label></div>
-        <p class="muted small" style="margin:0">Verified needs steps 1 and 2 done and the police clearance Clear with the date it came through. No visits before that. Owners see that date.</p>
+        <p class="muted small" style="margin:0">Verified needs steps 1 and 2 done and the police clearance Clear with the date it came through. No visits before that. Owners don't see the police check for now.</p>
       </details>`;
     };
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
@@ -2389,7 +2389,7 @@
     const photoOf = (i) => photos[list.indexOf(i)];
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Verified, Paused or Removed. Only Verified sakhas, with a Clear police clearance, can be given visits. Owners see their sakha's name, photo and, once Verified, the police clearance date.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Verified, Paused or Removed. Only Verified sakhas, with a Clear police clearance, can be given visits. Owners see their sakha's name, photo and Verified.</p></div></div>
       ${guideBox("sakha")}
       ${sorted.map((i) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
         <div class="insp-card">${photoOf(i) ? `<img src="${esc(photoOf(i))}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">

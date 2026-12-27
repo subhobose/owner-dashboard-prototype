@@ -390,7 +390,7 @@
           <div class="muted small">Read this to your sakha on the short call at your door: only it unlocks their recording, so you know the video is from your place. Only you have it, so keep it to yourself.</div></div>
         <div class="card"><div class="muted small">Your sakha (property inspector)</div>
           <div class="insp-card" style="margin-top:8px"><span class="ph" aria-hidden="true">🧑</span><div><b>R. Das</b> <span class="muted small">(sample)</span>
-          <div class="small"><span class="ok-badge">✓ Police-verified</span></div></div></div>
+          <div class="small"><span class="ok-badge">✓ Verified</span></div></div></div>
           <p class="muted small" style="margin:8px 0 0">The real name and photo show here before the visit.</p></div>
         <div class="card"><div class="muted small">Visit window</div>
           ${(() => { const w = F.visitWhen({ visit_date: b.date, time_slot: b.slot }, DEMO_TZ); return `<div style="margin-top:6px"><b>${esc(w.ist)}</b>${w.local ? `<div class="small">${esc(w.local)}</div>` : ""}</div>`; })()}

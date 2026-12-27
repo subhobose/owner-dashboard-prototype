@@ -479,7 +479,7 @@ ok(await a.until(() => a.d.querySelector('#wa-visit textarea')), "the booking pa
   ok(a.w.localStorage.getItem("mb-wa-lang-kt") === "bn", "the language choice is remembered for next time");
 }
 let sch = await page("#booking/" + ref, true);
-ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("Police-verified")), "owner sees the inspector and their police check");
+ok(await sch.until(() => text(sch.d).includes("R. Das") && text(sch.d).includes("✓ Verified") && !text(sch.d).includes("Police")), "owner sees the inspector as Verified, with no police claim");
 ok(await sch.until(() => sch.d.querySelector(".insp-card .sakha-stat")?.textContent.includes("New sakha")), "and that they're a new sakha with no reviews yet: " + sch.d.querySelector(".insp-card .sakha-stat")?.textContent);
 ok(text(sch.d).includes("10:30 am IST") && text(sch.d).includes("12 am New York time") && sch.d.querySelector('#door-card a.btn[href^="https://meet.google.com/"]').textContent === "Join meeting" && text(sch.d).includes("read this code out to them") && text(sch.d).includes("The call takes a minute"), "owner sees the time in IST and New York, and Join meeting next to their code: " + text(sch.d).slice(0, 400));
 ok(!text(sch.d).includes("Add the papers for this place") && !text(sch.d).includes("We send your sakha (property inspector) once"), "no papers reminder once they're checked");
