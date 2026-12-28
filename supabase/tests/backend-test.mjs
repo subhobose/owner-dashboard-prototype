@@ -825,6 +825,12 @@ ok(!!(await L.cl.storage.from("sakha-ids").download(cardPath)).error && !(await 
 ok(((await L.cl.from("inspector_vetting").select("*")).data ?? []).length === 0, "or the sakha's checks");
 ok(!(await boss.storage.from("sakha-ids").download(cardPath)).error, "the admin can open it");
 ok(!(await boss.storage.from("sakha-ids").remove([cardPath])).error && !(await boss.storage.from("sakha-ids").download(cardPath)).data, "and delete it");
+const pdfPath = fbBk.inspector_id + "/test-aadhaar.pdf";
+const upPdf = await boss.storage.from("sakha-ids").upload(pdfPath, new Blob(["%PDF-1.4\n%%EOF\n"], { type: "application/pdf" }), { contentType: "application/pdf" });
+ok(!upPdf.error, "the card can be a PDF too " + (upPdf.error?.message ?? ""));
+ok(!!(await L.cl.storage.from("sakha-ids").download(pdfPath)).error, "an owner can't read a PDF card either");
+await boss.storage.from("sakha-ids").remove([pdfPath]);
+ok(!!(await boss.storage.from("sakha-ids").upload(fbBk.inspector_id + "/x.txt", new Blob(["hi"], { type: "text/plain" }), { contentType: "text/plain" })).error, "other kinds of file are refused");
 await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("inspector_id", fbBk.inspector_id);
 
 // Photos taken while recording: owners see only the ones attached to a published report's findings.

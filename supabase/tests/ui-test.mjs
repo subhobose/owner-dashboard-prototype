@@ -641,7 +641,8 @@ if (newOpt) {
 adm2.w.location.hash = "#admin/inspectors";
 ok(await adm2.until(() => text(adm2.d).includes("Owner reviews (1)") && text(adm2.d).includes("Very careful with the damp wall.")), "the Sakhas page shows each sakha's stars and owner reviews");
 ok(text(adm2.d).includes("Other owners of this sakha see it, without the owner's name.") && !!adm2.d.querySelector('[data-act="fb-hide"][data-hide="1"]'), "the admin sees the note is shared and can hide it");
-ok(adm2.d.querySelectorAll(".aadhaar-box").length >= 1 && text(adm2.d).includes("Aadhaar card image") && text(adm2.d).includes("Only admins can see it."), "each sakha has a private place for their Aadhaar card image");
+ok(adm2.d.querySelectorAll(".aadhaar-box").length >= 1 && text(adm2.d).includes("Aadhaar card") && text(adm2.d).includes("Only admins can see it.")
+  && adm2.d.querySelector('.aadhaar-box [name=aadhaar_card]').accept.includes("application/pdf") && adm2.d.querySelector('.aadhaar-box [name=aadhaar_card]').accept.includes("image/jpeg"), "each sakha has a private place for their Aadhaar card, as a PDF or a photo");
 {
   const tmp = (await admin.from("inspectors").insert({ name: "UI Throwaway" }).select().single()).data;
   adm2.w.location.hash = "#admin"; await sleep(300); adm2.w.location.hash = "#admin/inspectors";

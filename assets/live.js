@@ -2386,13 +2386,13 @@
         <p class="muted small" style="margin:-6px 0 12px">Meet them, take a photo, and pay only into a bank account in their own name. Scan the QR on their Aadhaar with UIDAI's free Aadhaar QR scanner and check the photo and name.</p>
         <label class="fld">Last 4 digits of the Aadhaar<input name="aadhaar_last4" inputmode="numeric" maxlength="4" ${d("aadhaar_last4")} placeholder="Only the last 4"></label>
         <div class="aadhaar-box" style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 14px">
-          <b class="small">Aadhaar card image</b> <span class="muted small">Only admins can see it. Owners and sakhas never do.</span>
+          <b class="small">Aadhaar card</b> <span class="muted small">Only admins can see it. Owners and sakhas never do.</span>
           ${v.aadhaar_card_path ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0">
             <button class="btn btn-ghost" type="button" data-act="aad-view">View card</button>
             <button class="btn btn-accent" type="button" data-act="aad-face">Use the face as their photo</button>
-            <button class="btn btn-ghost" type="button" data-act="aad-del">Delete card image</button></div>` : ""}
-          <label class="fld" style="margin:10px 0 0">${v.aadhaar_card_path ? "Replace the card image" : "Card image (photo or scan, JPG or PNG)"}<input type="file" name="aadhaar_card" accept="image/jpeg,image/png,image/webp"></label>
-          <p class="muted small" style="margin:4px 0 0">A masked Aadhaar, with only the last 4 digits showing, is best. It's saved when you press Save.</p></div>
+            <button class="btn btn-ghost" type="button" data-act="aad-del">Delete card</button></div>` : ""}
+          <label class="fld" style="margin:10px 0 0">${v.aadhaar_card_path ? "Replace the card" : "The card (PDF, or a JPG or PNG photo)"}<input type="file" name="aadhaar_card" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+          <p class="muted small" style="margin:4px 0 0">A masked e-Aadhaar PDF, with only the last 4 digits showing, is best. A PDF is kept as it is, password and all. It's saved when you press Save.</p></div>
         <div class="row-2">
           <label class="fld">3. Police clearance<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
           <label class="fld">Applied on<input type="date" name="police_applied_on" ${d("police_applied_on")}></label></div>
@@ -2466,10 +2466,12 @@
         if (vs.error) throw vs.error;
         const card = fd.get("aadhaar_card");
         if (card && card.size) {
-          if (card.size > 10 * 1024 * 1024) throw new Error("That card image is over 10 MB.");
-          const small = await shrinkPhoto(card, 1600);
-          const path = `${id}/${Date.now()}-aadhaar.${small ? "jpg" : (safeName(card.name).split(".").pop() || "jpg")}`;
-          const up = await sb.storage.from("sakha-ids").upload(path, small || card, { contentType: small ? "image/jpeg" : card.type || "image/jpeg" });
+          if (card.size > 10 * 1024 * 1024) throw new Error("That card is over 10 MB.");
+          const isPdf = card.type === "application/pdf" || /\.pdf$/i.test(card.name);
+          if (!isPdf && !/^image\/(jpeg|png|webp)$/.test(card.type)) throw new Error("The card has to be a PDF, or a JPG or PNG photo.");
+          const small = isPdf ? null : await shrinkPhoto(card, 1600);
+          const path = `${id}/${Date.now()}-aadhaar.${isPdf ? "pdf" : small ? "jpg" : (safeName(card.name).split(".").pop() || "jpg")}`;
+          const up = await sb.storage.from("sakha-ids").upload(path, small || card, { contentType: isPdf ? "application/pdf" : small ? "image/jpeg" : card.type || "image/jpeg" });
           if (up.error) throw up.error;
           const old = vetOf(id).aadhaar_card_path;
           const r = await sb.from("inspector_vetting").update({ aadhaar_card_path: path }).eq("inspector_id", id);
@@ -2508,18 +2510,31 @@
     });
     view.querySelectorAll("form.insp-edit[data-id]").forEach((form) => {
       const id = form.dataset.id, q = (a) => form.querySelector(`[data-act="${a}"]`);
+      const isPdfCard = () => /\.pdf$/i.test(vetOf(id).aadhaar_card_path || "");
       if (q("aad-view")) q("aad-view").addEventListener("click", async () => {
         try {
-          const url = URL.createObjectURL(await cardOf(id));
+          const blob = await cardOf(id), pdf = isPdfCard();
+          const url = URL.createObjectURL(pdf ? new Blob([blob], { type: "application/pdf" }) : blob);
+          let pic = url;
+          if (pdf) {
+            const bmp = await pdfFirstPage(blob);
+            if (!bmp) { URL.revokeObjectURL(url); return; }
+            const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height; c.getContext("2d").drawImage(bmp, 0, 0);
+            pic = c.toDataURL("image/jpeg", 0.85);
+          }
           openSheet(`<button class="close" type="button" data-act="sh-close" aria-label="Close">✕</button><div class="txt">
-            <h2 id="sheet-title" style="margin:0 0 10px">Aadhaar card</h2><img src="${esc(url)}" alt="Aadhaar card" style="width:100%;border-radius:8px">
+            <h2 id="sheet-title" style="margin:0 0 10px">Aadhaar card</h2><img src="${esc(pic)}" alt="Aadhaar card" style="width:100%;border-radius:8px">
+            ${pdf ? `<p class="small" style="margin:8px 0 0">This is the PDF's first page. <a href="${esc(url)}" target="_blank" rel="noopener">Open the whole PDF</a></p>` : ""}
             <p class="muted small">Only admins can see this.</p></div>`);
-          sheet.querySelectorAll('[data-act="sh-close"]').forEach((b) => b.addEventListener("click", () => { closeSheet(); URL.revokeObjectURL(url); }));
+          sheet.querySelectorAll('[data-act="sh-close"]').forEach((b) => b.addEventListener("click", () => { closeSheet(); setTimeout(() => URL.revokeObjectURL(url), 60000); }));
         } catch (err) { toast("Couldn't open it: " + (err.message || err)); }
       });
       if (q("aad-face")) q("aad-face").addEventListener("click", async () => {
-        try { cropFace(id, await createImageBitmap(await cardOf(id))); }
-        catch (err) { toast("Couldn't open it: " + (err.message || err)); }
+        try {
+          const blob = await cardOf(id);
+          const img = isPdfCard() ? await pdfFirstPage(blob) : await createImageBitmap(blob);
+          if (img) cropFace(id, img);
+        } catch (err) { toast("Couldn't open it: " + (err.message || err)); }
       });
       if (q("aad-del")) twoTap(q("aad-del"), "Tap again to delete", async () => {
         const path = vetOf(id).aadhaar_card_path;
@@ -2527,7 +2542,7 @@
         if (r.error) throw r.error;
         const rm = await sb.storage.from("sakha-ids").remove([path]);
         if (rm.error) throw rm.error;
-        toast("Card image deleted.");
+        toast("Card deleted.");
       });
       const del = q("sakha-delete");
       if (del) del.addEventListener("click", async () => {
@@ -2550,6 +2565,43 @@
         toast("Photo removed.");
       });
     });
+    // A PDF card: pdf.js (kept on our own site, loaded only here) draws its first page as a picture.
+    // An e-Aadhaar PDF has a password; the admin types it here and it isn't kept anywhere.
+    async function pdfFirstPage(blob) {
+      const pdfjs = await (window.mbPdfjs ||= import(new URL("assets/vendor/pdfjs/pdf.min.mjs", location.href).href));
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL("assets/vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
+      const data = new Uint8Array(await blob.arrayBuffer());
+      let password, wrong = false;
+      for (;;) {
+        try {
+          const doc = await pdfjs.getDocument({ data: data.slice(), password }).promise;
+          const page = await doc.getPage(1), w1 = page.getViewport({ scale: 1 }).width;
+          const vp = page.getViewport({ scale: Math.min(4, 1600 / w1) });
+          const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+          await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+          const bmp = await createImageBitmap(c);
+          doc.destroy();
+          return bmp;
+        } catch (e) {
+          if (!e || e.name !== "PasswordException") throw e;
+          password = await askPdfPassword(wrong || e.code === 2); wrong = true;
+          if (password == null) return null;
+        }
+      }
+    }
+    function askPdfPassword(wrong) {
+      return new Promise((done) => {
+        openSheet(`<button class="close" type="button" data-act="pw-no" aria-label="Close">✕</button><form class="txt" id="pdf-pw" novalidate>
+          <h2 id="sheet-title" style="margin:0 0 6px">This PDF has a password</h2>
+          <p class="muted small" style="margin:0 0 10px">${wrong ? "That password didn't open it. " : ""}An e-Aadhaar PDF's password is usually the first 4 letters of the name in capitals, then the birth year. It's only used to open the file here, and isn't saved.</p>
+          <label class="fld">PDF password<input type="password" name="pw" autocomplete="off"></label>
+          <div class="cta"><button class="btn btn-primary" type="submit">Open</button><button class="btn btn-ghost" type="button" data-act="pw-no">Cancel</button></div></form>`);
+        const f = document.getElementById("pdf-pw");
+        f.querySelector("[name=pw]").focus();
+        f.addEventListener("submit", (e) => { e.preventDefault(); const v = f.querySelector("[name=pw]").value; closeSheet(); done(v); });
+        sheet.querySelectorAll('[data-act="pw-no"]').forEach((b) => b.addEventListener("click", () => { closeSheet(); done(null); }));
+      });
+    }
     // Crop the face from the card into the sakha's small profile photo. The card itself stays private.
     function cropFace(id, img) {
       openSheet(`<button class="close" type="button" data-act="crop-close" aria-label="Close">✕</button><div class="txt">
