@@ -2713,7 +2713,7 @@
     loading();
     const [{ data: st, error }, { data: ps }] = await Promise.all([
       sb.functions.invoke("integrations", { body: { action: "status" } }),
-      sb.from("pricing_settings").select("help_phone").eq("id", 1).maybeSingle(),
+      sb.from("pricing_settings").select("help_phone, admin_alerts").eq("id", 1).maybeSingle(),
     ]);
     if (!location.hash.startsWith("#admin/setup")) return;
     if (error || !st) { view.innerHTML = `<a href="#admin" class="small">← All bookings</a><div class="card" style="margin-top:12px">Couldn't read the setup. The "integrations" server function may not be deployed yet.</div>`; return; }
@@ -2748,6 +2748,9 @@
         <p class="muted small" style="margin:0 0 8px">The <b>Call for help</b> button on every sakha's phone page rings this number.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="fld" style="flex:1;min-width:200px;margin:0">Phone number<input name="help_phone" type="tel" inputmode="tel" maxlength="18" value="${esc((ps && ps.help_phone) || "")}" placeholder="+91 98300 00000"></label>
         <button class="btn btn-accent" type="submit">Save number</button></div></form>
+      <div class="card form-sec" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Emails to you about every step</h3>
+        <p class="muted small" style="margin:0 0 10px">Each time someone signs up, adds a place, sends papers, books, pays, or a visit, video, summary, fix request, rating or sakha test moves on, every admin gets an email from the storage Google account. So does any message that couldn't go out.</p>
+        <label class="chip"><input type="checkbox" id="admin-alerts" ${ps && ps.admin_alerts === false ? "" : "checked"}><span>Email me about every step</span></label></div>
       <div class="card" style="max-width:720px;margin-top:14px"><h3 style="margin-top:0">Recent messages</h3>
         ${rows.length ? rows.map((r) => `<div class="insp-row" style="padding:8px 0"><div class="grow">
             <div class="small"><b>${esc(MSG_KIND[r.kind] || r.kind)}</b> · ${esc(r.bookings ? r.bookings.ref : "")}${r.inspectors ? " · " + esc(r.inspectors.name) : ""} · ${esc(fmtWhen(r.created_at))} IST</div>
@@ -2765,6 +2768,12 @@
     if (v && !/^\+?[0-9 ]{8,18}$/.test(v)) { toast("Type a phone number, like +91 98300 00000."); return; }
     const { error } = await sb.from("pricing_settings").update({ help_phone: v }).eq("id", 1);
     toast(error ? error.message : v ? "Saved. Sakhas' Call for help rings " + v + "." : "Removed. Call for help is greyed out until you add a number.");
+  });
+  document.addEventListener("change", async (e) => {
+    if (!e.target || e.target.id !== "admin-alerts") return;
+    const on = e.target.checked;
+    const { error } = await sb.from("pricing_settings").update({ admin_alerts: on }).eq("id", 1);
+    toast(error ? error.message : on ? "On. You'll get an email for every step." : "Off. No emails about each step.");
   });
   async function setupAction(act) {
     const a = act.dataset.act;

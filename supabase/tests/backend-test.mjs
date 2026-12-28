@@ -957,3 +957,20 @@ await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("ins
   ok(!!(await boss.rpc("delete_sakha", { p_inspector: past.inspector_id, p_name: past.inspectors.name })).error, "a deleted sakha can't be deleted twice");
   await admin.from("bookings").delete().eq("id", past.id); await admin.from("inspectors").delete().eq("id", old.id);
 }
+
+// Emails to the admins about every step: what got queued while this test ran.
+{
+  await new Promise((r) => setTimeout(r, 500));
+  const al = (await admin.from("notifications").select("subject, body, link, dedupe_key").eq("kind", "admin_alert")).data ?? [];
+  const has = (re) => al.some((r) => re.test(r.subject));
+  ok(has(/^New sign-up: /), "the admin is told about sign-ups");
+  ok(has(/^New place added: /) && has(/^Papers sent: /), "about new places and papers sent");
+  ok(has(/^New booking MB-/) && al.some((r) => /^admin\/MB-/.test(r.link || "")), "about new bookings, with a link to each");
+  ok(has(/: (OK for free visit|Fully verified|Needs more)$/), "about each place check");
+  ok(has(/^Sakha .* set for MB-/) && has(/^Visit done: /), "about sakhas set and visits done");
+  ok(has(/^Owner rated .* of 5$/), "about owners' ratings");
+  ok(has(/^New sakha added: /) && has(/^Sakha deleted: /), "about sakhas added and deleted");
+  ok(has(/^Recording started: /) || has(/^Walkthrough video in: /), "about recordings");
+  ok(al.every((r) => !/undefined|null/.test(r.subject)), "no subject has a gap in it");
+  ok(new Set(al.map((r) => r.dedupe_key)).size === al.length, "no step is emailed twice");
+}

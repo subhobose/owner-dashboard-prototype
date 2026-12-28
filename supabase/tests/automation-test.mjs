@@ -103,6 +103,15 @@ const bk = (await admin.from("bookings").insert({ ref: "MB-AUTO1", owner_id: pla
   key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000" }).select().single()).data;
 // The paid email goes out at once, before the later steps clear the stand-in's log, so catch it now.
 const paidMail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /MB-AUTO1 confirmed/.test(e.subject)));
+const bossMail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /^mamaBARI: New booking MB-AUTO1/.test(e.subject)));
+ok(!!bossMail && /admin@example\.test/.test(JSON.stringify(bossMail)) && /Owner: /.test(JSON.stringify(bossMail)) && /dashboard\.html#admin\/MB-AUTO1/.test(JSON.stringify(bossMail)),
+  "the admin gets an email about the new booking, with a link to it: " + JSON.stringify(bossMail || {}).slice(0, 300));
+const offRes = await admin.from("pricing_settings").update({ admin_alerts: false }).eq("id", 1);
+await admin.from("bookings").update({ status: "scheduled" }).eq("id", bk.id);
+await sleep(1500);
+ok(!offRes.error && !(await admin.from("notifications").select("id").eq("dedupe_key", "admin:bkst:" + bk.id + ":scheduled")).data?.length, "with admin emails turned off, nothing is queued");
+await admin.from("bookings").update({ status: "paid" }).eq("id", bk.id);
+await admin.from("pricing_settings").update({ admin_alerts: true }).eq("id", 1);
 
 // ---------- A Google Meet link for the call at the door ----------
 ok((await call(owner, { action: "meet_link", booking_id: bk.id })).status === 403, "an owner can't make a Meet link");
@@ -134,7 +143,7 @@ await fetch(`${MOCK}/_reset`);
 
 await admin.from("bookings").update({ inspector_id: ins.id, status: "scheduled" }).eq("id", bk.id);
 const sentAll = await until(async () => {
-  const r = (await admin.from("notifications").select("kind,status,channel,sent_to,last_error").eq("booking_id", bk.id)).data;
+  const r = (await admin.from("notifications").select("kind,status,channel,sent_to,last_error").eq("booking_id", bk.id).neq("kind", "admin_alert")).data;
   return r.length === 3 && r.every((x) => x.status !== "pending" && x.status !== "sending") ? r : null;
 });
 const by = (k) => sentAll?.find((x) => x.kind === k);
@@ -163,7 +172,7 @@ await admin.from("bookings").update({ notes: "Ring twice" }).eq("id", bk.id);
 const moved = await until(async () => { const l = await mockLog(); return l.find((e) => e.t === "tg" && e.method === "sendMessage") ? l : null; });
 ok(/Visit changed/.test(moved?.find((e) => e.t === "tg")?.body.text), "moving the visit tells the inspector it changed");
 await sleep(1500);
-const count = (await admin.from("notifications").select("id").eq("booking_id", bk.id)).data.length;
+const count = (await admin.from("notifications").select("id").eq("booking_id", bk.id).neq("kind", "admin_alert")).data.length;
 ok(count === 5, "an unrelated edit queues nothing new (" + count + " messages)");
 
 // ---------- Video upload to Google Drive ----------

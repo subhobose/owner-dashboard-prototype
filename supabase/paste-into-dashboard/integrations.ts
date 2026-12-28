@@ -606,7 +606,7 @@ serve(async (req) => {
                   meet: !!g && String(g.scopes ?? "").split(/\s+/).includes(MEET_SCOPE) },
         telegram: { token_set: telegramReady(), bot },
         redirect_uri: SELF,
-        recent: await db.get("notifications?select=id,kind,status,channel,sent_to,attempts,last_error,created_at,sent_at,bookings(ref),inspectors(name)&order=created_at.desc&limit=25"),
+        recent: await db.get("notifications?select=id,kind,status,channel,sent_to,attempts,last_error,created_at,sent_at,bookings(ref),inspectors(name)&kind=neq.admin_alert&order=created_at.desc&limit=25"),
       });
     }
     case "google_start": {
@@ -699,6 +699,7 @@ async function sendQueue() {
 }
 
 async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
+  if (n.kind === "admin_alert") return await sendAdminAlert(n, google);
   const rows = await db.get(`bookings?select=*,properties(label,flat_no,building,address,locality,pincode,city,district),profiles(email,full_name,time_zone)&id=eq.${n.booking_id}`);
   const booking = rows[0];
   if (!booking) return { status: "skipped" as const, error: "The booking is gone." };
@@ -741,6 +742,26 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
   if (!msg) return { status: "skipped" as const, error: "Nothing to say for this kind." };
   await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
   return { status: "sent" as const, channel: "email", to };
+}
+
+// A step an owner or sakha took, to every admin's address (turned off on the Setup page).
+async function sendAdminAlert(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
+  const on = await db.one("pricing_settings", "admin_alerts", { id: 1 });
+  if (on && on.admin_alerts === false) return { status: "skipped" as const, error: "Emails to admins are turned off." };
+  const admins = (await db.get("profiles?select=email&is_admin=eq.true")).map((r: any) => r.email).filter(okAddr);
+  if (!admins.length) return { status: "skipped" as const, error: "No admin has an email address." };
+  if (!google) return { status: "failed" as const, error: "The storage Google account isn't connected, so emails can't go out." };
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const link = `${SITE}/dashboard.html${n.link ? "#" + n.link : ""}`;
+  const body = String(n.body || "");
+  const subject = ("mamaBARI: " + String(n.subject || "Something happened")).replace(/[\r\n]/g, " ");
+  await gmailSend(google.token, {
+    from: google.row.email, to: admins.join(", "), subject,
+    text: `${body}\n\nOpen it: ${link}\n\nYou get these because you're a mamaBARI admin. Turn them off on Admin > Setup and messages.`,
+    html: `<div style="font-family:sans-serif;line-height:1.5"><p>${esc(body).replace(/\n/g, "<br>")}</p><p><a href="${esc(link)}">Open it in mamaBARI</a></p>`
+      + `<p style="color:#666;font-size:13px">You get these because you're a mamaBARI admin. Turn them off on Admin &gt; Setup and messages.</p></div>`,
+  });
+  return { status: "sent" as const, channel: "email", to: admins.join(", ") };
 }
 
 // A repair quote request (beta), written by the owner in the pop-up on their report. It goes from
