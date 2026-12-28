@@ -2568,8 +2568,8 @@
     // A PDF card: pdf.js (kept on our own site, loaded only here) draws its first page as a picture.
     // An e-Aadhaar PDF has a password; the admin types it here and it isn't kept anywhere.
     async function pdfFirstPage(blob) {
-      const pdfjs = await (window.mbPdfjs ||= import(new URL("assets/vendor/pdfjs/pdf.min.mjs", location.href).href));
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("assets/vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
+      const pdfjs = await (window.mbPdfjs ||= import(new URL("assets/vendor/pdfjs/pdf.min.js", location.href).href));
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL("assets/vendor/pdfjs/pdf.worker.min.js", location.href).href;
       const data = new Uint8Array(await blob.arrayBuffer());
       let password, wrong = false;
       for (;;) {
