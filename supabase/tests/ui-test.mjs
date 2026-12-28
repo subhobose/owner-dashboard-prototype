@@ -111,6 +111,7 @@ f.querySelector('[name=address]').value = "12 Lake Road";
   f.querySelector('[name=district]').value = "North 24 Parganas";
 }
 ok(!f.querySelector('[name=flat_no]').closest('[data-for]').hidden, "a flat asks for its flat number apart from the building and street");
+ok(text(p.d).includes("we read the numbers off the bill") && text(p.d).includes("(optional"), "the tax numbers are optional: the bill is enough");
 ok(text(p.d).includes("Show the place is yours") && !!f.querySelector("[name=assessment_no]") && !!f.querySelector("[name=deed_file]") && !!f.querySelector("[name=bill_file]") && !!f.querySelector("[name=elec_consumer_no]"), "adding a place asks for the holding number, deed, electricity bill and papers");
 {
   const sel = f.querySelector("[name=municipality]");
@@ -127,7 +128,7 @@ ok(text(p.d).includes("You can add these now or later"), "the papers part says i
 f.querySelector("[name=municipality]").value = "kmc";
 f.requestSubmit();
 await sleep(300);
-ok(p.d.getElementById("toast").textContent.includes("12 digits") && !text(p.d).includes("No inspection booked"), "once papers are started, they're checked and the place isn't saved half-done");
+ok(p.d.getElementById("toast").textContent.includes("property tax bill") && !text(p.d).includes("No inspection booked"), "once papers are started, they're checked and the place isn't saved half-done: " + p.d.getElementById("toast").textContent);
 fillPapers(f);
 f.querySelector("[name=declare]").checked = false;
 f.requestSubmit();

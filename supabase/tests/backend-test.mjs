@@ -869,10 +869,11 @@ await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("ins
   await admin.from("camera_tests").delete().eq("id", t.id);
   await admin.from("visit_photos").delete().in("id", phs);
 }
-// Other municipalities: an assessment number (required) and a holding number (if the bill has one), not KMC's 12 digits.
+// Other municipalities: an assessment number (optional, read off the bill if left out) and a holding number (if the bill has one), not KMC's 12 digits.
 {
   const noAs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_holding: "ward 12/ 345a" });
-  ok(/assessment number/.test(noAs.error?.message || ""), "outside KMC the assessment number is required (" + (noAs.error?.message ?? "no error") + ")");
+  ok(!noAs.error && (await admin.from("properties").select("assessment_no").eq("id", bPlace.data.id).single()).data.assessment_no === null, "the assessment number can be left out: the team reads it off the bill " + (noAs.error?.message ?? ""));
+  ok(/assessment number/.test((await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_assessment: "?" })).error?.message || ""), "a typed assessment number that isn't one is refused");
   const rs = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "rajpur_sonarpur", p_assessment: "as-1203/ 45", p_holding: "ward 12/ 345a" });
   const row = (await admin.from("properties").select("municipality, holding_no, assessment_no, kmc_assessee_no").eq("id", bPlace.data.id).single()).data;
   ok(!rs.error && row.municipality === "rajpur_sonarpur" && row.assessment_no === "AS-1203/ 45" && row.holding_no === "WARD 12/ 345A" && row.kmc_assessee_no === null,
@@ -882,6 +883,18 @@ await boss.from("inspector_vetting").update({ aadhaar_card_path: null }).eq("ins
   ok(!ot.error && row2.municipality === "other" && row2.municipality_other === "Baranagar Municipality" && row2.assessment_no === "7-B" && row2.holding_no === null,
     "Other keeps the municipality's name, and the holding number can be left out " + (ot.error?.message ?? ""));
   ok(!!(await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "bidhannagar", p_assessment: "AB12", p_holding: "?" })).error, "a holding number that isn't one is refused");
+}
+// Only the tax bill, no numbers: the admin adds them from the bill.
+{
+  const only = await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "kmc", p_holding: "", p_assessment: "" });
+  const r0 = (await admin.from("properties").select("assessment_no, holding_no, kmc_assessee_no, tax_doc_path").eq("id", bPlace.data.id).single()).data;
+  ok(!only.error && r0.assessment_no === null && r0.holding_no === null && r0.kmc_assessee_no === null && !!r0.tax_doc_path, "an owner can send the tax bill without typing its number " + (only.error?.message ?? JSON.stringify(r0)));
+  ok(!!(await sendPapers(b, bid2, bPlace.data.id, { p_municipality: "kmc", p_holding: "", p_tax_path: null })).error, "the tax bill itself is still needed");
+  ok(!!(await b.rpc("set_tax_numbers", { p_property: bPlace.data.id, p_assessment: "110123456789" })).error, "an owner can't use the admin's tax number fix");
+  ok(!!(await boss.rpc("set_tax_numbers", { p_property: bPlace.data.id, p_assessment: "1234" })).error, "the admin's KMC number still needs 12 digits");
+  const fixT = await boss.rpc("set_tax_numbers", { p_property: bPlace.data.id, p_assessment: "1101 2345 6789" });
+  const r1 = (await admin.from("properties").select("assessment_no, holding_no, kmc_assessee_no").eq("id", bPlace.data.id).single()).data;
+  ok(!fixT.error && r1.assessment_no === "110123456789" && r1.holding_no === "110123456789" && r1.kmc_assessee_no === "110123456789", "the admin adds the number read off the bill " + (fixT.error?.message ?? JSON.stringify(r1)));
 }
 // City or town and district on a place.
 {

@@ -164,7 +164,7 @@
     : [["assessment number", pl.assessment_no], ["holding number", pl.holding_no]].filter((x) => x[1]);
   const SUPPLIERS = { cesc: "CESC", wbsedcl: "WBSEDCL", other: "Other" };
   const THIS_YEAR = new Date().getFullYear();
-  const holdingLabel = (m) => m === "kmc" ? "KMC assessee number (Assessee No. on your bill, 12 digits)" : "Assessment number (on your property tax bill)";
+  const holdingLabel = (m) => m === "kmc" ? "KMC assessee number (optional: Assessee No. on your bill, 12 digits)" : "Assessment number (optional: on your property tax bill)";
   // Show the "which one" box for Other, and the right name for the number.
   function wirePapers(form) {
     const sel = form.querySelector('[name="municipality"]');
@@ -186,11 +186,12 @@
         <label class="fld">Municipality<select name="municipality"><option value="">Choose</option>${Object.entries(MUNIS).map(([k, t]) => `<option value="${k}" ${(pl.municipality || (pl.kmc_assessee_no ? "kmc" : "")) === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="fld" data-muni-other ${pl.municipality === "other" ? "" : "hidden"}>Which municipality?<input name="municipality_other" maxlength="60" value="${esc(pl.municipality_other)}" placeholder="e.g. Baranagar Municipality"></label>
       </div>
+      <label class="fld">Latest property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
+      <p class="muted small" style="margin:-6px 0 12px">That's enough: we read the numbers off the bill. Type them below only if you have them handy.</p>
       <div class="row-2">
         <label class="fld"><span data-holding-label>${holdingLabel(pl.municipality || (pl.kmc_assessee_no ? "kmc" : ""))}</span><input name="assessment_no" maxlength="40" value="${esc(isKmc(pl) ? holdingOf(pl) : pl.assessment_no)}" placeholder="As printed on your property tax bill"></label>
         <label class="fld" data-holding-only ${isKmc(pl) ? "hidden" : ""}>Holding number (if your bill shows one)<input name="holding_no" maxlength="40" value="${esc(isKmc(pl) ? "" : pl.holding_no)}" placeholder="Leave empty if there isn't one"></label>
       </div>
-      <label class="fld">Latest property tax bill or receipt (photo or PDF)<input type="file" name="tax_file" accept="${DOC_ACCEPT}">${kept("tax_doc_path")}</label>
       <div class="row-2">
         <label class="fld">Your ID<select name="id_doc_kind"><option value="">Choose</option>${Object.entries(ID_KINDS).map(([k, t]) => `<option value="${k}" ${pl.id_doc_kind === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="fld">Photo or PDF of it<input type="file" name="id_file" accept="${DOC_ACCEPT}">${kept("id_doc_path")}</label>
@@ -245,8 +246,8 @@
     const big = Object.entries(d.files).find(([, f]) => f && f.size > 10 * 1024 * 1024);
     const bad = !d.muni ? ["municipality", "Choose which municipality your place is in."]
       : d.muni === "other" && d.muni_other.length < 2 ? ["municipality_other", "Write which municipality your place is in."]
-      : d.muni === "kmc" && !/^\d{12}$/.test(d.assess) ? ["assessment_no", "The KMC assessee number has 12 digits. It's on your property tax bill."]
-      : d.muni !== "kmc" && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.assess) ? ["assessment_no", "Add the assessment number from your property tax bill."]
+      : d.muni === "kmc" && d.assess && !/^\d{12}$/.test(d.assess) ? ["assessment_no", "The KMC assessee number has 12 digits, or leave it empty: we'll read it off your bill."]
+      : d.muni !== "kmc" && d.assess && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.assess) ? ["assessment_no", "Check the assessment number, or leave it empty: we'll read it off your bill."]
       : d.muni !== "kmc" && d.holding && !/^[A-Z0-9][A-Z0-9 /.-]{1,38}[A-Z0-9]$/.test(d.holding) ? ["holding_no", "Check the holding number, or leave it empty if your bill doesn't show one."]
       : !d.files.tax && !pl.tax_doc_path ? ["tax_file", "Upload your latest property tax bill or receipt."]
       : !d.deed_no ? ["deed_no", "Add the deed number. It's on the first page of the deed."]
@@ -310,8 +311,8 @@
         <p class="small" style="margin:0 0 14px">${papersNote(pl)}</p>
         ${papersOpen(pl) ? `<form id="papers-form" novalidate>${papersFields(pl)}
             <button class="btn btn-primary" type="submit" style="margin-top:10px">Send my papers</button></form>`
-          : holdingOf(pl) ? `<div class="kv" style="margin-top:0">
-            ${taxNums(pl).map(([k, v]) => `<div><b>${esc(muniName(pl))} ${k}</b>${esc(v)}</div>`).join("")}
+          : pl.papers_sent_at || holdingOf(pl) ? `<div class="kv" style="margin-top:0">
+            ${taxNums(pl).length ? taxNums(pl).map(([k, v]) => `<div><b>${esc(muniName(pl))} ${k}</b>${esc(v)}</div>`).join("") : `<div><b>Property tax</b>Bill sent${pl.municipality ? " (" + esc(muniName(pl)) + ")" : ""}. We read the numbers off it.</div>`}
             <div><b>Electricity consumer number</b>${pl.elec_consumer_no ? esc(pl.elec_consumer_no) + (pl.elec_supplier ? " (" + esc(SUPPLIERS[pl.elec_supplier]) + ")" : "") : "Not sent yet"}</div>
             <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + ", " + esc(pl.deed_year) + "<br>" + esc(pl.deed_office) : "Not sent yet"}</div>
             <div><b>ID</b>${esc(ID_KINDS[pl.id_doc_kind] || "")}</div>
@@ -2194,7 +2195,11 @@
           <select name="district" aria-label="District" style="flex:1 1 140px;min-width:0"><option value="">District</option>${DISTRICTS.map((d) => `<option ${pl.district === d ? "selected" : ""}>${d}</option>`).join("")}</select>
           <button class="btn btn-ghost" type="submit" style="padding:4px 12px">Save</button></form>
           ${pl.city || pl.district ? "" : `<span class="muted small">Not given: added before we asked. Fill it in from the papers or ask the owner.</span>`}</div>
-        <div><b>Property tax</b>${taxNums(pl).length ? esc(muniName(pl)) + "<br>" + taxNums(pl).map(([k, v]) => esc(k[0].toUpperCase() + k.slice(1)) + " " + esc(v) + copy(v)).join("<br>") : "Not sent"}</div>
+        <div><b>Property tax</b>${taxNums(pl).length ? esc(muniName(pl)) + "<br>" + taxNums(pl).map(([k, v]) => esc(k[0].toUpperCase() + k.slice(1)) + " " + esc(v) + copy(v)).join("<br>") : pl.tax_doc_path ? esc(muniName(pl) || "") + `<br><span class="small">The owner sent only the bill. Read the number off it and add it here.</span>` : "Not sent"}
+          ${pl.tax_doc_path ? `<form id="tax-form" novalidate style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+            <input name="assessment" maxlength="40" value="${esc(isKmc(pl) ? holdingOf(pl) : pl.assessment_no)}" placeholder="${isKmc(pl) ? "Assessee No. (12 digits)" : "Assessment number"}" aria-label="Assessment number" style="flex:1 1 140px;min-width:0">
+            ${isKmc(pl) ? "" : `<input name="holding" maxlength="40" value="${esc(pl.holding_no)}" placeholder="Holding number (if any)" aria-label="Holding number" style="flex:1 1 120px;min-width:0">`}
+            <button class="btn btn-ghost" type="submit" style="padding:4px 12px">Save</button></form>` : ""}</div>
         <div><b>Electricity bill</b>${pl.elec_consumer_no ? esc(SUPPLIERS[pl.elec_supplier] || "") + " consumer number " + esc(pl.elec_consumer_no) + copy(pl.elec_consumer_no) : pl.papers_sent_at ? "Not sent: the papers came before the bill was asked for. Press Needs more to ask for it." : "Not sent"}</div>
         <div><b>Deed</b>${pl.deed_no ? esc(pl.deed_no) + copy(pl.deed_no) + "<br>" + esc(pl.deed_year) + ", " + esc(pl.deed_office) : pl.papers_sent_at ? "Missing: sent before the deed was required. Press Needs more to ask the owner for it." : "Not sent"}</div>
         <div><b>ID sent</b>${esc(ID_KINDS[pl.id_doc_kind] || "—")}</div>
@@ -2277,6 +2282,14 @@
       toast(ae ? "Couldn't save: " + ae.message : "City and district saved.");
       if (!ae) renderAdminPlace(id);
     });
+    const taxForm = document.getElementById("tax-form");
+    if (taxForm) taxForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const tf = taxForm.elements;
+      const { error: te } = await sb.rpc("set_tax_numbers", { p_property: id, p_assessment: tf.assessment.value, p_holding: tf.holding ? tf.holding.value : null });
+      toast(te ? "Couldn't save: " + te.message : "Tax numbers saved.");
+      if (!te) renderAdminPlace(id);
+    });
     const form = document.getElementById("review-form");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2285,6 +2298,7 @@
       const row = { property_id: id, updated_at: new Date().toISOString() };
       ["deed_name_match", "deed_found", "no_later_sale", "kmc_match", "bill_match", "id_match", "extra_ok", "call_done", "payment_match"].forEach((k) => (row[k] = fd.get(k) === "on"));
       ["name_on_id", "name_on_deed", "name_on_tax", "name_payer", "call_note", "internal_note"].forEach((k) => (row[k] = t(k)));
+      if ((what === "free_ok" || what === "verified") && !holdingOf(pl)) { toast("Add the tax bill's number under Property tax first, read off the bill."); const a = document.querySelector("#tax-form [name=assessment]"); if (a) a.focus(); return; }
       if ((what === "rejected" || what === "declined") && !t("owner_note")) { toast("Add a note to the owner saying what's needed or why."); form.querySelector('[name="owner_note"]').focus(); return; }
       const all = form.querySelectorAll("button"); all.forEach((x) => (x.disabled = true));
       const free = () => all.forEach((x) => (x.disabled = false));
