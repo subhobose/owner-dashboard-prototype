@@ -728,22 +728,6 @@
   }
 
   // ---------- Booking and payment ----------
-  // How a size-and-value price is worked out, line by line.
-  function breakdown(q) {
-    const area = q.rate_source === "pincode" ? `${esc(q.rate_locality || q.pincode)} rate` : "Kolkata average";
-    return `
-      <div class="line"><span>Base</span><span>${rs(q.base_paise)}</span></div>
-      <div class="line"><span>${q.rooms} rooms × ${rs(q.per_room_paise)}</span><span>${rs(q.rooms * q.per_room_paise)}</span></div>
-      <div class="line"><span>${Number(q.sqft).toLocaleString("en-IN")} sq ft × ₹${(q.per_sqft_paise / 100).toFixed(2).replace(/\.00$/, "")}</span><span>${rs(q.sqft * q.per_sqft_paise)}</span></div>
-      <div class="line"><span>Value step ×${Number(q.multiplier).toFixed(1)}<br><span class="muted small">Worth about ${lakh(q.valuation_rupees)}: ${Number(q.sqft).toLocaleString("en-IN")} sq ft × ${inr(q.rate_per_sqft)} per sq ft (${area})</span></span><span></span></div>${floorLines(q)}`;
-  }
-  // When the size-and-value price comes in under the lowest price, say so and show both.
-  function floorLines(q) {
-    if (!(q.min_price_paise > 0) || !(q.formula_paise < q.min_price_paise)) return "";
-    return `
-      <div class="line"><span>Comes to</span><span class="muted">${rs(q.formula_paise)}</span></div>
-      <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${rs(q.min_price_paise)}, so this place is charged that.</span></span><span>${rs(q.min_price_paise)}</span></div>`;
-  }
   // A code that makes the first inspection free: only offered on a first inspection.
   function codeBox(q) {
     if (q.by_code) return `<p class="small" style="margin:10px 0 0">Code <b>${esc(q.by_code)}</b> applied. <a href="#" id="code-remove">Remove</a></p>`;
@@ -770,9 +754,7 @@
         <div class="line total"><span>Total</span><span>Free</span></div>
         <p class="small" style="margin:10px 0 0">We set up a free inspection once we've checked your papers for the place. One free inspection per account.</p>
         <p class="small" style="margin:8px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
-          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
-        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
-          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>`;
       return `${head}${body}${codeBox(q)}
       <button class="btn btn-primary btn-block" type="submit" style="margin-top:12px">Book free inspection</button>
       <p class="muted small" style="margin:10px 0 0">No payment needed. Our sakha (property inspector) checks your rooms and area on the visit, and those set the later price.</p>`;
@@ -783,20 +765,17 @@
         <div class="line"><span>${esc(s.name)}<br><span class="muted small">Your first inspection, at the launch price</span></span><span>${q.intro_price_paise > q.amount_paise ? `<s class="muted">${rs(q.intro_price_paise)}</s> ` : ""}${rs(q.amount_paise)}</span></div>
         <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
         <p class="small" style="margin:10px 0 0">${left ? `After this, your next <b>${left}</b> cost ${rs(q.intro_price_paise)} each.` : ""}
-          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
-        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
-          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>`;
     } else if (q.intro) {
       const left = q.intro_left_after;
       body = `
         <div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first ${q.intro_visits}</span></span><span>${rs(q.amount_paise)}</span></div>
         <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
         <p class="small" style="margin:10px 0 0">${left ? `After this you have <b>${left} more</b> at ${rs(q.intro_price_paise)}.` : "This is your last introductory inspection."}
-          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>
-        <details class="small" style="margin-top:8px"><summary>How ${rs(q.after_intro_paise)} is worked out</summary>${breakdown(q)}
-          <div class="line total"><span>Each inspection</span><span>${rs(q.after_intro_paise)}</span></div></details>`;
+          From your ${ord(q.intro_visits + 1)}, this place costs <b>${rs(q.after_intro_paise)}</b> an inspection.</p>`;
     } else {
-      body = `${breakdown(q)}
+      body = `
+        <div class="line"><span>${esc(s.name)}<br><span class="muted small">Set by your place's size and value</span></span><span>${rs(q.amount_paise)}</span></div>
         <div class="line total"><span>Total</span><span>${rs(q.amount_paise)}</span></div>
         <p class="muted small" style="margin:10px 0 0">${q.intro_visits === 1 ? "Your introductory inspection" : `Your ${q.intro_visits} introductory inspections`} at ${rs(q.intro_price_paise)} ${q.intro_visits === 1 ? "is" : "are"} used up.</p>`;
     }

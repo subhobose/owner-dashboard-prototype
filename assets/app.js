@@ -18,23 +18,15 @@
     const ord = (k) => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
     const rooms = 6, sqft = 1050, rate = 17500, value = sqft * rate;
     const sub = 500 + 200 * rooms + 0.5 * sqft, step = value < 5e6 ? 1 : value <= 1.5e7 ? 1.2 : 1.5;
-    const MIN = 1499, worked = Math.round(sub * step), after = Math.max(worked, MIN), intro = n <= 5, price = intro ? s.price : after;
-    const lines = `
-      <div class="line"><span>Base</span><span>₹500</span></div>
-      <div class="line"><span>${rooms} rooms × ₹200</span><span>${inr(200 * rooms)}</span></div>
-      <div class="line"><span>${sqft.toLocaleString("en-IN")} sq ft × ₹0.50</span><span>${inr(sqft / 2)}</span></div>
-      <div class="line"><span>Value step ×${step.toFixed(1)}<br><span class="muted small">Worth about ₹${(value / 1e7).toFixed(2)} crore: ${sqft.toLocaleString("en-IN")} sq ft × ${inr(rate)} per sq ft (Salt Lake rate)</span></span><span></span></div>${worked < MIN ? `
-      <div class="line"><span>Comes to</span><span class="muted">${inr(worked)}</span></div>
-      <div class="line"><span>Lowest price<br><span class="muted small">No inspection costs less than ${inr(MIN)}, so this place is charged that.</span></span><span>${inr(MIN)}</span></div>` : ""}`;
+    const MIN = 1499, after = Math.max(Math.round(sub * step), MIN), intro = n <= 5, price = intro ? s.price : after;
     return `<h3 style="font-family:var(--font);font-weight:700">Your price</h3>
       <p class="muted small" style="margin:0 0 8px">This is your ${ord(n)} inspection with us.</p>
       <div class="offer-badge">Launch code: first inspection free</div>
       <p class="muted small" style="margin:0 0 8px">New owners with a launch code get their first inspection free. This sample owner has had theirs.</p>
       ${intro ? `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Introductory price, ${n} of your first 5</span></span><span>${inr(price)}</span></div>
         <div class="line total"><span>Total</span><span>${inr(price)}</span></div>
-        <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>
-        <details class="small" style="margin:8px 0 10px"><summary>How ${inr(after)} is worked out</summary>${lines}<div class="line total"><span>Each inspection</span><span>${inr(after)}</span></div></details>`
-      : `${lines}<div class="line total"><span>Total</span><span>${inr(price)}</span></div>
+        <p class="small" style="margin:10px 0 0">${n < 5 ? `After this you have <b>${5 - n} more</b> at ${inr(s.price)}.` : "This is your last introductory inspection."} From your 6th, this place costs <b>${inr(after)}</b> an inspection.</p>`
+      : `<div class="line"><span>${esc(s.name)}<br><span class="muted small">Set by your place's size and value</span></span><span>${inr(price)}</span></div><div class="line total"><span>Total</span><span>${inr(price)}</span></div>
         <p class="muted small" style="margin:10px 0">If your sakha (property inspector) counts different rooms or area, the price is worked out again after the visit.</p>`}`;
   }
 

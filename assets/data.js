@@ -10,7 +10,7 @@ window.SERVICES = [
     status: "available",
     price: 1499,
     offerNote: "₹1,499 for each of your first 5 inspections. Have a launch code? Enter it when you book and your first inspection is free.",
-    priceNote: "From your 6th inspection, the price depends on your place's rooms, carpet area and pin code, and you see exactly how it's worked out before you pay. No inspection ever costs less than ₹1,499.",
+    priceNote: "From your 6th inspection, the price depends on the size and value of your place, and you always see it before you pay. No inspection ever costs less than ₹1,499.",
     duration: "Video in 48 hours",
     short: "A local sakha (property inspector) walks through every room on video and sends you a short written summary.",
     video: MIXKIT(4029),

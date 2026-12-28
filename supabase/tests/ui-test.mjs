@@ -174,7 +174,7 @@ ok(await p.until(() => p.d.getElementById("book-form")), "booking form opens");
 ok(await p.until(() => text(p.d).includes("This is your 1st inspection")), "price box says which inspection this is");
 const pb = () => p.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
 ok(pb().includes("Launch offer: first inspection ₹750") && pb().includes("Total₹750") && pb().includes("your next 4 cost ₹1,499 each") && pb().includes("From your 6th, this place costs ₹3,338"), "shows the ₹750 launch offer, 4 at ₹1,499 next, and ₹3,338 after: " + pb().slice(0, 300));
-ok(pb().includes("6 rooms × ₹200") && pb().includes("×1.5") && pb().includes("Salt Lake rate"), "shows how ₹3,338 is worked out");
+ok(!pb().includes("rooms ×") && !pb().includes("Value step") && !pb().includes("worked out from") && !pb().includes("How ₹"), "the owner sees the price, not how it is worked out");
 ok(text(p.d).includes("How your inspection works") && p.d.querySelectorAll(".flow-steps li").length === 8 && text(p.d).includes("Your code unlocks the camera"), "the 8 steps show on the booking page before paying");
 ok(p.d.getElementById("when-local").textContent.includes("New York time"), "the visit window is also shown in the owner's time zone: " + p.d.getElementById("when-local").textContent);
 const bf = p.d.getElementById("book-form");
@@ -244,7 +244,7 @@ const sel = p.d.querySelector('#book-form [name=property_id]');
 sel.value = [...sel.options].find((x) => x.textContent.includes("Garia")).value;
 sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
 // 4 rooms, 550 sq ft, citywide ₹6,950 → ₹38 lakh, ×1.0: 500 + 800 + 275 = ₹1,575
-ok(await p.until(() => pb().includes("₹1,575") && pb().includes("Kolkata average") && pb().includes("introductory inspection at ₹1,499 is used up")), "past the introductory visits, the breakdown is the price: " + pb().slice(0, 300));
+ok(await p.until(() => pb().includes("₹1,575") && pb().includes("Set by your place's size and value") && !pb().includes("Kolkata average") && pb().includes("introductory inspection at ₹1,499 is used up")), "past the introductory visits, one line shows the price: " + pb().slice(0, 300));
 ok(pb().includes("Pay ₹1,575") && pb().includes("price is worked out again after the visit"), "pay button and on-site adjustment note");
 await admin.from("pricing_settings").update({ intro_visits: 5 }).eq("id", 1);
 
