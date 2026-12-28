@@ -1488,14 +1488,13 @@
       <li><b>Reports to write:</b> check the video, write the summary, press <b>Publish to owner</b>.</li>
       <li>A locked visit code shows at the top of Admin. Call the sakha and the owner, then sort it on the booking.</li></ol>` },
     sakha: { title: "Checking a new sakha", href: "#admin/inspectors", body: `
-      <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). A sakha can't be given a visit until their police clearance is Clear. Paused and Removed stop visits and their phone link.</p>
+      <p><b>Statuses:</b> Applied (no visits) → Verified (any visit). You verify each sakha yourself: meet them and check their Aadhaar. Police clearance is optional for now. Paused and Removed stop visits and their phone link.</p>
       <p><b>Phone test first:</b> under <b>Phone camera test for applicants</b>, send the test link on WhatsApp. It's one link for everyone. They type their name and record a walk around their home with the live camera, for as long as they like. Watch it there: the picture should be sharp and steady, and you should hear them clearly. The size and phone show on the row.</p><ol>
       <li>Under <b>Add a sakha</b>, add their name, WhatsApp number and photo. They start as Applied.</li>
       <li>Meet them in person. Under <b>Checks</b>, set <b>Met in person on</b>.</li>
-      <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save only the last 4 digits and keep no copy.</li>
-      <li>They apply for police clearance on the ${ext("https://pcc.wb.gov.in", "West Bengal police portal")}. Set <b>Police clearance</b> to Applied, waiting.</li>
-      <li>When the certificate comes, check the name, photo and remarks. Set it to Clear with the date, change to <b>Verified</b> and press <b>Save checks and change status</b>. Then <b>Create phone link</b> and send it on WhatsApp.</li>
-      <li>Nothing after 10 working days, or a problem: set Something came up. They stay Applied, or set <b>Paused</b> with a note.</li></ol>` },
+      <li>Scan their Aadhaar QR code with UIDAI's Aadhaar QR Scanner app (${ext("https://uidai.gov.in/en/qr-code-reader", "UIDAI's page")}). It must say verified, and the photo and name must match them. Save the last 4 digits. You can keep their card under <b>Checks</b>.</li>
+      <li>Change to <b>Verified</b> and press <b>Save checks and change status</b>. Then <b>Create phone link</b> and send it on WhatsApp.</li>
+      <li>Optional for now: if they apply for police clearance on the ${ext("https://pcc.wb.gov.in", "West Bengal police portal")}, record it under <b>Police clearance</b>, and the date when it comes.</li></ol>` },
     place: { title: "Checking a place", href: "#admin/places", body: `
       <p><b>Statuses:</b> Papers sent → OK for free visit (the free first inspection only) → Fully verified (any visit). Needs more asks the owner for something. Decline is only for a place that isn't theirs.</p>
       <p><b>Before the free visit</b></p><ol>
@@ -1511,7 +1510,7 @@
       <li>Press <b>Fully verified</b>.</li></ol>
       <p>Two people claim it, or it was sold later: press Needs more, take no paid booking and get a title search. <b>Back to Papers sent</b> undoes a status set by mistake. A place marked <b>Deed missing</b> was sent before the deed was required: press Needs more and ask the owner for it.</p>` },
     visit: { title: "Giving a sakha a visit", body: `<ol>
-      <li>Under <b>Visit</b>, pick the sakha. Only Verified sakhas, with a Clear police clearance, can be picked. Their card shows their stars and visits done. The place must be OK for free visit (free first inspection) or Fully verified.</li>
+      <li>Under <b>Visit</b>, pick the sakha. Only Verified sakhas can be picked. Their card shows their stars and visits done. The place must be OK for free visit (free first inspection) or Fully verified.</li>
       <li>Set the time, press <b>Save visit</b>, then <b>Send on WhatsApp</b>.</li>
       <li>At the door they enter the visit code on a call with the owner. If they're locked out, press <b>Let them try again</b> or <b>Check them in myself</b>.</li>
       <li>After the visit, check the video, write the summary and press <b>Publish to owner</b>. The owner is then asked once to rate the sakha, and their rating shows here and on the Sakhas page.</li></ol>` },
@@ -1783,8 +1782,8 @@
   // How far an inspector can go. The database works this out the same way and has the last word.
   // What each sakha status allows, in one line, for the admin.
   const SAKHA_ALLOWS = {
-    applied: "No visits until their police clearance is Clear and you set them to Verified.",
-    verified: "Police clearance is clear. Any visit. Owners see Verified (police checks aren't shown to owners for now).",
+    applied: "No visits until you meet them, check their Aadhaar and set them to Verified.",
+    verified: "Any visit. Owners see Verified.",
     paused: "Not sent anywhere, and their phone link stops working.",
     removed: "No longer with us. Their phone link stops working.",
   };
@@ -1810,8 +1809,8 @@
     ]);
     const optStat = (i) => { const st = statsOf(sStats, i.id); return st && (st.visits || st.ratings) ? ` · ${st.ratings ? "★" + Number(st.avg_stars).toFixed(1) : "no reviews"} · ${st.visits} done` : " · new"; };
     const visitsOf = (id) => (busy || []).filter((x) => x.inspector_id === id).length;
-    const canPick = (i) => i.status === "verified" && !!i.police_verified_on;
-    const pickNote = (i) => canPick(i) ? "" : i.status === "applied" || i.status === "verified" ? " (no police clearance yet)" : " (" + (SAKHA_ST[i.status] || ["?"])[0].toLowerCase() + ")";
+    const canPick = (i) => i.status === "verified";
+    const pickNote = (i) => canPick(i) ? "" : i.status === "applied" ? " (not verified yet)" : " (" + (SAKHA_ST[i.status] || ["?"])[0].toLowerCase() + ")";
     const w = F.visitWhen(b, b.profiles && b.profiles.time_zone);
     const proofSt = (b.properties && b.properties.ownership_status) || "none";
     const placeOk = proofSt === "verified" || (proofSt === "free_ok" && b.free_offer);
@@ -1944,7 +1943,7 @@
       if (pick && patch.inspector_id !== b.inspector_id) {
         if (!placeOk) { toast(proofSt === "free_ok" ? "This place is only OK for a free visit. Fully verify it before sending a sakha on a paid one." : "Check this place's papers before assigning a sakha."); return; }
         if (["paused", "removed"].includes(pick.status)) { toast(pick.name + " is " + pick.status + ". Pick another sakha."); return; }
-        if (!canPick(pick)) { toast(pick.name + " has no valid police clearance yet. Set them to Verified once it comes, or pick another sakha."); return; }
+        if (!canPick(pick)) { toast(pick.name + " isn't Verified yet. Meet them, check their Aadhaar and set them to Verified, or pick another sakha."); return; }
       }
       let meetNote = "";
       if (!patch.live_link && patch.inspector_id && ["paid", "scheduled"].includes(patch.status)) {
@@ -2364,7 +2363,7 @@
         <div class="small"><b>Status</b> <span class="tag ${SAKHA_ST[st][1]}" data-status="${st}">${SAKHA_ST[st][0]}</span></div>
         <p class="muted small" style="margin:6px 0 10px">${esc(SAKHA_ALLOWS[st])}</p>
         <div class="row-2"><label class="fld">Change to<select name="new_status">${Object.entries(SAKHA_ST).map(([k, v]) => `<option value="${k}" ${k === st ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
-          <label class="fld">Note (needed to pause or remove)<input name="status_note" maxlength="600" placeholder="e.g. Police clearance came through"></label></div>
+          <label class="fld">Note (needed to pause or remove)<input name="status_note" maxlength="600" placeholder="e.g. Met them and checked their Aadhaar"></label></div>
         <button class="btn btn-accent" type="button" data-act="sakha-status">Save checks and change status</button>
         ${statusHistory(hist.filter((h) => h.subject_id === i.id), names)}</div>`;
     };
@@ -2387,12 +2386,12 @@
           <label class="fld" style="margin:10px 0 0">${v.aadhaar_card_path ? "Replace the card" : "The card (PDF, or a JPG or PNG photo)"}<input type="file" name="aadhaar_card" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
           <p class="muted small" style="margin:4px 0 0">A masked e-Aadhaar PDF, with only the last 4 digits showing, is best. A PDF is kept as it is, password and all. It's saved when you press Save.</p></div>
         <div class="row-2">
-          <label class="fld">3. Police clearance<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+          <label class="fld">3. Police clearance (optional for now)<select name="police_status">${Object.entries(POLICE).map(([k, t]) => `<option value="${k}" ${(v.police_status || "not_started") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
           <label class="fld">Applied on<input type="date" name="police_applied_on" ${d("police_applied_on")}></label></div>
         <div class="row-2">
           <label class="fld">Police clearance came through on<input type="date" name="police_verified_on" value="${esc(i.police_verified_on)}"></label>
           <label class="fld">Notes (only admins see these)<input name="vet_note" maxlength="2000" ${d("note")}></label></div>
-        <p class="muted small" style="margin:0">Verified needs steps 1 and 2 done and the police clearance Clear with the date it came through. No visits before that. Owners don't see the police check for now.</p>
+        <p class="muted small" style="margin:0">Verified needs steps 1 and 2 done. Step 3 is optional for now. No visits before Verified. Owners don't see the police check.</p>
       </details>`;
     };
     if (location.hash !== "#admin/inspectors") return; // they moved on while this loaded
@@ -2401,7 +2400,7 @@
     const photoOf = (i) => photos[list.indexOf(i)];
     view.innerHTML = `
       <a href="#admin" class="small">← All bookings</a>
-      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Verified, Paused or Removed. Only Verified sakhas, with a Clear police clearance, can be given visits. Owners see their sakha's name, photo and Verified.</p></div></div>
+      <div class="top-row" style="margin-top:12px"><div><h1>Sakhas</h1><p class="muted" style="margin:0">Everyone who works for mamaBARI is a sakha. For now they're all property inspectors. You set each one's status: Applied, Verified, Paused or Removed. Only Verified sakhas can be given visits. Owners see their sakha's name, photo and Verified.</p></div></div>
       ${guideBox("sakha")}
       ${sorted.map((i) => `<form class="card form-sec insp-edit" data-id="${esc(i.id)}" style="max-width:720px" novalidate>
         <div class="insp-card">${photoOf(i) ? `<img src="${esc(photoOf(i))}" alt="">` : `<span class="ph" aria-hidden="true">🧑</span>`}<div class="grow" style="flex:1">
@@ -2429,7 +2428,7 @@
         <label class="fld">WhatsApp number<input name="whatsapp" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 98300 12345"></label>
         <label class="fld">Photo (JPG or PNG, up to 5 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
         <button class="btn btn-primary" type="submit">Add sakha</button>
-        <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be given a visit until their police clearance is Clear and you set them to Verified.</p></form>
+        <p class="muted small" style="margin:8px 0 0">They start as Applied. Their checks and status show once they're added. They can't be given a visit until you set them to Verified.</p></form>
       ${phoneTestCard(tests, share)}`;
     // Each recorded test's photos, grouped by room, under its video (the 10 newest).
     document.querySelectorAll("[data-test-photos]").forEach((el, i) => {

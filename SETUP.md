@@ -205,13 +205,11 @@ of the dashboard back them up:
   had an inspector keep them.
 - **Spare key.** Owners can choose "mamaBARI holds my spare key"; then a contact at the place is
   optional. Arranging the key itself is up to you.
-- **Inspectors.** Add them under **Admin → Inspectors** with a photo and the date their police
-  verification came through. Each one has a vetting checklist that only admins see: met in
-  person, Aadhaar QR checked (keep only the last 4 digits), court records searched and clear,
-  police clearance applied for or clear, and supervised visits done. Once the first three are done
-  and police clearance is applied for, they can be assigned with someone going with them (put who
-  on the booking). Once the police result is clear and they've done 2 supervised visits, they go
-  alone. Assign one on the booking's admin page; the owner sees the name, photo and police date.
+- **Sakhas.** Add them under **Admin → Sakhas** with a photo. Each one has a checklist that only
+  admins see: met in person, Aadhaar QR checked (and the card, if you keep it), and police
+  clearance, which is optional for now. Once you've met them and checked their Aadhaar, set them
+  to Verified: only Verified sakhas can be given visits. Assign one on the booking's admin page;
+  the owner sees the name, photo and Verified.
   Photos are private: an owner only sees the inspector on their own booking.
 - **Time and the call at the door.** The owner's time zone is taken from their browser when they
   first sign in (they can change it under Account). Set an exact time in Kolkata time on the

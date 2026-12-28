@@ -333,7 +333,7 @@ ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "
 ok(!!(await a.from("inspector_vetting").insert(vetRow(ins.data.id))).error, "an owner can't fill in vetting");
 await boss.from("inspector_vetting").upsert(vetRow(ins.data.id), { onConflict: "inspector_id" });
 const stillApplied = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", paidRef).select();
-ok(!!stillApplied.error && /police clearance/.test(stillApplied.error.message), "checks saved, police clearance only applied for: not assignable (" + (stillApplied.error?.message ?? "no error") + ")");
+ok(!!stillApplied.error && /isn't Verified/.test(stillApplied.error.message), "checks saved but still Applied: not assignable (" + (stillApplied.error?.message ?? "no error") + ")");
 ok(!!(await a.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified" })).error, "an owner can't set a sakha's status");
 ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "provisional" })).error, "there's no Provisional status any more");
 const otherPlace = await a.from("properties").insert({ label: "Unchecked", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700028" }).select().single();
@@ -344,10 +344,8 @@ ok(!!unchecked.error && /papers/.test(unchecked.error.message), "no inspector fo
 const sneak = await admin.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", otherCo.data.ref).select();
 ok(!!sneak.error, "the database refuses it even from the server side");
 await admin.from("bookings").update({ status: "cancelled" }).eq("ref", otherCo.data.ref);
-ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified" })).error, "Verified needs the police clearance Clear");
-await boss.from("inspector_vetting").update({ police_status: "clear" }).eq("inspector_id", ins.data.id);
-const ver = await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified", p_note: "Police clearance came through" });
-ok(ver.data?.status === "verified" && (await boss.rpc("inspector_level", { p_inspector: ins.data.id })).data === "solo", "police clear: admin sets them Verified and they can go alone " + (ver.error?.message ?? ""));
+const ver = await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified", p_note: "Met them and checked their Aadhaar" });
+ok(ver.data?.status === "verified" && (await boss.rpc("inspector_level", { p_inspector: ins.data.id })).data === "solo", "police clearance only applied for: admin can still set them Verified and they can go alone " + (ver.error?.message ?? ""));
 const assign = await boss.from("bookings").update({ inspector_id: ins.data.id, supervised_by: null, live_link: "https://meet.google.com/abc-defg-hij", visit_at: "2027-01-10T05:00:00Z", status: "scheduled" }).eq("ref", paidRef).select();
 ok(assign.data?.length === 1, "admin assigns the inspector, the exact time and a live link " + (assign.error?.message ?? ""));
 const badLink = await boss.from("bookings").update({ live_link: "javascript:alert(1)" }).eq("ref", paidRef);
@@ -670,13 +668,13 @@ ok(!!jOpen.data?.order_id, "with owner payments on, the owner can pay again");
 // ---------- Statuses the admin sets, and what each allows ----------
 const sakhaLog = (await boss.from("status_log").select("*").eq("kind", "sakha").eq("subject_id", ins.data.id).order("changed_at")).data ?? [];
 ok(sakhaLog.map((r) => r.new_status).join() === "verified,paused,verified" && sakhaLog[0].changed_by_name === "admin"
-  && sakhaLog[0].note === "Police clearance came through" && sakhaLog[1].old_status === "verified", "every sakha status change is logged with who, when and the note " + JSON.stringify(sakhaLog.map((r) => r.new_status)));
+  && sakhaLog[0].note === "Met them and checked their Aadhaar" && sakhaLog[1].old_status === "verified", "every sakha status change is logged with who, when and the note " + JSON.stringify(sakhaLog.map((r) => r.new_status)));
 ok(((await a.from("status_log").select("*")).data ?? []).length === 0, "owners can't read the status log");
 ok(!!(await boss.from("status_log").insert({ kind: "sakha", subject_id: ins.data.id, new_status: "verified" })).error, "the log can't be written by hand");
 const sneakSt = await boss.from("inspectors").update({ status: "applied" }).eq("id", ins.data.id).select();
 ok(!!sneakSt.error, "a sakha's status can't be changed outside the status buttons");
 
-// No visit for a sakha until their police clearance is Clear and they're Verified
+// No visit for a sakha until the admin sets them Verified; police clearance is optional for now
 const K = await ownerWithPlace("owner.k@example.test", true);
 await approve(boss, K.pl.id);
 const P = (await boss.from("inspectors").insert({ name: "P. Sen", status: "verified" }).select().single()).data;
@@ -689,16 +687,11 @@ const kSpare = await kb(1, { key_holder_kind: "mamaBARI holds my spare key", key
 ok(!(await asg(kSpare, ins.data.id)).error, "a verified sakha can go where we hold the spare key");
 const kk = [await kb(2), await kb(3), await kb(4), await kb(5)];
 const waiting = await asg(kk[0], P.id, { supervised_by: "Admin" });
-ok(!!waiting.error && /police clearance/.test(waiting.error.message), "police clearance applied for: no visit, even with someone on the call (" + (waiting.error?.message ?? "no error") + ")");
-await boss.from("inspector_vetting").update({ police_status: "clear" }).eq("inspector_id", P.id);
-ok(/date it came through/.test((await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "verified" })).error?.message ?? ""), "Verified needs the date the clearance came through");
-await boss.from("inspectors").update({ police_verified_on: "2026-11-20" }).eq("id", P.id);
-ok((await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "verified", p_note: "Police clearance came through" })).data?.status === "verified", "clearance Clear with its date: Verified");
+ok(!!waiting.error && /isn't Verified/.test(waiting.error.message), "still Applied: no visit, even with someone on the call (" + (waiting.error?.message ?? "no error") + ")");
+await boss.from("inspector_vetting").update({ police_status: "not_started" }).eq("inspector_id", P.id);
+ok((await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "verified", p_note: "Met them and checked their Aadhaar" })).data?.status === "verified", "no police clearance at all: the admin can still set them Verified");
 for (const bk of kk.slice(0, 3)) ok(!(await asg(bk, P.id)).error, "visit " + bk.ref + " assigned, with no limit on how many");
-await boss.from("inspector_vetting").update({ police_status: "issue" }).eq("inspector_id", P.id);
-const issue = await asg(kk[3], P.id);
-ok(!!issue.error && /police clearance/.test(issue.error.message), "if the clearance changes to Something came up, no new visits (" + (issue.error?.message ?? "no error") + ")");
-await boss.from("inspector_vetting").update({ police_status: "clear" }).eq("inspector_id", P.id);
+ok((await boss.from("inspectors").select("police_verified_on").eq("id", P.id).single()).data?.police_verified_on === null, "a Verified sakha with no police date is allowed");
 const pPause = await boss.rpc("set_sakha_status", { p_inspector: P.id, p_status: "paused", p_note: "On leave" });
 ok(pPause.data?.upcoming === 3, "pausing tells the admin how many visits they still have: " + JSON.stringify(pPause.data));
 const pausedAsg = await asg(kk[3], P.id);
