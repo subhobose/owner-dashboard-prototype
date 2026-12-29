@@ -9,7 +9,7 @@
 //                                    | "meet_link" { booking_id } }  a Google Meet room for the call at the door
 import { cors, db, json, requestUser, safeEqual, serve } from "../_shared/common.ts";
 import { drive, gmailSend, googleAuthUrl, googleConfigured, googleExchange, MEET_SCOPE, meetCreate, REQUIRED_SCOPES } from "../_shared/google.ts";
-import { compose, SITE, telegram, telegramHookSecret, telegramReady } from "../_shared/notify.ts";
+import { compose, ownerNote, SITE, telegram, telegramHookSecret, telegramReady } from "../_shared/notify.ts";
 import { getConfig, googleAccess, googleLinked, inspectorLinkUrl, randomKey, setConfig } from "../_shared/settings.ts";
 
 const FUNCTIONS = (Deno.env.get("PUBLIC_FUNCTIONS_URL") ?? `${Deno.env.get("SUPABASE_URL")}/functions/v1`).replace(/\/+$/, "");
@@ -202,6 +202,7 @@ async function sendQueue() {
 
 async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
   if (n.kind === "admin_alert") return await sendAdminAlert(n, google);
+  if (n.kind === "owner_note") return await sendOwnerNote(n, google);
   const rows = await db.get(`bookings?select=*,properties(label,flat_no,building,address,locality,pincode,city,district),profiles(email,full_name,time_zone)&id=eq.${n.booking_id}`);
   const booking = rows[0];
   if (!booking) return { status: "skipped" as const, error: "The booking is gone." };
@@ -242,6 +243,21 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
   if (!google) return { status: "skipped" as const, error: "The storage Google account isn't connected, so emails can't go out." };
   const msg = compose(item, { ownerEmail: n.kind === "video_ready" ? await sharedAddress(n.booking_id, to) : undefined }) as any;
   if (!msg) return { status: "skipped" as const, error: "Nothing to say for this kind." };
+  await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
+  return { status: "sent" as const, channel: "email", to };
+}
+
+// A step in the owner's own process (papers received, place verified, visit done, and so on).
+async function sendOwnerNote(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
+  if (n.booking_id) {
+    const bk = await db.one("bookings", "status", { id: n.booking_id });
+    if (!bk) return { status: "skipped" as const, error: "The booking is gone." };
+  }
+  const prof = n.owner_id ? await db.one("profiles", "email", { id: n.owner_id }) : null;
+  const to = prof?.email;
+  if (!to || !okAddr(to)) return { status: "skipped" as const, error: "The owner has no email address." };
+  if (!google) return { status: "failed" as const, error: "The storage Google account isn't connected, so emails can't go out." };
+  const msg = ownerNote(n);
   await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
   return { status: "sent" as const, channel: "email", to };
 }

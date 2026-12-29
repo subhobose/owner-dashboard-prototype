@@ -85,7 +85,21 @@ ok(text(p.d).includes("₹1,499") && !text(p.d).includes("₹750"), "signed out,
 // 2. Sign in (session handed in, as Google would), first visit asks for the place.
 await p.w.mbSupabase.auth.setSession({ access_token: sess.session.access_token, refresh_token: sess.session.refresh_token });
 p.w.location.hash = "#home";
+ok(await p.until(() => p.d.getElementById("owner-terms")), "a new owner is asked for the sign-up promises first");
+{
+  const tf = p.d.getElementById("owner-terms"), boxes = [...tf.querySelectorAll("[name=promise]")];
+  ok(boxes.length === 3 && tf.textContent.replace(/\s+/g, " ").includes("I'm 18 or over, and every place I add is mine") && !!tf.querySelector('a[href="terms.html"]'), "three promises, with links to the terms and privacy policy");
+  boxes[0].checked = true; boxes[1].checked = true;
+  tf.querySelector("button[type=submit]").click();
+  ok(await p.until(() => p.d.getElementById("toast").textContent.includes("Tick all three boxes")), "they can't go on with a box left empty");
+  boxes[2].checked = true;
+  tf.querySelector("button[type=submit]").click();
+}
 ok(await p.until(() => text(p.d).includes("Welcome, Pia")), "new owner is welcomed by name and asked for their place");
+{
+  const pr = (await admin.from("profiles").select("owner_terms_version, owner_terms_at").eq("email", email).single()).data;
+  ok(pr.owner_terms_version === "owner-2026-12-29" && !!pr.owner_terms_at, "the version and time of the promises are saved");
+}
 ok(p.d.getElementById("s-name").textContent === "Pia Sample", "sidebar shows their name");
 ok(p.d.getElementById("s-name").title === "Pia Sample" && p.d.getElementById("s-loc").title === p.d.getElementById("s-loc").textContent, "a long name or email is cut short with its full text on hover");
 const f = p.d.getElementById("place-form");
@@ -165,7 +179,7 @@ ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).in
   ok(row.elec_consumer_no === "12345678901" && row.elec_supplier === "cesc" && !!row.elec_bill_path, "the electricity bill and its consumer number are saved");
   ok(row.flat_no === "Flat 2C" && row.building === "Green Park Apartments" && row.address === "12 Lake Road", "the flat number, building and street are saved apart");
   ok(text(p.d).includes("Papers sent · we're checking them"), "the place card says the papers are being checked");
-  ok(p.d.querySelector(".verify-tag") && p.d.querySelector(".verify-note").textContent.startsWith("Not verified yet. We're checking your papers. You can book now, and we send a sakha once they're checked."),
+  ok(p.d.querySelector(".verify-tag") && p.d.querySelector(".verify-note").textContent.startsWith("Not verified yet. We're checking your papers, and you can book an inspection once your place is verified."),
     "the place card shows a status badge and says plainly the place isn't verified yet and what that means for booking");
 }
 ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹750 (launch offer)")), "place card shows its details and next price");
@@ -188,11 +202,27 @@ const bf = p.d.getElementById("book-form");
   sp.w.close();
 }
 ok(text(p.d).includes("Papers for this place") && text(p.d).includes("We're checking them") && !bf.querySelector("[name=proof]"), "booking shows the papers are being checked");
+ok(p.d.querySelector("#proof-body .verify-tag") && text(p.d).includes("You can book once this place is verified."), "the booking page says plainly booking opens once the place is verified");
 bf.querySelector('[name=key_contact_name]').value = "Bikash";
 bf.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
-bf.querySelector('input[name=focus][value="Damp or seepage"]').checked = true;
-bf.querySelector('[name=notes]').value = "Bedroom 2 damp";
 bf.requestSubmit();
+ok(await p.until(() => p.d.getElementById("toast").textContent.includes("once your place is verified")), "a place that isn't verified can't be booked yet");
+ok(!(await admin.from("bookings").select("id").eq("owner_id", sess.user.id)).data?.length, "and no booking is made");
+await admin.from("properties").update({ ownership_status: "verified" }).eq("owner_id", sess.user.id);
+p.w.location.hash = "#home";
+ok(await p.until(() => text(p.d).includes("Fully verified. You can book any inspection")), "once verified, the place card says it can be booked");
+p.w.location.hash = "#book/inspection";
+ok(await p.until(() => p.d.getElementById("book-form") && text(p.d).includes("This is your 1st inspection") && !text(p.d).includes("You can book once this place is verified.")), "the booking form opens for the verified place");
+const bfv = p.d.getElementById("book-form");
+ok(bfv.querySelectorAll("#promise-sec [name=promise]").length === 3 && text(p.d).includes("I'll report any damage within 7 days of getting my report"), "the booking form has three promises to tick");
+bfv.querySelector('[name=key_contact_name]').value = "Bikash";
+bfv.querySelector('[name=key_contact_phone]').value = "+91 98300 00000";
+bfv.querySelector('input[name=focus][value="Damp or seepage"]').checked = true;
+bfv.querySelector('[name=notes]').value = "Bedroom 2 damp";
+bfv.requestSubmit();
+ok(await p.until(() => p.d.getElementById("toast").textContent.includes("Tick the three boxes in section 7")), "it can't be booked with the promises left empty");
+bfv.querySelectorAll("[name=promise]").forEach((c) => { c.checked = true; });
+bfv.requestSubmit();
 ok(await p.until(() => p.w.__rz), "Razorpay checkout opens with an order");
 const o = p.w.__rz;
 ok(o.amount === 75000 && o.currency === "INR" && o.order_id.startsWith("order_") && o.prefill.email === email, "checkout gets ₹750, the order and the owner's email");
@@ -203,7 +233,7 @@ ok(text(p.d).includes("Paid · confirming time"), "status shows paid");
 const ref = o.notes.ref;
 const code = (await admin.from("bookings").select("visit_code").eq("ref", ref).single()).data.visit_code;
 ok(p.d.querySelector(".visit-code").textContent === code && text(p.d).includes("read this code out to them"), "paid booking shows the visit code " + code);
-ok(text(p.d).includes("We send your sakha (property inspector) once we've checked your papers") && text(p.d).includes("Papers for your place checked"), "booking page says the inspector comes once the papers are checked");
+ok(text(p.d).includes("Papers for your place checked") && !text(p.d).includes("We send your sakha (property inspector) once they're checked"), "booking page shows the papers are checked");
 ok(text(p.d).includes("We'll show your sakha") && text(p.d).includes("New York time"), "inspector to come, and the time in the owner's zone");
 
 // 4. Dismissed payment leaves an unpaid booking with a Pay button.
@@ -214,6 +244,7 @@ const bf2 = p.d.getElementById("book-form");
 bf2.querySelector('input[name=key_holder_kind][value="mamaBARI holds my spare key"]').checked = true;
 bf2.dispatchEvent(new p.w.Event("change", { bubbles: true }));
 ok(!p.d.getElementById("spare-note").hidden && p.d.getElementById("kc-label").textContent.includes("optional"), "spare key: contact becomes optional");
+bf2.querySelectorAll("[name=promise]").forEach((c) => { c.checked = true; });
 bf2.requestSubmit();
 await p.until(() => p.w.__rz);
 p.w.__rz.modal.ondismiss();
@@ -249,6 +280,9 @@ sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
 ok(await p.until(() => pb().includes("₹1,575") && pb().includes("Set by your place's size and value") && !pb().includes("Kolkata average") && pb().includes("introductory inspection at ₹1,499 is used up")), "past the introductory visits, one line shows the price: " + pb().slice(0, 300));
 ok(pb().includes("Pay ₹1,575") && pb().includes("price is worked out again after the visit"), "pay button and on-site adjustment note");
 await admin.from("pricing_settings").update({ intro_visits: 3 }).eq("id", 1);
+
+// The admin checks below start from papers sent, as if the place had been sent back for another look.
+await admin.from("properties").update({ ownership_status: "uploaded" }).eq("owner_id", sess.user.id);
 
 // 5. Admin: promote, open admin page, publish a report with findings and a YouTube link.
 const firstPlace = (await admin.from("properties").select("id").eq("label", "Flat 2C, Green Park").single()).data.id;
@@ -756,6 +790,7 @@ const email2 = "ui.owner2@example.test";
 await admin.auth.admin.createUser({ email: email2, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Rina Das" } });
 const c2 = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
 const { data: sess2 } = await c2.auth.signInWithPassword({ email: email2, password: "Test-pass-12345" });
+await c2.rpc("accept_owner_terms", { p_version: "owner-2026-12-29" });
 const pl2 = (await c2.from("properties").insert({ label: "Rina's flat", bedrooms: 2, bathrooms: 1, carpet_sqft: 800, pincode: "700028" }).select().single()).data;
 const paths2 = {};
 for (const k of ["deed", "tax", "id", "bill", "deednames"]) {
@@ -764,6 +799,7 @@ for (const k of ["deed", "tax", "id", "bill", "deednames"]) {
 }
 await c2.rpc("submit_ownership", { p_property: pl2.id, p_municipality: "kmc", p_municipality_other: null, p_holding: "4404 5678 9012", p_bill_path: paths2.bill, p_consumer_no: "98765432101", p_supplier: "cesc", p_deed_no: "I-1", p_deed_year: 2015, p_deed_office: "A.D.S.R. Alipore",
   p_deed_path: paths2.deed, p_tax_path: paths2.tax, p_id_path: paths2.id, p_id_kind: "passport", p_extra_path: null, p_declare: true, p_deed_names_path: paths2.deednames });
+await admin.from("properties").update({ ownership_status: "free_ok" }).eq("id", pl2.id);   // checked for the free visit
 const q2 = await page("#book/inspection", true, sess2);
 const pb2 = () => q2.d.getElementById("price-box").textContent.replace(/\s+/g, " ");
 ok(await q2.until(() => q2.d.getElementById("book-form") && pb2().includes("Pay ₹1,499")), "with the launch price off, a first inspection is ₹1,499: " + (q2.d.getElementById("price-box")?.textContent.replace(/\s+/g, " ").slice(0, 160) ?? ""));
@@ -777,6 +813,7 @@ ok(await q2.until(() => pb2().includes("Code LAUNCHUI: first inspection free") &
 const bf3 = q2.d.getElementById("book-form");
 bf3.querySelector("[name=key_contact_name]").value = "Bikash";
 bf3.querySelector("[name=key_contact_phone]").value = "+91 98300 00000";
+bf3.querySelectorAll("[name=promise]").forEach((c) => { c.checked = true; });
 bf3.requestSubmit();
 ok(await q2.until(() => text(q2.d).includes("Booked: your first inspection is free") && text(q2.d).includes("free with code LAUNCHUI")), "booked free, and the booking shows the code");
 const b2 = (await admin.from("bookings").select("offer_code, amount_paise, status").eq("owner_id", sess2.user.id).single()).data;
@@ -805,6 +842,7 @@ const email3 = "ui.owner3@example.test";
 await admin.auth.admin.createUser({ email: email3, password: "Test-pass-12345", email_confirm: true, user_metadata: { full_name: "Tara Roy" } });
 const c3 = createClient("http://127.0.0.1:54321", ANON, { auth: { persistSession: false } });
 const { data: sess3 } = await c3.auth.signInWithPassword({ email: email3, password: "Test-pass-12345" });
+await c3.rpc("accept_owner_terms", { p_version: "owner-2026-12-29" });
 const q5 = await page("#home", true, sess3);
 ok(await q5.until(() => q5.d.getElementById("place-form")), "a new owner gets the place form");
 {
@@ -828,9 +866,10 @@ ok(await q5.until(() => pb5().includes("Code BARIFREE: first inspection free") &
   const bf5 = q5.d.getElementById("book-form");
   bf5.querySelector("[name=key_contact_name]").value = "Bikash";
   bf5.querySelector("[name=key_contact_phone]").value = "+91 98300 00000";
+  bf5.querySelectorAll("[name=promise]").forEach((c) => { c.checked = true; });
   bf5.requestSubmit();
   await sleep(500);
-  ok(q5.d.getElementById("toast").textContent.includes("Add your papers first"), "the free booking still asks for the papers first");
+  ok(q5.d.getElementById("toast").textContent.includes("once your place is verified"), "the free booking still waits for the place to be verified");
 }
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);
 const q6 = await page("#book/inspection", true, sess3);

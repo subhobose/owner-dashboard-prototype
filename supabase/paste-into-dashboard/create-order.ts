@@ -206,14 +206,18 @@ serve(async (req) => {
     prefill: { name: profile?.full_name ?? "", email: profile?.email ?? user.email ?? "", contact: profile?.phone ?? "" },
   });
 
-  // The free first inspection: needs the place's papers sent (or already checked).
+  // Booking opens once the admin has checked the place: OK for free visit (the free first
+  // inspection only) or Fully verified.
   const proofReady = async (propertyId: string) => {
     const pl = await db.one("properties", "ownership_status", { id: propertyId, owner_id: user.id });
-    return pl && ["uploaded", "free_ok", "verified"].includes(pl.ownership_status);
+    return pl && ["free_ok", "verified"].includes(pl.ownership_status);
   };
   // A place that's only OK for its free visit takes no paid booking until its deed is checked.
   const DEED_FIRST = "We still need to check the deed for this place. You can book a paid inspection once it's fully verified.";
-  const NEED_PROOF = "Add your papers for this place first: the free first inspection is only for the place's owner.";
+  const NEED_PROOF = "You can book an inspection once your place is verified. Send its papers, and we'll email you as soon as we've checked them.";
+  // The promises the owner ticks on the booking form; their wording is in assets/live.js (BOOKING_PROMISES).
+  const BOOKING_PROMISES = "booking-2026-12-29";
+  const NEED_PROMISES = "Tick the three boxes at the end of the form first.";
   const DECLINED = "We couldn't confirm this place is yours, so it can't be booked. Write to us if you think that's wrong.";
   const USED_FREE = "You've already booked your free first inspection.";
   const isDuplicate = (e: unknown) => /23505|bookings_one_free_per_owner/.test(String((e as Error)?.message ?? e));
@@ -275,6 +279,7 @@ serve(async (req) => {
     if (!paymentsReady) return noPayments();
     if (paidClosed) return json({ error: PAID_CLOSED }, 403);
     if (bkPlace?.ownership_status === "free_ok") return json({ error: DEED_FIRST }, 400);
+    if (bkPlace?.ownership_status !== "verified") return json({ error: NEED_PROOF }, 400);
     const repriced = quote.amount_paise !== bk.amount_paise;
     if (repriced) { bk.amount_paise = quote.amount_paise; bk.razorpay_order_id = null; }
     await db.update("bookings", { id: bk.id }, {
@@ -294,6 +299,8 @@ serve(async (req) => {
   const serviceId = str(b.service_id, 40);
   const service = serviceId ? await db.one("services", "id,bookable", { id: serviceId }) : null;
   if (!service?.bookable || service.id !== "inspection") return json({ error: "That service can't be booked yet." }, 400);
+
+  if (str(b.declare_version, 40) !== BOOKING_PROMISES) return json({ error: NEED_PROMISES }, 400);
 
   const propertyId = str(b.property_id, 40);
   const place = /^[0-9a-f-]{36}$/.test(propertyId) ? await db.one("properties", "id,ownership_status", { id: propertyId, owner_id: user.id }) : null;
@@ -330,6 +337,7 @@ serve(async (req) => {
   if (!free && !paymentsReady) return noPayments();
   if (!free && paidClosed) return json({ error: PAID_CLOSED }, 403);
   if (!free && place.ownership_status === "free_ok") return json({ error: DEED_FIRST }, 400);
+  if (!free && place.ownership_status !== "verified") return json({ error: NEED_PROOF }, 400);
 
   let ref = newRef();
   for (let i = 0; i < 3; i++) {
@@ -346,6 +354,7 @@ serve(async (req) => {
       focus, notes: str(b.notes, 1000) || null, summary_language: lang,
       amount_paise: quote.amount_paise, visit_no: quote.visit_no,
       inspector_paise: quote.inspector_paise, price_detail: quote,
+      declared_version: BOOKING_PROMISES, declared_at: new Date().toISOString(),
       ...(free ? { free_offer: true, status: "paid" } : {}),
       ...(code ? { offer_code: code } : {}),
     });

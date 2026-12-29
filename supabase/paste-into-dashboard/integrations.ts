@@ -392,7 +392,7 @@ function visitWhen(b: any, tz: string) {
 }
 const placeName = (p: any) => [p?.label, p?.locality].filter(Boolean).join(", ") || "your place";
 
-function emailBody(title: string, paras: string[], button?: { text: string; url: string }) {
+function emailBody(title: string, paras: string[], button?: { text: string; url: string }, why = "you booked a visit to your place") {
   const text = [title, "", ...paras.flatMap((p) => [p, ""]), button ? `${button.text}: ${button.url}` : "", "", "mamaBARI, Kolkata"].join("\n");
   const html = `<!doctype html><html><body style="margin:0;background:#f6f5f2;font-family:Arial,Helvetica,sans-serif;color:#1c1c1c">
 <div style="max-width:560px;margin:0 auto;padding:28px 20px">
@@ -400,13 +400,21 @@ function emailBody(title: string, paras: string[], button?: { text: string; url:
 <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px">${htmlEsc(title)}</h1>
 ${paras.map((p) => `<p style="font-size:15px;line-height:1.55;margin:0 0 14px">${htmlEsc(p)}</p>`).join("")}
 ${button ? `<p style="margin:22px 0"><a href="${htmlEsc(button.url)}" style="background:#f5c400;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px;display:inline-block">${htmlEsc(button.text)}</a></p>` : ""}
-<p style="font-size:12px;color:#777;margin-top:28px">mamaBARI, Kolkata. You get this email because you booked a visit to your place.</p>
+<p style="font-size:12px;color:#777;margin-top:28px">mamaBARI, Kolkata. You get this email because ${htmlEsc(why)}.</p>
 </div></body></html>`;
   return { text, html };
 }
 
 // What to send for one queued item, or why not. `n` comes with its booking, place, owner and
 // inspector already read.
+// A step-by-step email to an owner (kind owner_note), worded where it was queued.
+function ownerNote(n: any) {
+  const link = `${SITE}/dashboard.html#${n.link || "home"}`;
+  const paras = String(n.body || "").split(/\n\n+/).map((x) => x.trim()).filter(Boolean);
+  const title = String(n.subject || "An update from mamaBARI").replace(/[\r\n]/g, " ");
+  return { subject: title, ...emailBody(title, paras, { text: "Open mamaBARI", url: link }, "you have a mamaBARI account") };
+}
+
 function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz?: string; ownerEmail?: string }) {
   const b = n.booking, p = b?.properties, owner = b?.profiles;
   const page = `${SITE}/dashboard.html#booking/${encodeURIComponent(b?.ref ?? "")}`;
@@ -415,7 +423,7 @@ function compose(n: any, ctx: { inspectorLink?: string; moved?: boolean; ownerTz
     case "booking_paid":
       return { to: "owner", subject: `Booking ${b.ref} confirmed`, ...emailBody(`Your booking ${b.ref} is confirmed`, [
         b.free_offer
-          ? `Your free first inspection of ${placeName(p)} is booked for ${visitWhen(b, tz)}. There's nothing to pay. We check your papers for the place before we send anyone.`
+          ? `Your free first inspection of ${placeName(p)} is booked for ${visitWhen(b, tz)}. There's nothing to pay.`
           : `We've received ${rupees(b.amount_paise)} for the inspection of ${placeName(p)}, on ${visitWhen(b, tz)}.`,
         "We'll email you again when your sakha (property inspector) has been assigned, with the visit code you'll read out to them on a short call at the door.",
       ], { text: "See your booking", url: page }) };
@@ -700,6 +708,7 @@ async function sendQueue() {
 
 async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
   if (n.kind === "admin_alert") return await sendAdminAlert(n, google);
+  if (n.kind === "owner_note") return await sendOwnerNote(n, google);
   const rows = await db.get(`bookings?select=*,properties(label,flat_no,building,address,locality,pincode,city,district),profiles(email,full_name,time_zone)&id=eq.${n.booking_id}`);
   const booking = rows[0];
   if (!booking) return { status: "skipped" as const, error: "The booking is gone." };
@@ -740,6 +749,21 @@ async function sendOne(n: any, google: Awaited<ReturnType<typeof googleAccess>>)
   if (!google) return { status: "skipped" as const, error: "The storage Google account isn't connected, so emails can't go out." };
   const msg = compose(item, { ownerEmail: n.kind === "video_ready" ? await sharedAddress(n.booking_id, to) : undefined }) as any;
   if (!msg) return { status: "skipped" as const, error: "Nothing to say for this kind." };
+  await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
+  return { status: "sent" as const, channel: "email", to };
+}
+
+// A step in the owner's own process (papers received, place verified, visit done, and so on).
+async function sendOwnerNote(n: any, google: Awaited<ReturnType<typeof googleAccess>>) {
+  if (n.booking_id) {
+    const bk = await db.one("bookings", "status", { id: n.booking_id });
+    if (!bk) return { status: "skipped" as const, error: "The booking is gone." };
+  }
+  const prof = n.owner_id ? await db.one("profiles", "email", { id: n.owner_id }) : null;
+  const to = prof?.email;
+  if (!to || !okAddr(to)) return { status: "skipped" as const, error: "The owner has no email address." };
+  if (!google) return { status: "failed" as const, error: "The storage Google account isn't connected, so emails can't go out." };
+  const msg = ownerNote(n);
   await gmailSend(google.token, { from: google.row.email, to, subject: msg.subject, text: msg.text, html: msg.html });
   return { status: "sent" as const, channel: "email", to };
 }

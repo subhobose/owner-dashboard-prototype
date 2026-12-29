@@ -74,10 +74,21 @@ ok(!!direct.error, "owner can't insert a booking with their own price");
 
 // create-order
 const d = new Date(Date.now() + 5.5 * 3600e3 + 3 * 86400e3).toISOString().slice(0, 10);
-const body = { service_id: "inspection", property_id: place.data.id, visit_date: d, time_slot: "12 – 3 pm", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", focus: ["Damp or seepage", "Pests and birds", "bogus"], notes: "Check bedroom 2", summary_language: "Bengali" };
+const body = { service_id: "inspection", property_id: place.data.id, visit_date: d, time_slot: "12 – 3 pm", key_holder_kind: "Neighbour", key_contact_name: "Bikash", key_contact_phone: "+91 98300 00000", focus: ["Damp or seepage", "Pests and birds", "bogus"], notes: "Check bedroom 2", summary_language: "Bengali", declare_version: "booking-2026-12-29" };
+// Booking opens only once the admin has checked the place.
+const setSt = async (id, st) => { const r = await admin.from("properties").update({ ownership_status: st }).eq("id", id).select(); if (r.error || !r.data?.length) throw new Error("setSt " + st + ": " + (r.error?.message ?? "no row")); };
+const notChecked = await a.functions.invoke("create-order", { body });
+let ncMsg = ""; try { ncMsg = (await notChecked.error.context.json()).error; } catch (e) {}
+ok(notChecked.error?.context?.status === 400 && /once your place is verified/.test(ncMsg), "a place that isn't verified can't be booked: " + ncMsg);
+await setSt(place.data.id, "verified");
+const noPromises = await a.functions.invoke("create-order", { body: { ...body, declare_version: undefined } });
+let npMsg = ""; try { npMsg = (await noPromises.error.context.json()).error; } catch (e) {}
+ok(noPromises.error?.context?.status === 400 && /Tick the three boxes/.test(npMsg), "a booking needs the promises ticked: " + npMsg);
+ok((await a.functions.invoke("create-order", { body: { ...body, declare_version: "booking-old" } })).error?.context?.status === 400, "an old version of the promises isn't enough");
 const co = await a.functions.invoke("create-order", { body });
 ok(co.data?.order_id?.startsWith("order_") && co.data.amount === 75000 && co.data.visit_no === 1 && co.data.key_id === "rzp_test_localmock", "first booking is a ₹750 launch-offer Razorpay order " + JSON.stringify(co.data ?? co.error?.message));
-const coRow = (await admin.from("bookings").select("inspector_paise, free_offer, price_detail").eq("ref", co.data.ref).single()).data;
+const coRow = (await admin.from("bookings").select("inspector_paise, free_offer, price_detail, declared_version, declared_at").eq("ref", co.data.ref).single()).data;
+ok(coRow.declared_version === "booking-2026-12-29" && !!coRow.declared_at, "the booking keeps which promises were ticked, and when");
 ok(coRow.inspector_paise === 50000 && coRow.free_offer === false && coRow.price_detail.offer === true, "launch-offer visit: sakha gets the fixed ₹500, not a free booking");
 const early = await a.functions.invoke("create-order", { body: { ...body, visit_date: new Date().toISOString().slice(0, 10) } });
 ok(early.error && (await early.error.context.json()).error.includes("two days"), "rejects a visit date too soon");
@@ -271,6 +282,7 @@ ok(!!att.error, "the old one-file proof is retired");
 ok(!!(await b.storage.from("ownership-docs").createSignedUrl(docPath, 60)).error, "another owner can't open it");
 ok(!!(await boss.storage.from("ownership-docs").createSignedUrl(docPath, 60)).data?.signedUrl, "admin can open it");
 
+await setSt(place.data.id, "none");   // back to unchecked, for the papers checks below
 // The place's papers
 const badNo = await sendPapers(a, aid, place.data.id, { p_holding: "12345" });
 ok(!!badNo.error, "a KMC assessee number without 12 digits is refused");
@@ -341,8 +353,7 @@ ok(!!stillApplied.error && /isn't Verified/.test(stillApplied.error.message), "c
 ok(!!(await a.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "verified" })).error, "an owner can't set a sakha's status");
 ok(!!(await boss.rpc("set_sakha_status", { p_inspector: ins.data.id, p_status: "provisional" })).error, "there's no Provisional status any more");
 const otherPlace = await a.from("properties").insert({ label: "Unchecked", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700028" }).select().single();
-const otherCo = await a.functions.invoke("create-order", { body: { ...body, property_id: otherPlace.data.id } });
-await admin.from("bookings").update({ status: "paid" }).eq("ref", otherCo.data.ref);
+const otherCo = { data: (await admin.from("bookings").insert({ ref: "MB-UNCHECKED", owner_id: aid, property_id: otherPlace.data.id, service_id: "inspection", visit_date: "2027-02-01", time_slot: "12 – 3 pm", amount_paise: 149900, status: "paid" }).select().single()).data };
 const unchecked = await boss.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", otherCo.data.ref).select();
 ok(!!unchecked.error && /papers/.test(unchecked.error.message), "no inspector for a booking whose place isn't approved (" + (unchecked.error?.message ?? "no error") + ")");
 const sneak = await admin.from("bookings").update({ inspector_id: ins.data.id }).eq("ref", otherCo.data.ref).select();
@@ -536,14 +547,30 @@ ok(noProof.error?.context?.status === 400, "a free visit can't be booked before 
 const cDoc = `${cid}/${cPlace.data.id}/${Date.now()}-deed.pdf`;
 await c.storage.from("ownership-docs").upload(cDoc, doc, { contentType: "application/pdf" });
 await sendPapers(c, cid, cPlace.data.id);
+const sentOnly = await c.functions.invoke("create-order", { body: cBody });
+ok(sentOnly.error?.context?.status === 400, "with papers sent but not yet checked, the free visit can't be booked");
+await setSt(cPlace.data.id, "verified");
 const freeCo = await c.functions.invoke("create-order", { body: cBody });
 ok(freeCo.data?.free === true && freeCo.data.amount === 0 && !freeCo.data.order_id, "with proof uploaded, the free visit is booked with no payment " + JSON.stringify(freeCo.data ?? freeCo.error?.message));
 const fb = (await admin.from("bookings").select("*").eq("ref", freeCo.data.ref).single()).data;
 ok(fb.status === "paid" && fb.free_offer && fb.amount_paise === 0 && !fb.razorpay_order_id, "free booking is confirmed, marked free, no Razorpay order");
 const second = await c.functions.invoke("create-order", { body: cBody });
 ok(second.data?.amount === 149900 && second.data.visit_no === 2, "the next booking is the 2nd visit at ₹1,499, not another free one");
+// Emails to the owner at each step, and the sign-up promises
+const cNotes = (await admin.from("notifications").select("subject").eq("kind", "owner_note").eq("owner_id", cid)).data ?? [];
+ok(cNotes.some((n) => n.subject === "We've got your papers for C flat") && cNotes.some((n) => n.subject === "C flat is verified"),
+  "the owner is emailed when their papers arrive and when the place is verified: " + cNotes.map((n) => n.subject).join(" | "));
+await admin.from("bookings").update({ status: "cancelled" }).eq("ref", second.data.ref);
+ok((await admin.from("notifications").select("subject").eq("kind", "owner_note").eq("owner_id", cid).like("subject", "%is cancelled")).data?.length === 1, "and when a booking is cancelled");
+const selfTerms = await c.from("profiles").update({ owner_terms_at: new Date().toISOString(), owner_terms_version: "x" }).eq("id", cid).select().single();
+ok(!selfTerms.data?.owner_terms_at, "an owner can't mark the sign-up promises ticked by writing them directly");
+const acc = await c.rpc("accept_owner_terms", { p_version: "owner-2026-12-29" });
+const cProf = (await admin.from("profiles").select("owner_terms_version, owner_terms_at").eq("id", cid).single()).data;
+ok(!acc.error && cProf.owner_terms_version === "owner-2026-12-29" && !!cProf.owner_terms_at, "ticking the sign-up promises saves the version and the time " + (acc.error?.message ?? ""));
+ok((await admin.from("notifications").select("id").eq("dedupe_key", "owner:welcome:" + cid)).data?.length === 1, "and queues a welcome email");
 const dup = await admin.from("bookings").insert({ ref: "MB-DUPFREE", owner_id: cid, property_id: cPlace.data.id, service_id: "inspection", visit_date: "2027-02-01", time_slot: "12 – 3 pm", amount_paise: 0, free_offer: true, status: "paid" });
 ok(!!dup.error, "the database refuses a second free visit for the same owner");
+await setSt(cPlace.data.id, "uploaded");   // as if the admin set it back to Papers sent after the booking
 const early2 = await boss.from("bookings").update({ status: "scheduled" }).eq("id", fb.id).select();
 ok(!!early2.error, "admin can't schedule a free visit before checking the proof (" + (early2.error?.message ?? "no error") + ")");
 const earlyAt = await boss.from("bookings").update({ visit_at: "2027-02-01T08:00:00Z" }).eq("id", fb.id).select();
@@ -593,6 +620,8 @@ ok(!!(await D.cl.rpc("offer_code_check", { p_code: "FREEFIRST", p_owner: D.id, p
 const dNoPapers = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } });
 ok(dNoPapers.error?.context?.status === 400, "a code booking needs the place's papers first");
 await sendPapers(D.cl, D.id, D.pl.id, { p_holding: D.kmc });
+ok((await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "FREEFIRST" } })).error?.context?.status === 400, "papers sent isn't enough: the place has to be checked first");
+await setSt(D.pl.id, "free_ok");
 const dFree = await D.cl.functions.invoke("create-order", { body: { ...D.body, offer_code: "freefirst" } });
 ok(dFree.data?.free === true && dFree.data.amount === 0 && !dFree.data.order_id, "with papers sent, the code books the first inspection free " + JSON.stringify(dFree.data ?? dFree.error?.message));
 const dRow = (await admin.from("bookings").select("*").eq("ref", dFree.data?.ref).single()).data;
@@ -606,11 +635,14 @@ ok(!(await D.cl.from("bookings").update({ offer_code: null }).eq("id", dRow.id).
 
 // Paying an unpaid booking with a code
 const E = await ownerWithPlace("owner.e@example.test", false);
+await setSt(E.pl.id, "verified");
 const eCo = await E.cl.functions.invoke("create-order", { body: E.body });
+await setSt(E.pl.id, "none");
 ok(eCo.data?.amount === 149900 && eCo.data.order_id, "without a code it's a ₹1,499 payment");
 const eNo = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
 ok(eNo.error?.context?.status === 400, "a code on an unpaid booking also needs the papers");
 await sendPapers(E.cl, E.id, E.pl.id, { p_holding: E.kmc });
+await setSt(E.pl.id, "free_ok");
 const eOld = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "OLDCODE" } });
 ok(eOld.error?.context?.status === 400, "an ended code is refused on an unpaid booking");
 const eFree = await E.cl.functions.invoke("create-order", { body: { retry_ref: eCo.data.ref, offer_code: "FREEFIRST" } });
@@ -620,6 +652,7 @@ ok(eRow.status === "paid" && eRow.offer_code === "FREEFIRST" && eRow.amount_pais
 
 // Uses run out, and a cancelled booking gives its use back
 const F2 = await ownerWithPlace("owner.f@example.test", true, "2202 3456 7890");
+await setSt(F2.pl.id, "free_ok");
 const fUsed = await F2.cl.functions.invoke("create-order", { body: { ...F2.body, offer_code: "FREEFIRST" } });
 let fMsg = ""; try { fMsg = (await fUsed.error.context.json()).error; } catch (e) {}
 ok(/used up/.test(fMsg), "after 2 uses the code is used up: " + fMsg);
@@ -651,6 +684,7 @@ ok(dNote?.length === 1, "a booking made free with a code queues the booking-conf
 // While payments are on test keys, owners can't start a paid booking unless the admin allows it
 await admin.from("pricing_settings").update({ owners_can_pay: false }).eq("id", 1);
 const J = await ownerWithPlace("owner.j@example.test", true, "440456789012");
+await setSt(J.pl.id, "verified");
 const jPaid = await J.cl.functions.invoke("create-order", { body: J.body });
 let jMsg = ""; try { jMsg = (await jPaid.error.context.json()).error; } catch (e) {}
 ok(jPaid.error?.context?.status === 403 && /open soon/.test(jMsg), "with owner payments off, a paid booking is refused: " + jMsg);
@@ -663,6 +697,7 @@ ok(jSecond.error?.context?.status === 403, "a second, paid inspection is refused
 const jRetry = await E.cl.functions.invoke("create-order", { body: { retry_ref: "MB-NONE" } });
 ok(jRetry.error?.context?.status === 404, "paying an unknown booking still says not found");
 const bossPlace = (await boss.from("properties").insert({ label: "Admin test", bedrooms: 1, bathrooms: 1, carpet_sqft: 500, pincode: "700001" }).select().single()).data;
+await setSt(bossPlace.id, "verified");
 const bossPaid = await boss.functions.invoke("create-order", { body: { ...body, property_id: bossPlace.id } });
 ok(!!bossPaid.data?.order_id, "the admin can still start a test payment " + JSON.stringify(bossPaid.data ?? bossPaid.error?.message));
 await admin.from("pricing_settings").update({ owners_can_pay: true }).eq("id", 1);

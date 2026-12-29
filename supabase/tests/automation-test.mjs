@@ -215,6 +215,9 @@ ok(shares.includes("owner.a@example.test") && shares.includes("admin@example.tes
 const vmail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /walkthrough video/.test(e.subject)));
 ok(/Your sakha's video of .* is on your booking page now\. Press Play there to watch it in Google Drive/.test(vmail?.text ?? ""), "owner is emailed that their sakha's video is ready on the booking page, to watch in Google Drive");
 ok((await admin.from("bookings").select("status").eq("id", bk.id).single()).data.status === "visited", "booking moves to visited");
+const doneMail = await until(async () => (await mockLog()).find((e) => e.t === "email" && /^Your sakha has finished at Flat 2C/.test(e.subject)));
+ok(doneMail?.to === "owner.a@example.test" && /dashboard\.html#booking\/MB-AUTO1/.test(doneMail.text) && /video is ready/.test(doneMail.text),
+  "the owner is emailed when the sakha finishes the visit, with a link to the booking");
 const play = await owner.functions.invoke("video-access", { body: { action: "play", video_id: vrow.id } });
 ok(play.data?.kind === "drive" && play.data.embed === `https://drive.google.com/file/d/${vrow.drive_file_id}/preview`, "owner's play gives Drive's player for that file");
 ok(play.data.open === `https://drive.google.com/file/d/${vrow.drive_file_id}/view` && !play.data.url && play.data.as === "owner.a@example.test",

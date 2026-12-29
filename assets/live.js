@@ -289,21 +289,54 @@
     return st === "verified" ? `<span class="ok-badge">✓ Fully verified.</span> We've checked your papers for this place.`
       : st === "free_ok" ? (pl.deed_doc_path ? "We've checked your ID and bills, so your free first inspection can go ahead. We're checking your deed now, and paid inspections open for this place once that's done."
         : "We've checked your ID and bills, so your free first inspection can go ahead. Before a paid inspection, send us the deed and we'll check it.")
-      : st === "uploaded" ? "Sent. We're checking them with the municipality and the registration office, and you don't need to do anything."
+      : st === "uploaded" ? "Sent. We're checking them with the municipality and the registration office, and you don't need to do anything. You can book an inspection once your place is verified, and we'll email you as soon as it is."
       : st === "rejected" ? "We need a bit more from you" + quoteNote(pl.ownership_note)
       : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
-      : "We send a sakha (property inspector) only after we've checked your papers for this place.";
+      : "You can book an inspection once we've checked your papers for this place and it's verified.";
   }
+  // What owners promise. Change the version when the words change: each owner's and booking's
+  // ticked version is saved (profiles.owner_terms_version, bookings.declared_version).
+  const OWNER_PROMISES = { version: "owner-2026-12-29", items: [
+    "I'm 18 or over, and every place I add is mine, or its owners have said I can arrange visits for them.",
+    "The papers and details I give mamaBARI are true, and belong to the place I add them to.",
+    `I've read and agree to mamaBARI's <a href="terms.html" target="_blank" rel="noopener">terms</a> and <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.`,
+  ] };
+  const BOOKING_PROMISES = { version: "booking-2026-12-29", items: [
+    "The person opening the door has agreed to do it and to mamaBARI having their name and phone number, and anyone living there knows about this visit and agrees.",
+    "I agree to the sakha filming every room they can reach, and I'll tell mamaBARI before the visit about anything that makes the place unsafe to enter, like a gas smell, a broken stair or a dog.",
+    "I understand a visit is a careful look on one day, not a safety test, and mamaBARI's responsibility is limited as its terms say. I'll report any damage within 7 days of getting my report.",
+  ] };
+  const promiseBoxes = (list, name) => list.items.map((t, n) => `<label class="chip promise" style="align-items:flex-start;text-align:left;margin-bottom:8px"><input type="checkbox" name="${name}" value="${n}"><span>${t}</span></label>`).join("");
+  const placeOkToBook = (pl) => ["free_ok", "verified"].includes((pl && pl.ownership_status) || "none");
+
+  function renderOwnerTerms() {
+    view.innerHTML = `<div class="top-row"><div><h1>Before you start</h1><p class="muted" style="margin:0">Three quick promises, so we can look after your place properly.</p></div></div>
+      <form class="card form-sec" id="owner-terms" novalidate style="max-width:640px">
+        <div class="chips" style="flex-direction:column">${promiseBoxes(OWNER_PROMISES, "promise")}</div>
+        <button class="btn btn-primary" type="submit" style="margin-top:10px">Agree and continue</button></form>`;
+    const form = document.getElementById("owner-terms");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const left = [...form.querySelectorAll("[name=promise]")].find((c) => !c.checked);
+      if (left) { toast("Tick all three boxes to continue."); left.focus(); return; }
+      const btn = form.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Saving…";
+      const { error } = await sb.rpc("accept_owner_terms", { p_version: OWNER_PROMISES.version });
+      if (error) { toast("Couldn't save: " + error.message); btn.disabled = false; btn.textContent = "Agree and continue"; return; }
+      me.profile = { ...(me.profile || {}), owner_terms_version: OWNER_PROMISES.version, owner_terms_at: new Date().toISOString() };
+      route();
+    });
+  }
+
   // One plain line on what a place's check means for booking, shown with its status.
   function verifyNote(pl) {
     const st = (pl && pl.ownership_status) || "none";
     return st === "verified" ? "Fully verified. You can book any inspection, and a sakha can visit."
       : st === "free_ok" ? (pl.deed_doc_path ? "Verified for your free first inspection. We're checking the deed before paid ones."
         : "Verified for your free first inspection. Send the deed before a paid one.")
-      : st === "uploaded" ? "Not verified yet. We're checking your papers. You can book now, and we send a sakha once they're checked."
+      : st === "uploaded" ? "Not verified yet. We're checking your papers, and you can book an inspection once your place is verified. We'll email you as soon as it is."
       : st === "rejected" ? "Not verified yet. We need a bit more from you before a sakha can visit."
       : st === "declined" ? "Not verified. We couldn't confirm this place is yours, so it can't be booked."
-      : "Not verified yet. Send your papers so we can check the place is yours. You need them to book, and we send a sakha only once they're checked.";
+      : "Not verified yet. Send your papers so we can check the place is yours. You can book an inspection once it's verified.";
   }
   const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none")
     || (!!pl && pl.ownership_status === "free_ok" && !pl.deed_doc_path);
@@ -449,7 +482,7 @@
   async function renderHome() {
     setActive("home");
     loading();
-    await load();
+    await load(true);   // fresh, so a place's check shows as soon as it changes
     const p = me.profile || {};
     const first = (p.full_name || "").split(" ")[0];
     if (!cache.places.length) {
@@ -807,7 +840,7 @@
     if (!s || s.status !== "available") { location.hash = "#services"; return; }
     setActive("services");
     loading();
-    await load();
+    await load(true);   // fresh, so a place we've just verified can be booked straight away
     if (!cache.places.length) {
       sessionStorage.setItem("mb-after-place", "#book/" + id);
       view.innerHTML = `<div class="top-row"><div><h1>First, your place</h1><p class="muted" style="margin:0">Tell us which place to inspect, then pick a time.</p></div></div>${placeForm()}`;
@@ -845,6 +878,8 @@
             <label class="fld" style="margin-top:14px">Notes for your sakha (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="e.g. Please check the bedroom 2 damp patch again"></textarea></label></div>
           <div class="card form-sec"><h3>6. Your summary</h3>
             <label class="fld">Language<select name="summary_language"><option>English</option><option>Bengali</option><option>Hindi</option></select></label></div>
+          <div class="card form-sec" id="promise-sec"><h3>7. Your promises</h3>
+            <div class="chips" style="flex-direction:column">${promiseBoxes(BOOKING_PROMISES, "promise")}</div></div>
         </div>
         <div class="card summary" id="price-box" aria-live="polite">
           <p class="muted small" style="margin:0">Working out your price…</p>
@@ -858,7 +893,7 @@
     const showBox = () => {
       box.innerHTML = priceBox(s, current);
       const later = document.getElementById("papers-later");
-      if (later) later.textContent = current.free ? "Needed now for the free first inspection." : "You can pay now and add them before the visit.";
+      if (later) later.hidden = true;
       const inp = document.getElementById("code-in"), apply = document.getElementById("code-apply"), rm = document.getElementById("code-remove");
       if (rm) rm.addEventListener("click", (e) => { e.preventDefault(); current = base; showBox(); });
       if (!inp) return;
@@ -889,7 +924,8 @@
       document.getElementById("proof-body").innerHTML = !pl ? "" : `<div style="margin:0 0 8px"><span class="tag ${PROOF[st][1]} verify-tag">${esc(PROOF[st][0])}</span></div><p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
             ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the assessment number from your property tax bill, your electricity consumer number, your deed's number, year and office, photos or PDFs of your tax bill, electricity bill and ID, and two photos from the deed.</p>
-            <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;
+            <p class="muted small" id="papers-later" hidden style="margin:8px 0 0"></p>`}` : "</p>"}
+        ${placeOkToBook(pl) ? "" : `<p class="small not-bookable" style="margin:10px 0 0"><b>You can book once this place is verified.</b> We'll email you as soon as it is.</p>`}`;
       current = base = null;
       box.innerHTML = `<p class="muted small" style="margin:0">Working out your price…</p>`;
       let q;
@@ -931,8 +967,11 @@
       if (bst === "declined") { toast("We couldn't confirm this place is yours, so we can't book it. Write to us if you think that's wrong."); return; }
       if (!current) { toast("Wait a moment for the price to load."); return; }
       if (!current.free && !paidOpen()) { toast("Paid inspections open soon. With a launch code, your first inspection is free."); return; }
-      if (current.free && !["uploaded", "free_ok", "verified"].includes(bst)) { toast("Add your papers first: the free first inspection is only for the place's owner."); return; }
+      if (!placeOkToBook(bpl)) { toast("You can book an inspection once your place is verified. We'll email you as soon as it is."); const ps = document.getElementById("proof-sec"); if (ps.scrollIntoView) ps.scrollIntoView({ block: "center" }); return; }
       if (!current.free && bst === "free_ok") { toast("We still need to check the deed for this place. You can book a paid inspection once it's fully verified."); return; }
+      const untick = [...form.querySelectorAll("[name=promise]")].find((c) => !c.checked);
+      if (untick) { toast("Tick the three boxes in section 7 first."); if (untick.scrollIntoView) untick.scrollIntoView({ block: "center" }); untick.focus(); return; }
+      body.declare_version = BOOKING_PROMISES.version;
       const btn = form.querySelector("button[type=submit]"), label = btn.textContent;
       btn.disabled = true;
       btn.textContent = current.free ? "Booking…" : "Starting payment…";
@@ -1809,7 +1848,7 @@
     setActive("admin");
     loading();
     const { data: b, error } = await sb.from("bookings")
-      .select("*, profiles(full_name, email, phone, lives_in, time_zone), properties(*)")
+      .select("*, profiles(full_name, email, phone, lives_in, time_zone, owner_terms_at), properties(*)")
       .eq("ref", ref).maybeSingle();
     if (error || !b) { toast("Booking not found."); location.hash = "#admin"; return; }
     const [{ data: rep }, { data: inspectors }, { data: busy }, { data: sStats }, { data: fb }] = await Promise.all([
@@ -1838,6 +1877,7 @@
         <div><b>Place</b>${esc(pl.label || "")}${pl.bedrooms != null ? "<br>" + esc(placeDesc(pl)) + "<br>" + esc(roomsDesc(pl)) + "<br>" + esc(OCCUPANCY[pl.occupancy] || "") : ""}<br>${esc(fullAddress(pl))}${mapQuery(pl) ? ` · <a href="${esc(mapUrl(pl))}" target="_blank" rel="noopener">Map</a>` : ""}</div>
         <div><b>Opens the door</b>${esc(keyText(b))}<br>${esc(b.key_contact_phone || "")}</div>
         <div><b>Look closely at</b>${esc((b.focus || []).join(", ") || "Everything")}${b.notes ? "<br>“" + esc(b.notes) + "”" : ""}<br>Summary in ${esc(b.summary_language || "English")}</div>
+        <div><b>Promises ticked</b>${b.declared_at ? "Booking: " + esc(fmtWhen(b.declared_at)) + " IST" : "Booking: none (made before 29 Dec 2026)"}<br>${o.owner_terms_at ? "Sign-up: " + esc(fmtWhen(o.owner_terms_at)) + " IST" : "Sign-up: not yet"}</div>
       </div></div>
 
       <div class="safe-grid">
@@ -2942,6 +2982,7 @@
     if (sheetBg.classList.contains("open")) closeSheet();
     if (!me && !PUBLIC.includes(name)) { renderSignIn(location.hash); return; }
     document.body.classList.remove("signed-out");
+    if (me && name !== "admin" && !PUBLIC.includes(name) && !(me.profile && me.profile.owner_terms_at)) { renderOwnerTerms(); return; }
     try {
       switch (name) {
         case "services": renderServices(); break;
