@@ -126,7 +126,7 @@ submitted for you.
    dashboard and in Razorpay, then refund it from the Razorpay dashboard.
 
 ## Prices
-Each owner's first 5 inspections cost ₹1,499. After that, an inspection costs
+Each owner's first 3 inspections cost ₹1,499. After that, an inspection costs
 (₹500 + ₹200 per room + ₹0.50 per sq ft) × a value step, where the value is the carpet area times
 the going rate per sq ft for the place's pin code: ×1.0 under ₹50 lakh, ×1.2 up to ₹1.5 crore,
 ×1.5 above. Rooms are bedrooms, living rooms, kitchens and bathrooms. A sakha gets a fixed ₹500 per
@@ -156,8 +156,8 @@ electrician and so on; left on "guess", it's worked out from the words). The own
   lists each request and whether it went. The address starts as the business Gmail with +repairs.
 
 **Launch price (off).** The older launch offer is switched off: without a code a first inspection
-costs ₹1,499 like the next four. If you switch it back on, each owner's first inspection costs the
-price you set, paid through Razorpay like any other; their next 4 cost ₹1,499. The sakha still gets ₹500 for it. Change the
+costs ₹1,499 like the next two. If you switch it back on, each owner's first inspection costs the
+price you set, paid through Razorpay like any other; their next 2 cost ₹1,499. The sakha still gets ₹500 for it. Change the
 price, or untick the offer to end it, on the Prices page: bookings already made keep their price, and
 the landing page and dashboard wording follow the setting by themselves. If you set the price to ₹0,
 the first inspection is free: no payment, the owner must send the place's papers to book it, the

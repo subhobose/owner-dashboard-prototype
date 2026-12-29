@@ -555,7 +555,7 @@
       <label class="fld">Street address<textarea name="address" rows="2" maxlength="400" placeholder="e.g. 12 Lake Road (your house number goes here)">${esc(pl.address)}</textarea></label>
       <p class="muted small" style="margin:-6px 0 14px">Only your sakha (property inspector) sees your address. Their map uses the building and street, not the flat number.</p>
       <label class="fld">Who usually holds the key<input name="key_holder" maxlength="120" value="${esc(pl.key_holder)}" placeholder="e.g. Building caretaker"></label>
-      <p class="muted small">Rooms, area and pin code set the price after your first 5 inspections. Our sakha (property inspector) checks them on the first visit.</p>
+      <p class="muted small">Rooms, area and pin code set the price after your first 3 inspections. Our sakha (property inspector) checks them on the first visit.</p>
       ${pl.id ? "" : `<h3 style="margin-top:22px">Show the place is yours</h3>
         <p class="small" style="margin:0 0 12px"><b>You can add these now or later.</b> Leave this part empty to save your place first: we need the papers before we send a sakha (property inspector), and before a free first inspection is booked.</p>${papersFields()}`}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
@@ -723,8 +723,8 @@
   // The launch offer in one line, from the current settings (or the sample wording before they load).
   function offerNote() {
     if (!offerNow) return svc("inspection") && svc("inspection").offerNote;
-    if (!offerNow.on) return "₹1,499 for each of your first 5 inspections. Have a launch code? Enter it when you book and your first inspection is free.";
-    return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your papers for the place"}. Then ₹1,499 for each of your next 4.`;
+    if (!offerNow.on) return "₹1,499 for each of your first 3 inspections. Have a launch code? Enter it when you book and your first inspection is free.";
+    return `Launch offer: your first inspection is ${offerNow.price ? rs(offerNow.price) : "free"}${offerNow.price ? "" : ", once we've checked your papers for the place"}. Then ₹1,499 for each of your next 2.`;
   }
 
   // ---------- Booking and payment ----------

@@ -46,6 +46,10 @@ await admin.from("profiles").update({ is_admin: true }).eq("email", "admin@examp
 const st0 = (await admin.from("pricing_settings").select("first_offer").eq("id", 1).single()).data;
 ok(st0?.first_offer === false, "the ₹750 launch price is switched off to start");
 await admin.from("pricing_settings").update({ first_offer: true }).eq("id", 1);
+// The introductory price covers 3 inspections now. The checks below were written for 5, so they set 5 to keep testing the same path.
+const iv0 = (await admin.from("pricing_settings").select("intro_visits").eq("id", 1).single()).data;
+ok(iv0?.intro_visits === 3, "the ₹1,499 introductory price covers each owner's first 3 inspections");
+await admin.from("pricing_settings").update({ intro_visits: 5 }).eq("id", 1);
 
 // Profiles
 const pa = await a.from("profiles").select("*");
