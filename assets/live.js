@@ -294,6 +294,17 @@
       : st === "declined" ? "We couldn't confirm this place is yours" + quoteNote(pl.ownership_note) + " Write to us if you think that's wrong."
       : "We send a sakha (property inspector) only after we've checked your papers for this place.";
   }
+  // One plain line on what a place's check means for booking, shown with its status.
+  function verifyNote(pl) {
+    const st = (pl && pl.ownership_status) || "none";
+    return st === "verified" ? "Fully verified. You can book any inspection, and a sakha can visit."
+      : st === "free_ok" ? (pl.deed_doc_path ? "Verified for your free first inspection. We're checking the deed before paid ones."
+        : "Verified for your free first inspection. Send the deed before a paid one.")
+      : st === "uploaded" ? "Not verified yet. We're checking your papers. You can book now, and we send a sakha once they're checked."
+      : st === "rejected" ? "Not verified yet. We need a bit more from you before a sakha can visit."
+      : st === "declined" ? "Not verified. We couldn't confirm this place is yours, so it can't be booked."
+      : "Not verified yet. Send your papers so we can check the place is yours. You need them to book, and we send a sakha only once they're checked.";
+  }
   const papersOpen = (pl) => ["none", "rejected"].includes((pl && pl.ownership_status) || "none")
     || (!!pl && pl.ownership_status === "free_ok" && !pl.deed_doc_path);
   const papersLinkText = (pl) => pl.ownership_status === "rejected" ? "Send what's needed" : pl.ownership_status === "free_ok" ? "Send the deed" : "Add your papers";
@@ -477,9 +488,10 @@
     const needs = findings.filter((f) => f.s !== "ok").length;
     return `<div class="card flat-card" style="margin-bottom:14px">
       <div class="info">
-        <span class="tag grey">Your place</span>
+        <span class="tag grey">Your place</span> <span class="tag ${PROOF[pl.ownership_status || "none"][1]} verify-tag">${esc(PROOF[pl.ownership_status || "none"][0])}</span>
         <h2 style="font-size:1.5rem;margin:10px 0 2px">${esc(pl.label)}</h2>
         <div class="muted">${esc(areaLine(pl))}</div>
+        <p class="small verify-note" style="margin:10px 0 0">${esc(verifyNote(pl))}${papersOpen(pl) ? ` <a href="#place/${pl.id}/papers">${esc(papersLinkText(pl))}</a>` : ""}</p>
         <div class="kv">
           <div><b>Type</b>${esc(placeDesc(pl))}</div>
           <div><b>Who's there</b>${esc(OCCUPANCY[pl.occupancy] || "")}</div>
@@ -488,7 +500,7 @@
           ${q ? `<div><b>Next inspection</b>${q.free ? "Free (launch offer)" : q.visit_no === 1 && !q.offer ? rs(q.amount_paise) + " (free with a launch code)" : rs(q.amount_paise) + (q.offer ? " (launch offer)" : q.intro ? " (introductory)" : "")}</div>` : ""}
           <div><b>Papers</b>${esc(PROOF[pl.ownership_status || "none"][0])}</div>
         </div>
-        <a class="small" href="#place/${pl.id}">Edit details</a>${papersOpen(pl) ? ` · <a class="small" href="#place/${pl.id}/papers">${esc(papersLinkText(pl))}</a>` : ""}
+        <a class="small" href="#place/${pl.id}">Edit details</a>
       </div>
       <div class="status">
         <div class="small" style="opacity:.8">Condition at last visit</div>
@@ -874,7 +886,7 @@
       const sel = form.querySelector("[name=property_id]"), id = sel.value, pl = cache.places.find((p) => p.id === id);
       document.getElementById("place-desc").innerHTML = pl ? `${esc(placeDesc(pl))} · ${esc(roomsDesc(pl))} · <a href="#place/${pl.id}" data-after="#book/${s.id}">edit</a>` : "";
       const st = (pl && pl.ownership_status) || "none";
-      document.getElementById("proof-body").innerHTML = !pl ? "" : `<p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
+      document.getElementById("proof-body").innerHTML = !pl ? "" : `<div style="margin:0 0 8px"><span class="tag ${PROOF[st][1]} verify-tag">${esc(PROOF[st][0])}</span></div><p class="small" style="margin:0">${papersNote(pl)}${papersOpen(pl)
           ? ` <a href="#place/${pl.id}/papers" data-after="#book/${s.id}">${esc(papersLinkText(pl))}</a>.</p>
             ${st === "free_ok" ? "" : `<p class="muted small" style="margin:8px 0 0">It takes a few minutes: the assessment number from your property tax bill, your electricity consumer number, your deed's number, year and office, photos or PDFs of your tax bill, electricity bill and ID, and two photos from the deed.</p>
             <p class="muted small" id="papers-later" style="margin:8px 0 0">You can pay now and add them before the visit.</p>`}` : "</p>"}`;

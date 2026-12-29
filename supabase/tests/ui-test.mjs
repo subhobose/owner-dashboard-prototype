@@ -165,6 +165,8 @@ ok(await p.until(() => text(p.d).includes("Flat 2C, Green Park") && text(p.d).in
   ok(row.elec_consumer_no === "12345678901" && row.elec_supplier === "cesc" && !!row.elec_bill_path, "the electricity bill and its consumer number are saved");
   ok(row.flat_no === "Flat 2C" && row.building === "Green Park Apartments" && row.address === "12 Lake Road", "the flat number, building and street are saved apart");
   ok(text(p.d).includes("Papers sent · we're checking them"), "the place card says the papers are being checked");
+  ok(p.d.querySelector(".verify-tag") && p.d.querySelector(".verify-note").textContent.startsWith("Not verified yet. We're checking your papers. You can book now, and we send a sakha once they're checked."),
+    "the place card shows a status badge and says plainly the place isn't verified yet and what that means for booking");
 }
 ok(await p.until(() => text(p.d).includes("2 BHK flat · 1,050 sq ft · 3rd floor") && text(p.d).includes("₹750 (launch offer)")), "place card shows its details and next price");
 
